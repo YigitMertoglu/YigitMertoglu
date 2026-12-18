@@ -78,6 +78,20 @@ class AuditLog:
             prev = h
         return True, None, len(rows)
 
+    def export_csv(self, out: Path, rows: Optional[list] = None) -> int:
+        """Kayıtları CSV'ye aktarır (Excel uyumlu UTF-8 BOM, ';' ayraç)."""
+        import csv
+        rows = self.read() if rows is None else rows
+        with Path(out).open("w", encoding="utf-8-sig", newline="") as fh:
+            w = csv.writer(fh, delimiter=";")
+            w.writerow(["zaman", "kullanici", "olay", "ayrinti", "hash"])
+            for r in rows:
+                d = r.get("details") or {}
+                w.writerow([r.get("ts", ""), r.get("actor", ""), r.get("event", ""),
+                            ", ".join(f"{k}={v}" for k, v in d.items()) if isinstance(d, dict) else d,
+                            r.get("hash", "")])
+        return len(rows)
+
     def security_summary(self, last: int = 500) -> dict:
         rows = self.read(last)
         failed: dict[str, int] = {}

@@ -119,6 +119,10 @@ class FlightPlanDialog(T.Dialog):
             self._set(lo, f"{ap.lon:.4f}")
 
     def _pick(self, which: str) -> None:
+        if hasattr(self.app, "open_module"):
+            self.app.open_module("console")       # harita görünür olmalı
+        if self.app.scope is None:
+            return
         self._picking = which
         self.status.configure(text="Ana penceredeki haritada konumu işaretleyin.")
         self.app.scope.start_pick(self._picked)
@@ -135,7 +139,7 @@ class FlightPlanDialog(T.Dialog):
         self.focus_force()
 
     def close(self) -> None:
-        if self._picking:
+        if self._picking and self.app.scope is not None:
             self.app.scope.cancel_pick()
         super().close()
 
@@ -464,6 +468,9 @@ class OperationsWindow(T.Dialog):
         }
         if kind == "EMERGENCY":
             f.status = "EMERGENCY_LANDED"
+            self.app.ops.oplog.write(f.ident, "ACIL_DURUM", {
+                "type": operation["incident_type"], "severity": operation["severity"],
+                "landing": operation["landing_site"], "operator": self.app.actor_id})
         elif kind == "DELAY":
             f.status = "DELAYED"
         elif kind == "COMPLETED":
@@ -534,14 +541,15 @@ class AboutDialog(T.Dialog):
 
 
 class ShortcutsDialog(T.Dialog):
-    KEYS = [("Ctrl+N", "Yeni uçuş planı"), ("Ctrl+E", "Seçili uçuş planını düzenle"), ("Ctrl+R", "Seçili uçuş için rapor"),
-            ("F2", "Operasyon asistanı"), ("F3", "Emniyet merkezi"), ("F4", "Uçuş operasyon kaydı"),
+    KEYS = [("Ctrl+1 … 9", "Modüller arasında geçiş"), ("Ctrl+L", "Ekranı kilitle"), ("Ctrl+G", "Görüşme kaydı ekle"),
+            ("Ctrl+N", "Yeni uçuş planı"), ("Ctrl+E", "Seçili uçuş planını düzenle"), ("Ctrl+R", "Seçili uçuş için rapor"),
+            ("F2", "Operasyon asistanı"), ("F3", "Emniyet araçları"), ("F4", "Uçuş operasyon kaydı"),
             ("Home", "Haritayı bölgeye sığdır"), ("+ / −", "Yakınlaştır / uzaklaştır"), ("Esc", "Seçimi / konum seçimini iptal et"),
             ("F11", "Tam ekran"), ("Sol tık", "İz seç"), ("Çift tık", "İzi ortala"), ("Sağ tık", "İz işlemleri menüsü"),
             ("Sürükle / tekerlek", "Kaydır / yakınlaştır")]
 
     def __init__(self, app):
-        super().__init__(app.root, "Klavye ve fare kısayolları", size="440x470", modal=True, resizable=False)
+        super().__init__(app.root, "Klavye ve fare kısayolları", size="460x560", modal=True, resizable=False)
         for r, (k, v) in enumerate(self.KEYS):
             ttk.Label(self.body, text=k, style="Value.TLabel", width=18).grid(row=r, column=0, sticky="w", pady=2)
             ttk.Label(self.body, text=v).grid(row=r, column=1, sticky="w", pady=2)

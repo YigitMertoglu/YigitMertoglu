@@ -1,4 +1,4 @@
-# GÖKVATAN v4.1 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.2 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
@@ -58,7 +58,11 @@ python main.py
 ### İlk giriş
 İlk çalıştırmada kayıtlı personel yoksa **İlk Kurulum — Sistem Yöneticisi** ekranı açılır; sicil no ve
 6–12 haneli bir PIN belirleyin (123456, 111111 gibi zayıf PIN'ler reddedilir). Diğer personeli
-`admin_app.py` ile ekleyin; yöneticinin verdiği geçici PIN ilk girişte değiştirilir.
+**Personel ve erişim** modülünden (veya `admin_app.py` ile) sicil numarası ve rolüyle ekleyin; yöneticinin
+verdiği geçici PIN ilk girişte değiştirilmeden oturum açılamaz.
+
+Hesap dosyası `~/GOKVATAN/config/accounts.json` (Windows: `Belgeler\GOKVATAN\config\accounts.json`) içindedir;
+bu dosya silinirse uygulama yeniden ilk kurulum ekranıyla açılır.
 
 Komut satırından da hesap yönetimi yapılabilir:
 
@@ -70,29 +74,69 @@ python admin_app.py --verify-audit
 
 ---
 
-## Roller ve yetkiler
+## Roller, modüller ve yetkiler
 
-| Rol | Harita | Uçuş yönetimi | Emniyet Merkezi | Bakım | Yer hizm. | Denetim | Hesaplar |
+Girişten sonra personel, **sicil numarasına tanımlı rolün** izin verdiği modülleri sol gezinme çubuğunda görür.
+Sistem Yöneticisi doğrudan haritaya değil **Genel bakış** sayfasına düşer ve buradan tüm modüllere geçer;
+operasyon rolleri kendi ana modülleriyle açılır (kontrolör ve kaptan konsol, siber güvenlik güvenlik merkezi,
+teknik ekip teknik modül, yer hizmetleri yer hizmetleri modülü). Modüller arasında Ctrl+1…9 ile geçilir.
+
+| Modül | admin | ops | captain | atc | technical | ground | cybersecurity |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `admin` Sistem Yöneticisi | ● | ● | ● | ● | ● | ● | ● |
-| `ops` Uçuş Harekât Uzmanı | ● | ● | ● | | | | |
-| `captain` Kaptan Pilot | ● | | ● | | | | |
-| `atc` Hava Trafik Kontrolörü | ● | | ● | | | | |
-| `technical` Teknik Ekip | | | | ● | | | |
-| `ground` Yer Hizmetleri | | | | | ● | | |
-| `cybersecurity` Siber Güvenlik | | | | | | ● | |
+| Genel bakış | ● | ● | ● | ● | ● | ● | ● |
+| Operasyon konsolu (harita) | ● | ● | ● | ● | | | |
+| Emniyet merkezi | ● | ● | ● | ● | | | |
+| Teknik ve bakım | ● | | | | ● | | |
+| Yer hizmetleri | ● | | | | | ● | |
+| Kayıt merkezi | tümü | acil durum, operasyon, kendi görüşmeleri | kendi görüşmeleri | acil durum, kendi görüşmeleri | kendi görüşmeleri | kendi görüşmeleri | personel girişleri, asistan sorguları, denetim, kendi görüşmeleri |
+| Güvenlik operasyon merkezi | ● | | | | | | ● |
+| Personel ve erişim | ● | | | | | | |
+| Operasyon asistanı | ● | ● | ● | ● | ● | ● | ● |
 
-Tüm roller CockpitAI'yi kullanabilir; asistan yalnızca rolün yetkili olduğu verileri gösterir.
+Ayrıntılı izin listesi uygulamada **Rol ve yetki matrisi** sekmesindedir (`cockpit_ai/permissions.py`).
+Siber güvenlik rolü güvenlik duvarı, politika, oturum ve bütünlük işlemlerini yapabilir; ancak personel hesabı
+açamaz, rol / PIN atayamaz ve operasyon verisini (harita, uçuşlar, görüşme içerikleri) göremez. Rol değiştiğinde
+personelin açık oturumları kapatılır; yeni yetkiler bir sonraki girişte geçerli olur.
 
----
+### Kayıt merkezi
+- **Personel girişleri**: başarılı / başarısız giriş, kilitlenme, çıkış, uzaktan sonlandırma, ekran kilidi;
+  istasyon adı ve gerekçesiyle. Dönem, olay türü ve metin filtresi; CSV dışa aktarım.
+- **Acil durum kayıtları**: acil durum bildirimleri, divert kararları, TCAS RA, ayrım kaybı, MINIMUM / MAYDAY FUEL
+  ve "Acil" öncelikli görüşmeler tek listede.
+- **Görüşme kayıtları**: telsiz, telefon, dahili hat, yüz yüze, e-posta, datalink görüşmeleri (kanal, yön,
+  karşı taraf, uçuş, konu, özet, öncelik). Kayıtlar ayrı bir **hash zincirli** dosyada tutulur; sonradan
+  değiştirilemez. Personel kendi kayıtlarını, yönetici herkesinkini görür. Konsoldan Ctrl+G ile eklenir.
+- **Operasyon kaydı**, **Asistan sorguları** (gizlilik gereği yalnızca kim / ne zaman / rol) ve **Denetim kaydı**.
+  Her dışa aktarım denetim kaydına yazılır.
+
+### Güvenlik operasyon merkezi
+- **Durum**: denetim ve görüşme kaydı zincirleri, program bütünlüğü, güvenlik duvarı, açık oturum, başarısız
+  giriş, kilitli / askıdaki hesap göstergeleri ve **tehdit bulguları** (kaba kuvvet, sicil taraması, hesap
+  kilitlenmesi, yetkisiz istasyon, mesai dışı giriş, yeni istasyon, köprü erişim reddi, yetki yükseltme).
+- **Oturumlar ve hesaplar**: tüm istasyonlardaki açık oturumlar; gerekçeli **uzaktan oturum sonlandırma**,
+  kilit kaldırma, olay müdahalesi için **hesabı askıya alma**.
+- **Köprü güvenlik duvarı**: IP izin listesi, uç nokta bazında aç / kapat, IP başına dakikalık istek sınırı,
+  **acil kilit**, token yenileme (parmak iziyle), reddedilen istekler. Çalışan servis değişikliği hemen uygular.
+- **Erişim politikası**: hatalı deneme sınırı, kilit süresi, PIN geçerlilik süresi, işlem yapılmadığında ekran
+  kilidi, azami oturum süresi, mesai dışı saatler, oturum açılabilecek istasyonlar.
+- **Program bütünlüğü**: program dosyalarının SHA-256 taban çizgisi; değişen / eklenen / silinen dosyaların tespiti.
+- Tüm değişiklikler eski → yeni değerleriyle denetim kaydına yazılır.
+
+### Oturum güvenliği
+Her oturum istasyon adıyla kaydedilir ve 15 sn'de bir doğrulanır; uzaktan sonlandırılan veya süresi dolan oturum
+kapanır. Belirlenen süre işlem yapılmazsa ekran kilitlenir (Ctrl+L ile elle de kilitlenir); kilitliyken menü ve
+pencereler gizlenir, operasyon ve uyarı izleme arka planda sürer, kilit PIN ile açılır. Genel bakış sayfası
+personelin önceki giriş zamanını, istasyonunu ve arada yapılan başarısız denemeleri gösterir.
 
 ## Operasyon konsolu
 
-v4.1'de arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre baştan tasarlandı:
+Arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre tasarlanmıştır:
 
-- **Menü çubuğu** (Dosya · Görünüm · Operasyon · Yönetim · Yardım) ve klavye kısayolları
-  (Ctrl+N yeni plan, Ctrl+E düzenle, Ctrl+R rapor, F2 asistan, F3 emniyet merkezi, F4 operasyon kaydı, Home bölgeyi sığdır).
-- **Araç çubuğu**: kategori filtresi (Tümü / Yolcu / Kargo / Askeri / Genel havacılık), UTC (Z) ve yerel saat, oturumdaki personel.
+- **Üst şerit**: açık modül, UTC (Z) ve yerel saat, oturumdaki personel, Kilitle / Oturumu kapat.
+- **Menü çubuğu** (Dosya · Modüller · Görünüm · Operasyon · Yardım) ve klavye kısayolları
+  (Ctrl+1…9 modüller, Ctrl+L kilit, Ctrl+G görüşme kaydı, Ctrl+N yeni plan, Ctrl+E düzenle, Ctrl+R rapor,
+  F2 asistan, F3 emniyet araçları, F4 operasyon kaydı, Home bölgeyi sığdır).
+- **Araç çubuğu**: kategori filtresi (Tümü / Yolcu / Kargo / Askeri / Genel havacılık) ve hızlı işlemler.
 - **Trafik listesi**: uçuş, ICAO tip kodu, rota, FL, yer sürati ve faz; uyarılı izler renkli satırla öne çıkar.
 - **Seçili uçuş paneli**: seviye (gerçek → planlanan), yer sürati / dikey hız, kalan mesafe / ETA, FOB, yakıt,
   trafik ve hava sahası durumu; plan düzenleme, operasyon kaydı, rapor ve acil durum / divert işlemleri.
@@ -106,8 +150,6 @@ v4.1'de arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine 
 - **Durum çubuğu**: trafik kaynağı, METAR ve yüksek irtifa rüzgarı veri durumu, aktif saha sayısı, imleç koordinatı, menzil.
 - **Emniyet merkezi**: yakıt planı · METAR ve pist rüzgarı · acil durum / divert · trafik (STCA/TCAS) · kuş riski ·
   ekip FTL · motor durum izleme (bakım yetkisiyle).
-- **Rol çalışma alanları**: haritaya yetkisi olmayan roller kendi ekranıyla açılır — teknik ekip motor durum izleme,
-  yer hizmetleri SHY-YOLCU yolcu hakları hesaplayıcısı, bilgi güvenliği denetim kaydı; hepsinde operasyon asistanı.
 - **PDF rapor**: belge numaralı, her sayfada başlık/altbilgi ve sayfa numarası olan, siyah-beyaz yazıcıya uygun
   Türkçe uçuş operasyon raporu (simülasyondan yakıt ve faz verileriyle, imza bölümüyle).
 - **Operasyon asistanı** örnek komutlar: `metar LTFM`, `yakıt A320 ESB IST karşı rüzgar 30`, `acil TK-1846 motor arızası`,
@@ -117,7 +159,8 @@ v4.1'de arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine 
 ## Localhost köprüsü (EFB / tablet entegrasyonu)
 
 `python cockpit_bridge.py` yalnızca `127.0.0.1:8765` adresinde dinler. `/api/health` dışındaki uç noktalar
-`X-Bridge-Token` başlığı ister (`python cockpit_bridge.py --show-token`). Konsol açıkken canlı durum 2 sn'de
+`X-Bridge-Token` başlığı ister (`python cockpit_bridge.py --show-token`). Tüm istekler Güvenlik operasyon
+merkezinden yönetilen güvenlik duvarından geçer (IP izin listesi, uç nokta kontrolü, istek sınırı, acil kilit). Konsol açıkken canlı durum 2 sn'de
 bir paylaşılır. Örnek istekler için `bridge.http` dosyasını VS Code REST Client ile açın.
 
 | Uç nokta | Açıklama |
@@ -143,11 +186,14 @@ gokvatan/            Uygulama paketi
   reporting.py       PDF uçuş operasyon raporu ve yazdırma
   passenger.py       SHY-YOLCU yolcu hakları hesaplayıcısı
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
-  ui/                theme, scope (harita), mainwindow (konsol), dialogs, safety
+  ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
+                     records (kayıt merkezi), security (güvenlik merkezi), dialogs, safety
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)
-cockpit_ai/          Erişim, roller, denetim kaydı, CockpitAI, köprü, yönetim paneli
+cockpit_ai/          Erişim, roller (permissions), hesaplar, güvenlik politikası (policy), oturumlar (sessions),
+                     görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
+                     tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli
 tests/               pytest birim + entegrasyon testleri
 .vscode/             Çalıştır/hata ayıkla, görevler, test ve eklenti ayarları
 bridge.http          Köprü API'si için hazır istekler

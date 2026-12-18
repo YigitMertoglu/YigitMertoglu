@@ -58,3 +58,36 @@ def bridge_token_file() -> Path:
 def flights_candidates() -> list[Path]:
     """main.py, uygulama klasörü yazılabilirse oraya, değilse kullanıcı klasörüne yazar."""
     return [app_dir() / "config" / "flights.json", config_dir() / "flights.json"]
+
+
+def comms_file() -> Path:
+    return log_dir() / "gorusme_kayitlari.jsonl"
+
+
+def sessions_file() -> Path:
+    return config_dir() / "sessions.json"
+
+
+def policy_file() -> Path:
+    return config_dir() / "security_policy.json"
+
+
+def firewall_file() -> Path:
+    return config_dir() / "bridge_firewall.json"
+
+
+def integrity_file() -> Path:
+    return config_dir() / "integrity_baseline.json"
+
+
+def write_json_atomic(path: Path, data) -> None:
+    """Yarım dosya bırakmayan JSON yazımı; dosya yalnızca sahibine okunur."""
+    import json
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass

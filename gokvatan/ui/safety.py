@@ -511,7 +511,8 @@ class AuditTool(_Tool):
         bar.pack(fill="x")
         self.status = ttk.Label(bar, text="", style="Value.TLabel")
         self.status.pack(side="left")
-        ttk.Button(bar, text="Zinciri doğrula ve yenile", command=self.load).pack(side="right")
+        ttk.Button(bar, text="Dışa aktar (CSV)", command=self.export).pack(side="right")
+        ttk.Button(bar, text="Zinciri doğrula ve yenile", command=self.load).pack(side="right", padx=(0, 6))
         self.only_sec = tk.BooleanVar(value=False)
         ttk.Checkbutton(bar, text="Yalnızca güvenlik olayları", variable=self.only_sec, command=self.load).pack(side="right", padx=12)
         self.summary = ttk.Label(self, text="", style="Muted.TLabel")
@@ -522,7 +523,16 @@ class AuditTool(_Tool):
         self.load()
 
     SECURITY = {"LOGIN_FAIL", "ACCOUNT_LOCKED", "PIN_RESET", "ROLE_CHANGE", "ACCOUNT_DELETE", "ACCOUNT_DISABLE",
-                "BRIDGE_DENIED", "ACCOUNT_UNLOCK", "BOZUK_SATIR"}
+                "BRIDGE_DENIED", "ACCOUNT_UNLOCK", "BOZUK_SATIR", "POLICY_CHANGE", "FIREWALL_CHANGE",
+                "SESSION_REVOKED", "BRIDGE_TOKEN_ROTATED", "INTEGRITY_BASELINE", "INTEGRITY_CHECK", "PIN_EXPIRED",
+                "RECORDS_EXPORT"}
+
+    def export(self) -> None:
+        def done(path, n):
+            self.audit.write(getattr(self.app, "actor_id", "") or self.app.actor.staff_id, "RECORDS_EXPORT",
+                             {"kayit": "denetim", "satir": n})
+            mb.showinfo("Dışa aktarıldı", f"{n} satır kaydedildi:\n{path}", parent=self)
+        T.export_tree(self.tv, self, f"denetim_kaydi_{datetime.now():%Y%m%d_%H%M}.csv", done)
 
     def load(self) -> None:
         s = self.audit.security_summary()
@@ -544,13 +554,13 @@ class AuditTool(_Tool):
 
 
 # ----------------------------------------------------------------- pencere
-class SafetyCenter(T.Dialog):
-    """Emniyet merkezi: karar destek araçlarını sekmeler halinde toplar."""
+class SafetyPanel(ttk.Frame):
+    """Emniyet araçları sekmeleri (gömülebilir). Canlı araçlar 1,5 sn'de bir yenilenir."""
 
-    def __init__(self, app, tab: str = "fuel", flight=None):
-        super().__init__(app.root, "Emniyet Merkezi", NOTE, size="1180x760")
+    def __init__(self, parent, app, tab: str = "fuel", flight=None):
+        super().__init__(parent)
         self.app = app
-        self.nb = ttk.Notebook(self.body)
+        self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         self.tools: dict[str, _Tool] = {}
         spec = [("fuel", FuelTool), ("metar", MetarTool), ("divert", DivertTool), ("traffic", TrafficTool),
@@ -563,9 +573,11 @@ class SafetyCenter(T.Dialog):
             self.tools[key] = tool
         if tab in self.tools:
             self.nb.select(self.tools[tab])
-        self.add_button("Kapat", self.close)
-        self.show()
         self._live()
+
+    def select(self, tab: str) -> None:
+        if tab in self.tools:
+            self.nb.select(self.tools[tab])
 
     def _live(self) -> None:
         if not self.winfo_exists():
@@ -573,3 +585,14 @@ class SafetyCenter(T.Dialog):
         for key in ("fuel", "traffic", "birds"):
             self.tools[key].refresh()
         self.after(1500, self._live)
+
+
+class SafetyCenter(T.Dialog):
+    """Emniyet merkezi ayrı pencerede (konsoldan bağlamsal açılış)."""
+
+    def __init__(self, app, tab: str = "fuel", flight=None):
+        super().__init__(app.root, "Emniyet Merkezi", NOTE, size="1180x760")
+        self.panel = SafetyPanel(self.body, app, tab, flight)
+        self.panel.pack(fill="both", expand=True)
+        self.add_button("Kapat", self.close)
+        self.show()

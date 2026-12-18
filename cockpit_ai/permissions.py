@@ -1,15 +1,8 @@
 """Rol tabanlı erişim denetimi (RBAC).
 
-En az yetki (least privilege) ilkesi: her rol yalnızca işi için gereken
-modüllere erişir. main.py şu izinleri kontrol eder:
-  radar.view       — radar, uçuş listesi, canlı takip
-  flights.manage   — uçuş ekleme/düzenleme/silme, rapor, firma ayarları
-  safety.view      — Emniyet Merkezi (yakıt, METAR, divert, FTL, TCAS)
-  maintenance.view — motor sağlığı / arıza değerlendirme
-  ground.ops       — yer hizmetleri, yolcu hakları
-  audit.view       — denetim kaydı, güvenlik olayları
-  admin.users      — personel hesap yönetimi
-  ai.use           — CockpitAI asistanı
+En az yetki (least privilege) ilkesi: her personel, sicil numarasına tanımlı
+rolün izin verdiği modüllere erişir. İzinler arayüzde modül görünürlüğünü,
+çekirdekte ise işlemin kendisini (require) denetler.
 """
 from __future__ import annotations
 
@@ -20,23 +13,49 @@ class AuthorizationError(PermissionError):
     pass
 
 
-ROLES: dict[str, tuple[str, frozenset]] = {
-    "admin": ("Sistem Yöneticisi", frozenset({
-        "radar.view", "flights.manage", "safety.view", "maintenance.view", "ground.ops",
-        "audit.view", "admin.users", "ai.use"})),
-    "ops": ("Uçuş Harekât Uzmanı", frozenset({
-        "radar.view", "flights.manage", "safety.view", "ai.use"})),
-    "captain": ("Kaptan Pilot", frozenset({
-        "radar.view", "safety.view", "ai.use"})),
-    "atc": ("Hava Trafik Kontrolörü", frozenset({
-        "radar.view", "safety.view", "ai.use"})),
-    "technical": ("Teknik Ekip", frozenset({
-        "maintenance.view", "ai.use"})),
-    "ground": ("Yer Hizmetleri", frozenset({
-        "ground.ops", "ai.use"})),
-    "cybersecurity": ("Siber Güvenlik", frozenset({
-        "audit.view", "ai.use"})),
+# İzin → (grup, açıklama). Sıra, yetki matrisinde gösterim sırasıdır.
+PERMISSIONS: dict[str, tuple[str, str]] = {
+    "radar.view":        ("Operasyon", "Operasyon konsolu: radar, trafik listesi, uyarılar"),
+    "flights.manage":    ("Operasyon", "Uçuş planı ekleme, düzenleme, kaldırma; rapor"),
+    "safety.view":       ("Operasyon", "Emniyet merkezi: yakıt, METAR, divert, TCAS, FTL"),
+    "maintenance.view":  ("Operasyon", "Teknik ve bakım: motor durum izleme, MEL"),
+    "ground.ops":        ("Operasyon", "Yer hizmetleri: yolcu hakları, rötar işlemleri"),
+    "comms.log":         ("Kayıt", "Görüşme kaydı girme ve kendi kayıtlarını görme"),
+    "records.comms":     ("Kayıt", "Tüm personelin görüşme kayıtlarını görme"),
+    "records.emergency": ("Kayıt", "Acil durum kayıtları"),
+    "records.ops":       ("Kayıt", "Operasyon kaydı (uçuş bazlı olaylar)"),
+    "records.logins":    ("Kayıt", "Personel giriş / çıkış kayıtları"),
+    "records.ai":        ("Kayıt", "Operasyon asistanı sorgu kayıtları"),
+    "audit.view":        ("Güvenlik", "Hash zincirli denetim kaydı"),
+    "security.view":     ("Güvenlik", "Güvenlik operasyon merkezi (izleme)"),
+    "security.manage":   ("Güvenlik", "Erişim politikası, köprü güvenlik duvarı, bütünlük taban çizgisi"),
+    "session.revoke":    ("Güvenlik", "Açık oturumu uzaktan sonlandırma"),
+    "accounts.unlock":   ("Güvenlik", "Kilitlenen hesabın kilidini kaldırma"),
+    "accounts.suspend":  ("Güvenlik", "Hesabı askıya alma / askıyı kaldırma (olay müdahalesi)"),
+    "admin.users":       ("Yönetim", "Personel hesabı oluşturma, rol ve PIN atama, silme"),
+    "ai.use":            ("Destek", "Operasyon asistanı"),
 }
+
+ROLES: dict[str, tuple[str, frozenset]] = {
+    "admin": ("Sistem Yöneticisi", frozenset(PERMISSIONS)),
+    "ops": ("Uçuş Harekât Uzmanı", frozenset({
+        "radar.view", "flights.manage", "safety.view", "comms.log", "records.emergency", "records.ops", "ai.use"})),
+    "captain": ("Kaptan Pilot", frozenset({
+        "radar.view", "safety.view", "comms.log", "ai.use"})),
+    "atc": ("Hava Trafik Kontrolörü", frozenset({
+        "radar.view", "safety.view", "comms.log", "records.emergency", "ai.use"})),
+    "technical": ("Teknik Ekip", frozenset({
+        "maintenance.view", "comms.log", "ai.use"})),
+    "ground": ("Yer Hizmetleri", frozenset({
+        "ground.ops", "comms.log", "ai.use"})),
+    "cybersecurity": ("Siber Güvenlik", frozenset({
+        "audit.view", "records.logins", "records.ai", "security.view", "security.manage", "session.revoke",
+        "accounts.unlock", "accounts.suspend", "comms.log", "ai.use"})),
+}
+
+
+def role_label(role: str) -> str:
+    return ROLES.get(role, (role, frozenset()))[0]
 
 
 @dataclass(frozen=True)

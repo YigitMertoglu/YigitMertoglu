@@ -4,6 +4,10 @@ Güvenlik:
   * Yalnızca 127.0.0.1'e bağlanır (dış ağdan erişilemez).
   * /api/health dışındaki tüm uç noktalar `X-Bridge-Token` başlığı ister.
     Token ilk çalıştırmada rastgele üretilir ve kullanıcı klasöründe saklanır.
+  * Güvenlik duvarı (firewall.py): IP izin listesi, uç nokta kontrolü, istek
+    sınırı ve acil kilit — Güvenlik Operasyon Merkezi'nden yönetilir.
+  * Token Güvenlik Operasyon Merkezi'nden yenilenebilir; çalışan servis yeni
+    token'ı bir sonraki istekte kullanır.
   * İstek gövdesi 64 KB ile sınırlıdır; tüm çağrılar denetim kaydına yazılır.
 
 Uç noktalar:
@@ -22,6 +26,7 @@ Uç noktalar:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import secrets
@@ -37,12 +42,24 @@ from avionics.geo import haversine_nm
 
 from . import paths
 from .audit import AuditLog
+from .firewall import Firewall
 
 MAX_BODY = 64 * 1024
 DEFAULT_PORT = 8765
 
 DEFAULT_ZONES = [Zone("NOTAM T-07", 39.45, 33.10, 42), Zone("Ege Tatbikat", 38.65, 26.85, 34),
                  Zone("Doğu Tampon", 38.70, 41.20, 48)]
+
+
+def _write_token(tok: str) -> None:
+    p = paths.bridge_token_file()
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(tok, "utf-8")
+    tmp.replace(p)
+    try:
+        p.chmod(0o600)
+    except OSError:
+        pass
 
 
 def load_token() -> str:
@@ -52,12 +69,32 @@ def load_token() -> str:
         if len(tok) >= 32:
             return tok
     tok = secrets.token_urlsafe(32)
-    p.write_text(tok, "utf-8")
-    try:
-        p.chmod(0o600)
-    except OSError:
-        pass
+    _write_token(tok)
     return tok
+
+
+def token_fingerprint(tok: Optional[str] = None) -> str:
+    """Token'ın kendisini göstermeden doğrulanabilir kısa parmak izi."""
+    tok = tok if tok is not None else load_token()
+    h = hashlib.sha256(tok.encode("utf-8")).hexdigest()[:16].upper()
+    return " ".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+def rotate_token(by: str, audit: Optional[AuditLog] = None) -> str:
+    tok = secrets.token_urlsafe(32)
+    _write_token(tok)
+    (audit or AuditLog()).write(by, "BRIDGE_TOKEN_ROTATED", {"fingerprint": token_fingerprint(tok)})
+    return tok
+
+
+def probe(port: int = DEFAULT_PORT, timeout: float = 0.4) -> bool:
+    """Köprü servisi bu bilgisayarda çalışıyor mu?"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
 
 def read_live_state() -> dict:
@@ -73,9 +110,10 @@ def read_live_state() -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
-    token: str = ""
+    token: str = ""            # boşsa token dosyadan okunur (yenileme anında geçerli olur)
     audit: AuditLog = None  # type: ignore[assignment]
-    server_version = "GOKVATAN-Bridge/4.0"
+    firewall: Firewall = None  # type: ignore[assignment]
+    server_version = "GOKVATAN-Bridge/4.2"
 
     # -------------------------------------------------------------- yardımcılar
     def log_message(self, fmt, *args):  # konsolu sessiz tut, denetim kaydı yeterli
@@ -93,7 +131,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         got = self.headers.get("X-Bridge-Token", "")
-        return bool(got) and hmac.compare_digest(got, self.token)
+        return bool(got) and hmac.compare_digest(got, self.token or load_token())
+
+    def _deny(self, path: str, reason: str, code: int, msg: str) -> None:
+        self.audit.write("bridge", "BRIDGE_DENIED", {"path": path, "ip": self.client_address[0], "reason": reason})
+        self._send(code, {"error": msg})
+
+    def _firewall(self) -> bool:
+        path = urlparse(self.path).path
+        ok, reason, code = self.firewall.check(self.client_address[0], path)
+        if ok:
+            return True
+        from .firewall import DENY_TEXT
+        self._deny(path, reason, code, DENY_TEXT.get(reason, "Erişim reddedildi"))
+        return False
 
     def _body(self) -> Optional[dict]:
         n = int(self.headers.get("Content-Length") or 0)
@@ -108,8 +159,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _guard(self) -> bool:
         if not self._authorized():
-            self.audit.write("bridge", "BRIDGE_DENIED", {"path": urlparse(self.path).path})
-            self._send(401, {"error": "Geçersiz veya eksik X-Bridge-Token"})
+            self._deny(urlparse(self.path).path, "token", 401, "Geçersiz veya eksik X-Bridge-Token")
             return False
         return True
 
@@ -117,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if not self._firewall():
+            return
         if url.path == "/api/health":
             st = read_live_state()
             return self._send(200, {"status": "ok", "time": datetime.now().isoformat(timespec="seconds"),
@@ -148,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
     # -------------------------------------------------------------- POST
     def do_POST(self):
         url = urlparse(self.path)
-        if not self._guard():
+        if not self._firewall() or not self._guard():
             return
         body = self._body()
         if body is None:
@@ -201,7 +253,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port: int = DEFAULT_PORT, token: Optional[str] = None) -> ThreadingHTTPServer:
-    handler = type("BoundHandler", (Handler,), {"token": token or load_token(), "audit": AuditLog()})
+    load_token()     # ilk çalıştırmada token dosyasını oluştur
+    handler = type("BoundHandler", (Handler,), {"token": token or "", "audit": AuditLog(), "firewall": Firewall()})
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 

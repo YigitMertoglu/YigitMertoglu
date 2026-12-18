@@ -329,3 +329,63 @@ def dms(value: float, hemi: str) -> str:
     d = int(v)
     m = (v - d) * 60
     return f"{d:0{2 if hemi == 'NS' else 3}d}°{m:04.1f}′{h}"
+
+
+def export_tree(tv: ttk.Treeview, parent: tk.Misc, default_name: str, on_done: Optional[Callable] = None) -> None:
+    """Tablodaki görünen satırları CSV olarak kaydeder (Excel uyumlu)."""
+    import csv
+    from tkinter import filedialog
+    path = filedialog.asksaveasfilename(parent=parent, title="CSV olarak dışa aktar", defaultextension=".csv",
+                                        initialfile=default_name, filetypes=[("CSV", "*.csv")])
+    if not path:
+        return
+    cols = tv["columns"]
+    with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh, delimiter=";")
+        w.writerow([tv.heading(c, "text") for c in cols])
+        n = 0
+        for iid in tv.get_children():
+            w.writerow(tv.item(iid, "values"))
+            n += 1
+    if on_done:
+        on_done(path, n)
+
+
+def page_header(parent: tk.Misc, title: str, subtitle: str = "") -> ttk.Frame:
+    """Modül sayfası başlığı."""
+    fr = ttk.Frame(parent, padding=(16, 12, 16, 8))
+    ttk.Label(fr, text=title, style="Title.TLabel", font=FONTS["big"]).pack(anchor="w")
+    if subtitle:
+        ttk.Label(fr, text=subtitle, style="Muted.TLabel").pack(anchor="w", pady=(2, 0))
+    return fr
+
+
+class Tile(tk.Frame):
+    """Gösterge kutucuğu: başlık, büyük değer, alt satır. Tıklanabilir."""
+
+    def __init__(self, parent: tk.Misc, title: str, command: Optional[Callable] = None, width: int = 190):
+        super().__init__(parent, bg=PANEL, highlightthickness=1, highlightbackground=BORDER, width=width, height=86)
+        self.pack_propagate(False)
+        self.grid_propagate(False)
+        self.bar = tk.Frame(self, bg=BORDER, width=3)
+        self.bar.pack(side="left", fill="y")
+        inner = tk.Frame(self, bg=PANEL)
+        inner.pack(side="left", fill="both", expand=True, padx=12, pady=8)
+        self.lbl_title = tk.Label(inner, text=title.upper(), bg=PANEL, fg=MUTED, font=FONTS["small_b"], anchor="w")
+        self.lbl_title.pack(fill="x")
+        self.lbl_value = tk.Label(inner, text="—", bg=PANEL, fg=TEXT, font=(FONTS["big"][0], 18, "bold"), anchor="w")
+        self.lbl_value.pack(fill="x")
+        self.lbl_sub = tk.Label(inner, text="", bg=PANEL, fg=MUTED, font=FONTS["small"], anchor="w")
+        self.lbl_sub.pack(fill="x")
+        self.command = command
+        if command:
+            for w in (self, inner, self.lbl_title, self.lbl_value, self.lbl_sub):
+                w.bind("<Button-1>", lambda _e: command())
+                w.configure(cursor="hand2")
+            self.bind("<Enter>", lambda _e: self.configure(highlightbackground=PRIMARY_HI))
+            self.bind("<Leave>", lambda _e: self.configure(highlightbackground=BORDER))
+
+    def set(self, value: str, sub: str = "", color: str = TEXT, accent: Optional[str] = None) -> None:
+        self.lbl_value.configure(text=value, fg=color)
+        self.lbl_sub.configure(text=sub)
+        self.bar.configure(bg=accent or (color if color != TEXT else BORDER))

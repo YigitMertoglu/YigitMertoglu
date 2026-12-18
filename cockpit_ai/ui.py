@@ -125,6 +125,11 @@ class CockpitLogin(tk.Toplevel):
         if acc and acc.must_change_pin:
             mb.showinfo("PIN değişikliği gerekli", "Yönetici tarafından atanan geçici PIN'i değiştirmeniz gerekiyor.", parent=self)
             PinChangeDialog(self, self.store, actor.staff_id)
+            if not self.winfo_exists():
+                return
+            if self.store.accounts[actor.staff_id].must_change_pin:
+                self.msg.configure(text="PIN değiştirilmeden oturum açılamaz.")
+                return
         self._finish(actor)
 
     def _finish(self, actor: Actor) -> None:
@@ -147,7 +152,7 @@ class CockpitLogin(tk.Toplevel):
     def _build_setup(self) -> None:
         ttk.Label(self.body, text="İlk kurulum — sistem yöneticisi", style="Title.TLabel").pack(anchor="w")
         ttk.Label(self.body, text="Kayıtlı personel bulunmuyor. Sistem yöneticisi hesabını tanımlayın; diğer "
-                                  "personel Personel Yönetimi uygulamasından eklenir.", style="Muted.TLabel",
+                                  "personel 'Personel ve erişim' modülünden sicil numarası ve rolüyle eklenir.", style="Muted.TLabel",
                   wraplength=340, justify="left").pack(anchor="w", pady=(2, 12))
         self.s = {"id": _field(self.body, "Sicil numarası"), "name": _field(self.body, "Ad soyad"),
                   "pin": _field(self.body, "PIN (6–12 hane)", "•"), "pin2": _field(self.body, "PIN (tekrar)", "•")}
@@ -171,6 +176,101 @@ class CockpitLogin(tk.Toplevel):
             self.msg.configure(text=str(ex))
             return
         self._finish(actor)
+
+
+class LockOverlay(tk.Frame):
+    """Ekran kilidi: ana pencerenin üstünü kaplar, PIN ile açılır.
+
+    Kilitliyken menü kaldırılır ve açık iletişim pencereleri gizlenir; operasyon
+    ve uyarılar arka planda çalışmaya devam eder."""
+
+    def __init__(self, root: tk.Tk, store: AccountStore, actor: Actor, on_unlock: Callable[[], None],
+                 on_logout: Callable[[str], None], reason: str = "idle"):
+        super().__init__(root, bg=T.BG)
+        self.root, self.store, self.actor = root, store, actor
+        self.on_unlock, self.on_logout = on_unlock, on_logout
+        self._menu = root.cget("menu")
+        root.configure(menu="")
+        self._hidden = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w.winfo_viewable()]
+        for w in self._hidden:
+            w.withdraw()
+        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.lift()
+        box = tk.Frame(self, bg=T.PANEL, highlightthickness=1, highlightbackground=T.BORDER)
+        box.place(relx=0.5, rely=0.42, anchor="center")
+        inner = ttk.Frame(box, style="Panel.TFrame", padding=(32, 24))
+        inner.pack()
+        ttk.Label(inner, text="GÖKVATAN", style="Panel.TLabel", font=T.FONTS["big"]).pack(anchor="w")
+        ttk.Label(inner, text="Oturum kilitli", style="PanelTitle.TLabel").pack(anchor="w", pady=(10, 0))
+        why = "İşlem yapılmadığı için kilitlendi" if reason == "idle" else "Kullanıcı tarafından kilitlendi"
+        ttk.Label(inner, text=f"{actor.staff_id}  {actor.full_name}  ·  {actor.role_label}", style="PanelMuted.TLabel").pack(anchor="w")
+        ttk.Label(inner, text=f"{why}  ·  {datetime.now():%H:%M:%S}", style="PanelMuted.TLabel",
+                  font=T.FONTS["small"]).pack(anchor="w", pady=(2, 14))
+        ttk.Label(inner, text="PIN", style="PanelMuted.TLabel").pack(anchor="w")
+        self.e = ttk.Entry(inner, show="•", font=T.FONTS["mono_l"], width=24)
+        self.e.pack(fill="x", pady=(2, 6), ipady=2)
+        self.msg = ttk.Label(inner, text="", style="Panel.TLabel", foreground=T.WARNING, wraplength=300)
+        self.msg.pack(anchor="w")
+        bar = ttk.Frame(inner, style="Panel.TFrame")
+        bar.pack(fill="x", pady=(10, 0))
+        self.btn = ttk.Button(bar, text="Kilidi aç", style="Primary.TButton", command=self._unlock)
+        self.btn.pack(side="right")
+        ttk.Button(bar, text="Oturumu kapat", command=lambda: self._finish(False, "logout")).pack(side="right", padx=(0, 6))
+        ttk.Label(self, text="Operasyon ve uyarı izleme arka planda devam ediyor.", style="Muted.TLabel").place(
+            relx=0.5, rely=0.96, anchor="center")
+        self.e.bind("<Return>", lambda _e: self._unlock())
+        self.e.focus_set()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def _unlock(self) -> None:
+        pin = self.e.get()
+        self.e.delete(0, "end")
+        if not pin:
+            return
+        self.btn.configure(state="disabled")
+
+        def work():
+            try:
+                self.store.reload()
+                self.store.authenticate(self.actor.staff_id, pin, purpose="unlock")
+                err = None
+            except AccountError as ex:
+                err = str(ex)
+            self.after(0, lambda: self._done(err))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _done(self, err: Optional[str]) -> None:
+        if not self.winfo_exists():
+            return
+        self.btn.configure(state="normal")
+        if err is None:
+            self._finish(True)
+            return
+        acc = self.store.accounts.get(self.actor.staff_id)
+        if acc is None or not acc.active or self.store.is_locked(self.actor.staff_id):
+            mb.showerror("Oturum kapatıldı", err, parent=self.root)
+            self._finish(False, "account_locked")
+            return
+        self.msg.configure(text=err)
+
+    def _finish(self, unlocked: bool, reason: str = "") -> None:
+        try:
+            self.grab_release()
+        except tk.TclError:
+            pass
+        self.destroy()
+        if unlocked:
+            self.root.configure(menu=self._menu)
+            for w in self._hidden:
+                if w.winfo_exists():
+                    w.deiconify()
+            self.on_unlock()
+        else:
+            self.on_logout(reason)
 
 
 class PinChangeDialog(T.Dialog):

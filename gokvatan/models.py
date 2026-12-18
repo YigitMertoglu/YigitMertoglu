@@ -113,10 +113,12 @@ class OperationLog:
             pass
 
     def tail(self, limit: int = 80) -> list[dict]:
+        """Son `limit` kayıt; limit=0 tüm kayıtlar."""
         if not self.path.exists():
             return []
         out = []
-        for row in self.path.read_text("utf-8", errors="ignore").splitlines()[-limit:]:
+        rows = self.path.read_text("utf-8", errors="ignore").splitlines()
+        for row in (rows[-limit:] if limit else rows):
             try:
                 out.append(json.loads(row))
             except json.JSONDecodeError:
@@ -210,8 +212,17 @@ class DataMgr:
 ACTION_TEXT = {
     "UYARI": "Uyarı", "TCAS_RA": "TCAS RA", "DIVERT": "Divert", "RAPOR": "Rapor", "YAZDIRMA": "Yazdırma",
     "PLAN_EKLENDI": "Plan eklendi", "PLAN_DEGISTI": "Plan değişti", "UCUS_KALDIRILDI": "Uçuş kaldırıldı",
-    "KURUM_BILGISI": "Kurum bilgisi", "RAPOR_HATASI": "Rapor hatası",
+    "KURUM_BILGISI": "Kurum bilgisi", "RAPOR_HATASI": "Rapor hatası", "ACIL_DURUM": "Acil durum",
 }
+EMERGENCY_LEVELS = {"RA", "LOSS", "MAYDAY_FUEL", "MINIMUM_FUEL"}
+
+
+def is_emergency(rec: dict) -> bool:
+    """Acil durum kayıtlarına girecek operasyon olayları."""
+    act = rec.get("action", "")
+    if act in ("ACIL_DURUM", "DIVERT", "TCAS_RA"):
+        return True
+    return act == "UYARI" and (rec.get("details") or {}).get("level") in EMERGENCY_LEVELS
 
 
 def describe_record(rec: dict) -> tuple[str, str, str, str]:
@@ -227,6 +238,8 @@ def describe_record(rec: dict) -> tuple[str, str, str, str]:
         det = f"{d.get('from')} → {d.get('to')}  ({d.get('reason')}), operatör {d.get('operator', '')}"
     elif act == "RAPOR":
         det = f"{d.get('pdf', '')}  {d.get('operation', '')}".strip()
+    elif act == "ACIL_DURUM":
+        det = f"{d.get('type', '')} ({d.get('severity', '')}) — iniş {d.get('landing', '')}, operatör {d.get('operator', '')}"
     elif act == "YAZDIRMA":
         det = ("Gönderildi" if d.get("ok") else "Gönderilemedi") + f"  {d.get('pdf', '')}"
     else:

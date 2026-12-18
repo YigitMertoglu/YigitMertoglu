@@ -1,21 +1,31 @@
-"""Ana operasyon konsolu."""
+"""Ana pencere: rol tabanlı çalışma alanı.
+
+Girişten sonra personel, sicil numarasına tanımlı rolün izin verdiği
+modülleri sol gezinme çubuğunda görür. Sistem Yöneticisi "Genel bakış"
+sayfasına, operasyon rolleri doğrudan kendi ana modüllerine düşer.
+Operasyon motoru (simülasyon, TCAS, yakıt, hava sahası) hangi modül açık
+olursa olsun arka planda çalışır.
+"""
 from __future__ import annotations
 
-import subprocess
-import sys
 import threading
 import time
 import tkinter as tk
 import tkinter.messagebox as mb
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from tkinter import ttk
-from typing import Optional
+from typing import Callable, Optional
 
+from cockpit_ai.accounts import AccountStore
+from cockpit_ai.audit import AuditLog
 from cockpit_ai.permissions import Actor, AuthorizationError, require
-from cockpit_ai.ui import AssistantPanel, CockpitAIWindow, CockpitLogin, PinChangeDialog
+from cockpit_ai.policy import SecurityPolicy, this_station
+from cockpit_ai.sessions import SessionRegistry
+from cockpit_ai.ui import AssistantPanel, CockpitAIWindow, CockpitLogin, LockOverlay, PinChangeDialog
 
 from .. import __version__
-from ..config import APP_DIR, CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, ZONES, dirs, type_code
+from ..config import CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, ZONES, dirs, type_code
 from ..models import Flight, describe_record
 from ..ops import OpsEngine
 from ..reporting import FlightReport, PrintDispatcher, open_file
@@ -25,6 +35,75 @@ from . import theme as T
 from .scope import Scope
 
 TICK_MS = 500
+HEARTBEAT_S = 15
+POLICY_RELOAD_S = 30
+
+
+@dataclass(frozen=True)
+class Module:
+    key: str
+    group: str
+    title: str
+    desc: str
+    perms: tuple            # herhangi biri yeterli; boş = herkes
+
+
+MODULES = [
+    Module("overview", "", "Genel bakış", "Rolünüze göre özet göstergeler, modüller ve son olaylar.", ()),
+    Module("console", "OPERASYON", "Operasyon konsolu",
+           "Radar görüntüsü, trafik listesi, aktif uyarılar ve uçuş işlemleri.", ("radar.view",)),
+    Module("safety", "OPERASYON", "Emniyet merkezi",
+           "Yakıt planı, METAR, divert, TCAS / STCA, kuş riski ve ekip görev süresi.", ("safety.view",)),
+    Module("technical", "OPERASYON", "Teknik ve bakım",
+           "Motor durum izleme, trend analizi ve arıza ilk değerlendirmesi.", ("maintenance.view",)),
+    Module("ground", "OPERASYON", "Yer hizmetleri",
+           "Yolcu hakları, rötar ve iptal işlemleri (SHY-YOLCU).", ("ground.ops",)),
+    Module("records", "KAYIT VE GÖZETİM", "Kayıt merkezi",
+           "Personel girişleri, acil durum, görüşme, operasyon ve denetim kayıtları.",
+           ("comms.log", "records.logins", "records.emergency", "records.ops", "records.ai", "audit.view")),
+    Module("security", "KAYIT VE GÖZETİM", "Güvenlik operasyon merkezi",
+           "Tehdit analizi, oturumlar, köprü güvenlik duvarı, erişim politikası, bütünlük.", ("security.view",)),
+    Module("personnel", "YÖNETİM", "Personel ve erişim",
+           "Sicil numarası, rol ve PIN yönetimi; rol ve yetki matrisi.", ("admin.users",)),
+    Module("assistant", "DESTEK", "Operasyon asistanı",
+           "Rolünüze göre yetkilendirilmiş karar destek asistanı.", ("ai.use",)),
+]
+LANDING = {"atc": "console", "captain": "console", "ops": "console", "technical": "technical",
+           "ground": "ground", "cybersecurity": "security"}
+
+
+class NavItem(tk.Frame):
+    """Sol gezinme çubuğu öğesi: vurgu çizgisi, başlık, isteğe bağlı sayaç."""
+
+    def __init__(self, parent, title: str, command: Callable):
+        super().__init__(parent, bg=T.PANEL, cursor="hand2")
+        self.accent = tk.Frame(self, bg=T.PANEL, width=3)
+        self.accent.pack(side="left", fill="y")
+        self.lbl = tk.Label(self, text=title, bg=T.PANEL, fg=T.TEXT, font=T.FONTS["ui"], anchor="w", padx=14, pady=7)
+        self.lbl.pack(side="left", fill="x", expand=True)
+        self.badge = tk.Label(self, text="", bg=T.PANEL, fg=T.MUTED, font=T.FONTS["small_b"], padx=10)
+        self.badge.pack(side="right")
+        self.active = False
+        for w in (self, self.lbl, self.badge):
+            w.bind("<Button-1>", lambda _e: command())
+            w.bind("<Enter>", lambda _e: self._paint(True))
+            w.bind("<Leave>", lambda _e: self._paint(False))
+
+    def _paint(self, hover: bool = False) -> None:
+        bg = T.SELECT if self.active else (T.RAISED if hover else T.PANEL)
+        for w in (self, self.lbl, self.badge):
+            w.configure(bg=bg)
+        self.accent.configure(bg=T.PRIMARY_HI if self.active else bg)
+        self.lbl.configure(fg="#ffffff" if self.active else T.TEXT,
+                           font=T.FONTS["ui_b"] if self.active else T.FONTS["ui"])
+
+    def set_active(self, on: bool) -> None:
+        self.active = on
+        self._paint()
+
+    def set_badge(self, text: str, color: str = T.MUTED) -> None:
+        if self.badge.cget("text") != text or self.badge.cget("fg") != color:
+            self.badge.configure(text=text, fg=color)
 
 
 class MainWindow:
@@ -46,53 +125,116 @@ class MainWindow:
         self.report = FlightReport()
         self.printer = PrintDispatcher()
         self.tone = AlertTone()
+        self.store = AccountStore()
+        self.sessions = SessionRegistry()
+        self.station = this_station()
         self.actor: Optional[Actor] = None
+        self._reset_state()
+        self._last_tick = time.time()
+        self._tick_job = None
+        self._show_idle()
+        self.root.bind("<F11>", self._toggle_fullscreen)
+        for seq in ("<KeyPress>", "<ButtonPress>", "<Motion>", "<MouseWheel>"):
+            self.root.bind_all(seq, self._activity, add="+")
+        self.root.protocol("WM_DELETE_WINDOW", self._quit)
+        threading.Thread(target=self.ops.load_weather, daemon=True).start()
+        self.root.after(80, self._login)
+
+    def _reset_state(self) -> None:
         self.scope: Optional[Scope] = None
         self.selected: Optional[str] = None
-        self._last_tick = time.time()
+        self.tv = self.det = self.alerts_tv = self.log_tv = self.sb = self.nb = None
+        self.lbl_utc = self.lbl_lt = None
+        self.modules: list[Module] = []
+        self.pages: dict[str, tk.Widget] = {}
+        self.nav: dict[str, NavItem] = {}
+        self.current: Optional[str] = None
+        self.session_id: Optional[str] = None
+        self.session_started = time.time()
+        self.lock: Optional[LockOverlay] = None
+        self._policy = SecurityPolicy()
+        self._policy_at = 0.0
+        self._last_input = time.time()
+        self._last_hb = time.time()
         self._last_snapshot = 0.0
         self._last_static = time.time()
-        self._alert_rows: set[str] = set()
-        self._tick_job = None
+
+    def _show_idle(self) -> None:
         self._idle = ttk.Frame(self.root)
         self._idle.pack(fill="both", expand=True)
         ttk.Label(self._idle, text=f"GÖKVATAN {__version__}  —  oturum açılmadı", style="Muted.TLabel").place(
             relx=0.5, rely=0.5, anchor="center")
-        self.root.bind("<F11>", self._toggle_fullscreen)
-        threading.Thread(target=self.ops.load_weather, daemon=True).start()
-        self.root.after(80, self._login)
 
     def run(self) -> None:
         self.root.mainloop()
 
     # ------------------------------------------------------------ oturum
     def _login(self) -> None:
-        CockpitLogin(self.root, self._on_login, self.root.destroy)
+        self.store.reload()
+        CockpitLogin(self.root, self._on_login, self.root.destroy, store=self.store)
 
     def _on_login(self, actor: Actor) -> None:
         self.actor = actor
         self.ops.operator = actor.staff_id
+        self.session_id = self.sessions.open(actor)
+        self.session_started = time.time()
+        self._last_input = self._last_hb = time.time()
+        self._policy = SecurityPolicy.load()
+        self._policy_at = time.time()
         self.root.title(f"GÖKVATAN {__version__}  —  {actor.full_name} ({actor.role_label})")
         self._idle.destroy()
+        self.modules = [m for m in MODULES if not m.perms or any(actor.can(p) for p in m.perms)]
         self._build_menu()
-        if actor.can("radar.view"):
-            self._build_console()
-        else:
-            self._build_workspace()
+        self._build_shell()
+        landing = LANDING.get(actor.role, "overview")
+        self.open_module(landing if any(m.key == landing for m in self.modules) else "overview")
         self._tick_job = self.root.after(TICK_MS, self._tick)
 
     def _logout(self) -> None:
-        if not mb.askyesno("Oturumu kapat", "Oturum kapatılsın mı?", parent=self.root):
-            return
+        if mb.askyesno("Oturumu kapat", "Oturum kapatılsın mı?", parent=self.root):
+            self._end_session("logout")
+
+    def _end_session(self, reason: str, message: str = "") -> None:
         if self._tick_job:
             self.root.after_cancel(self._tick_job)
+            self._tick_job = None
+        if self.session_id:
+            self.sessions.close(self.session_id, reason)
         for w in self.root.winfo_children():
             w.destroy()
         self.root.configure(menu="")
-        self.actor, self.scope, self.selected = None, None, None
-        self._idle = ttk.Frame(self.root)
-        self._idle.pack(fill="both", expand=True)
+        self.actor = None
+        self._reset_state()
+        self._show_idle()
+        if message:
+            mb.showwarning("Oturum kapatıldı", message, parent=self.root)
         self.root.after(50, self._login)
+
+    def _quit(self) -> None:
+        if self.actor is not None:
+            if self.lock is not None:
+                return          # kilitliyken pencere kapatılamaz; önce kilidi açın veya oturumu kapatın
+            if not mb.askyesno("GÖKVATAN", "Uygulama kapatılsın mı? Oturumunuz sonlandırılacak.", parent=self.root):
+                return
+            if self.session_id:
+                self.sessions.close(self.session_id, "app_close")
+                self.session_id = None
+        self.root.destroy()
+
+    def _activity(self, _e=None) -> None:
+        self._last_input = time.time()
+
+    def lock_screen(self, reason: str = "manual") -> None:
+        if self.actor is None or self.lock is not None:
+            return
+        AuditLog().write(self.actor.staff_id, "SESSION_LOCK", {"session": self.session_id, "reason": reason,
+                                                               "host": self.station})
+        self.lock = LockOverlay(self.root, self.store, self.actor, self._unlocked,
+                                lambda r: self._end_session(r or "logout"), reason)
+
+    def _unlocked(self) -> None:
+        self.lock = None
+        self._last_input = time.time()
 
     @property
     def actor_id(self) -> str:
@@ -116,6 +258,126 @@ class MainWindow:
     def cockpit_context(self) -> dict:
         return self.ops.cockpit_context()
 
+    # ------------------------------------------------------------ kabuk
+    def _build_shell(self) -> None:
+        a = self.actor
+        head = tk.Frame(self.root, bg=T.PANEL)
+        head.pack(fill="x")
+        tk.Label(head, text="GÖKVATAN", bg=T.PANEL, fg="#ffffff", font=T.FONTS["title"], padx=16, pady=9).pack(side="left")
+        tk.Frame(head, bg=T.BORDER, width=1).pack(side="left", fill="y", pady=8)
+        self.lbl_module = tk.Label(head, text="", bg=T.PANEL, fg=T.TEXT, font=T.FONTS["title"], padx=14)
+        self.lbl_module.pack(side="left")
+        ttk.Button(head, text="Oturumu kapat", style="Tool.TButton", command=self._logout).pack(side="right", padx=(0, 10))
+        ttk.Button(head, text="Kilitle", style="Tool.TButton", command=lambda: self.lock_screen("manual")).pack(side="right")
+        tk.Frame(head, bg=T.BORDER, width=1).pack(side="right", fill="y", pady=8, padx=8)
+        user = tk.Frame(head, bg=T.PANEL)
+        user.pack(side="right", padx=(8, 0))
+        tk.Label(user, text=f"{a.full_name}", bg=T.PANEL, fg=T.TEXT, font=T.FONTS["ui_b"], anchor="e").pack(anchor="e")
+        tk.Label(user, text=f"{a.staff_id}  ·  {a.role_label}", bg=T.PANEL, fg=T.MUTED, font=T.FONTS["small"],
+                 anchor="e").pack(anchor="e")
+        tk.Frame(head, bg=T.BORDER, width=1).pack(side="right", fill="y", pady=8, padx=12)
+        self.lbl_lt = ttk.Label(head, text="", style="PanelMuted.TLabel", font=T.FONTS["mono"])
+        self.lbl_lt.pack(side="right", padx=(10, 0))
+        self.lbl_utc = ttk.Label(head, text="", style="Clock.TLabel")
+        self.lbl_utc.pack(side="right")
+        tk.Frame(self.root, height=1, bg=T.BORDER).pack(fill="x")
+
+        body = tk.Frame(self.root, bg=T.BG)
+        body.pack(fill="both", expand=True)
+        nav = tk.Frame(body, bg=T.PANEL, width=232)
+        nav.pack(side="left", fill="y")
+        nav.pack_propagate(False)
+        tk.Frame(body, bg=T.BORDER, width=1).pack(side="left", fill="y")
+        self.content = ttk.Frame(body)
+        self.content.pack(side="left", fill="both", expand=True)
+
+        group = None
+        tk.Frame(nav, bg=T.PANEL, height=8).pack(fill="x")
+        for i, m in enumerate(self.modules):
+            if m.group != group and m.group:
+                tk.Label(nav, text=m.group, bg=T.PANEL, fg=T.DIM, font=T.FONTS["small_b"], anchor="w",
+                         padx=17).pack(fill="x", pady=(14, 3))
+            group = m.group
+            item = NavItem(nav, m.title, lambda k=m.key: self.open_module(k))
+            item.pack(fill="x")
+            self.nav[m.key] = item
+            if i < 9:
+                self.root.bind(f"<Control-Key-{i + 1}>", lambda _e, k=m.key: self.open_module(k))
+        foot = tk.Frame(nav, bg=T.PANEL)
+        foot.pack(side="bottom", fill="x", padx=17, pady=12)
+        for txt in (f"İstasyon   {self.station}", f"Oturum     {self.session_id}",
+                    f"Başlangıç  {datetime.now():%H:%M}", f"Sürüm      {__version__}"):
+            tk.Label(foot, text=txt, bg=T.PANEL, fg=T.DIM, font=T.FONTS["mono_s"], anchor="w").pack(fill="x")
+        tk.Frame(nav, bg=T.BORDER, height=1).pack(side="bottom", fill="x")
+
+    def open_module(self, key: str, sub: Optional[str] = None) -> None:
+        mod = next((m for m in self.modules if m.key == key), None)
+        if mod is None or self.actor is None:
+            return
+        if key != self.current:
+            if self.current in self.pages:
+                self.pages[self.current].pack_forget()
+            if key not in self.pages:
+                self.pages[key] = self._build_page(mod)
+            self.pages[key].pack(fill="both", expand=True)
+            for k, item in self.nav.items():
+                item.set_active(k == key)
+            self.current = key
+            self.lbl_module.configure(text=mod.title)
+            page = self.pages[key]
+            if hasattr(page, "on_show"):
+                page.on_show()
+        page = self.pages[key]
+        if sub and hasattr(page, "select"):
+            page.select(sub)
+
+    def _build_page(self, mod: Module) -> tk.Widget:
+        if mod.key == "console":
+            page = ttk.Frame(self.content)
+            self._build_console(page)
+            return page
+        if mod.key == "overview":
+            from .overview import Overview
+            return Overview(self.content, self)
+        page = ttk.Frame(self.content)
+        T.page_header(page, mod.title, mod.desc).pack(fill="x")
+        if mod.key == "safety":
+            inner = safety.SafetyPanel(page, self)
+            inner.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+            page.select = inner.select           # type: ignore[attr-defined]
+        elif mod.key in ("technical", "ground"):
+            cls = safety.EngineTool if mod.key == "technical" else safety.PassengerRightsTool
+            tool = cls(page, self)
+            tool.pack(fill="both", expand=True, padx=4)
+            page.after(150, lambda: tool.winfo_exists() and tool.run())   # örnek değerlendirmeyle aç
+        elif mod.key == "records":
+            from .records import RecordsCenter
+            inner = RecordsCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "security":
+            from .security import SecurityCenter
+            inner = SecurityCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "personnel":
+            from cockpit_ai.admin_gui import PermissionMatrix, PersonnelPanel
+            nb = ttk.Notebook(page)
+            nb.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+            tab = ttk.Frame(nb, padding=10)
+            panel = PersonnelPanel(tab, self.actor, self.store)
+            panel.pack(fill="both", expand=True)
+            nb.add(tab, text="Hesaplar")
+            tab = ttk.Frame(nb, padding=10)
+            PermissionMatrix(tab).pack(fill="both", expand=True)
+            nb.add(tab, text="Rol ve yetki matrisi")
+            page.on_show = panel.refresh                                  # type: ignore[attr-defined]
+        elif mod.key == "assistant":
+            box = ttk.Frame(page, padding=(12, 0, 12, 12))
+            box.pack(fill="both", expand=True)
+            AssistantPanel(box, self.actor, self.cockpit_context).pack(fill="both", expand=True)
+        return page
+
     # ------------------------------------------------------------ menü
     def _build_menu(self) -> None:
         a = self.actor
@@ -131,11 +393,22 @@ class MainWindow:
             m.add_command(label="Kurum bilgileri…", command=lambda: dialogs.CompanyDialog(self),
                           state="normal" if manage else "disabled")
             m.add_separator()
-        m.add_command(label="PIN değiştir…", command=lambda: PinChangeDialog(self.root, _store(), a.staff_id))
+        m.add_command(label="PIN değiştir…", command=lambda: PinChangeDialog(self.root, self.store, a.staff_id))
+        m.add_command(label="Ekranı kilitle", accelerator="Ctrl+L", command=lambda: self.lock_screen("manual"))
         m.add_command(label="Oturumu kapat", command=self._logout)
         m.add_separator()
-        m.add_command(label="Çıkış", command=self.root.destroy)
+        m.add_command(label="Çıkış", command=self._quit)
         mbar.add_cascade(label="Dosya", menu=m)
+
+        m = tk.Menu(mbar, tearoff=False)
+        group = None
+        for i, mod in enumerate(self.modules):
+            if mod.group != group and i:
+                m.add_separator()
+            group = mod.group
+            m.add_command(label=mod.title, accelerator=f"Ctrl+{i + 1}" if i < 9 else "",
+                          command=lambda k=mod.key: self.open_module(k))
+        mbar.add_cascade(label="Modüller", menu=m)
 
         if radar:
             m = tk.Menu(mbar, tearoff=False)
@@ -147,7 +420,7 @@ class MainWindow:
                 self.layer_vars[key] = v
                 m.add_checkbutton(label=label, variable=v, command=lambda k=key: self._toggle_layer(k))
             m.add_separator()
-            m.add_command(label="Bölgeyi sığdır", accelerator="Home", command=lambda: self.scope.fit_region())
+            m.add_command(label="Bölgeyi sığdır", accelerator="Home", command=lambda: self.scope and self.scope.fit_region())
             m.add_command(label="Seçili uçuşu ortala", command=self._center_selected)
             m.add_separator()
             self.sound_var = tk.BooleanVar(value=self.tone.enabled)
@@ -164,25 +437,19 @@ class MainWindow:
             m.add_command(label="Uçuşu kaldır…", command=self._delete_selected, state=st)
             m.add_separator()
             m.add_command(label="Uçuş operasyon kaydı…", accelerator="F4", command=self._open_operations)
+            if a.can("comms.log"):
+                m.add_command(label="Görüşme kaydı ekle…", accelerator="Ctrl+G", command=self._new_comms)
             if a.can("safety.view"):
                 sub = tk.Menu(m, tearoff=False)
                 for key, label in (("fuel", "Yakıt planı"), ("metar", "METAR ve pist rüzgarı"), ("divert", "Acil durum / divert"),
                                    ("traffic", "Trafik (STCA / TCAS)"), ("birds", "Kuş çarpma riski"), ("ftl", "Ekip görev süresi")):
                     sub.add_command(label=label, command=lambda k=key: self._open_safety(k))
-                m.add_command(label="Emniyet merkezi…", accelerator="F3", command=lambda: self._open_safety("fuel"))
+                m.add_command(label="Emniyet merkezi", accelerator="F3", command=lambda: self._open_safety("fuel"))
                 m.add_cascade(label="Emniyet araçları", menu=sub)
             if a.can("ai.use"):
                 m.add_separator()
-                m.add_command(label="Operasyon asistanı…", accelerator="F2", command=self._open_assistant)
+                m.add_command(label="Operasyon asistanı (pencere)…", accelerator="F2", command=self._open_assistant)
             mbar.add_cascade(label="Operasyon", menu=m)
-
-        if a.can("admin.users") or a.can("audit.view"):
-            m = tk.Menu(mbar, tearoff=False)
-            if a.can("admin.users"):
-                m.add_command(label="Personel ve erişim yönetimi…", command=self._open_admin)
-            if a.can("audit.view") and radar:
-                m.add_command(label="Denetim kaydı…", command=self._open_audit)
-            mbar.add_cascade(label="Yönetim", menu=m)
 
         m = tk.Menu(mbar, tearoff=False)
         m.add_command(label="Kısayollar", command=lambda: dialogs.ShortcutsDialog(self))
@@ -192,29 +459,43 @@ class MainWindow:
         self.root.configure(menu=mbar)
 
         r = self.root
+        con = self._console_key
+        r.bind("<Control-l>", lambda _e: self.lock_screen("manual"))
+        if a.can("comms.log"):
+            r.bind("<Control-g>", lambda _e: self._new_comms())
         if radar:
             r.bind("<Control-n>", lambda _e: self._new_flight() if manage else None)
             r.bind("<Control-e>", lambda _e: self._edit_selected() if manage else None)
             r.bind("<Control-r>", lambda _e: self._report_selected() if manage else None)
             r.bind("<F3>", lambda _e: self._open_safety("fuel") if a.can("safety.view") else None)
             r.bind("<F4>", lambda _e: self._open_operations())
-            r.bind("<Home>", lambda _e: self.scope.fit_region())
-            r.bind("<Escape>", lambda _e: self._escape())
-            r.bind("<plus>", lambda _e: self._zoom(1.25))
-            r.bind("<KP_Add>", lambda _e: self._zoom(1.25))
-            r.bind("<minus>", lambda _e: self._zoom(0.8))
-            r.bind("<KP_Subtract>", lambda _e: self._zoom(0.8))
+            r.bind("<Home>", con(lambda: self.scope.fit_region()))
+            r.bind("<Escape>", con(self._escape))
+            r.bind("<plus>", con(lambda: self._zoom(1.25)))
+            r.bind("<KP_Add>", con(lambda: self._zoom(1.25)))
+            r.bind("<minus>", con(lambda: self._zoom(0.8)))
+            r.bind("<KP_Subtract>", con(lambda: self._zoom(0.8)))
         if a.can("ai.use"):
             r.bind("<F2>", lambda _e: self._open_assistant())
 
-    # ------------------------------------------------------------ konsol
-    def _build_console(self) -> None:
-        root = self.root
-        self._build_toolbar()
-        tk.Frame(root, height=1, bg=T.BORDER).pack(fill="x")
-        self._build_statusbar()
+    def _console_key(self, fn: Callable) -> Callable:
+        """Konsol kısayolları yalnızca konsol açıkken ve odak metin alanında değilken çalışır."""
+        def handler(e):
+            if self.current != "console" or self.scope is None or self.lock is not None:
+                return None
+            if isinstance(e.widget, (tk.Entry, ttk.Entry, tk.Text, ttk.Combobox, ttk.Spinbox)):
+                return None
+            fn()
+            return "break"
+        return handler
 
-        main = ttk.Panedwindow(root, orient="horizontal")
+    # ------------------------------------------------------------ konsol
+    def _build_console(self, parent) -> None:
+        self._build_toolbar(parent)
+        tk.Frame(parent, height=1, bg=T.BORDER).pack(fill="x")
+        self._build_statusbar(parent)
+
+        main = ttk.Panedwindow(parent, orient="horizontal")
         main.pack(fill="both", expand=True)
         left = ttk.Frame(main, padding=(8, 8, 6, 8))
         center = ttk.Panedwindow(main, orient="vertical")
@@ -237,7 +518,7 @@ class MainWindow:
         T.section(left, "Seçili uçuş").pack(fill="x", pady=(10, 4))
         det = ttk.Frame(left)
         det.pack(fill="x")
-        self.det: dict[str, ttk.Label] = {}
+        self.det = {}
         rows = [("cs", "Çağrı işareti"), ("ac", "Hava aracı"), ("rt", "Rota"), ("st", "Durum / faz"),
                 ("lv", "Seviye"), ("spd", "Yer sürati / dikey"), ("eta", "Kalan / ETA"), ("fuel", "Yakıt (FOB)"),
                 ("fs", "Yakıt durumu"), ("tr", "Trafik"), ("as", "Hava sahası")]
@@ -254,7 +535,7 @@ class MainWindow:
         self.btn_ops = ttk.Button(btns, text="Operasyon kaydı", command=self._open_operations)
         self.btn_rpt = ttk.Button(btns, text="Rapor", command=self._report_selected, state="normal" if manage else "disabled")
         self.btn_emg = ttk.Button(btns, text="Acil durum / divert", style="Danger.TButton",
-                                  command=lambda: self._open_safety("divert", self._sel_flight()),
+                                  command=lambda: self._open_safety_dialog("divert", self._sel_flight()),
                                   state="normal" if self.actor.can("safety.view") else "disabled")
         self.btn_edit.grid(row=0, column=0, sticky="ew", padx=(0, 3), pady=2)
         self.btn_ops.grid(row=0, column=1, sticky="ew", padx=(3, 0), pady=2)
@@ -267,6 +548,8 @@ class MainWindow:
         scope_holder = ttk.Frame(center)
         self.scope = Scope(scope_holder, self.ops, on_select=self.select, on_cursor=self._on_cursor,
                            on_context=self._context_menu, on_view=self._on_view)
+        for k, v in getattr(self, "layer_vars", {}).items():
+            self.scope.layers[k] = v.get()
         self.scope.pack(fill="both", expand=True)
         center.add(scope_holder, weight=5)
         bottom = ttk.Frame(center, padding=(6, 6, 8, 6))
@@ -286,8 +569,8 @@ class MainWindow:
         self.nb.add(lf, text="Operasyon kaydı")
         self._refresh_log()
 
-    def _build_toolbar(self) -> None:
-        bar = ttk.Frame(self.root, style="Panel.TFrame", padding=(10, 5))
+    def _build_toolbar(self, parent) -> None:
+        bar = ttk.Frame(parent, style="Panel.TFrame", padding=(10, 5))
         bar.pack(fill="x")
         ttk.Label(bar, text="Gösterim", style="PanelMuted.TLabel").pack(side="left", padx=(0, 8))
         self.filter_var = tk.StringVar(value="all")
@@ -298,25 +581,18 @@ class MainWindow:
         if self.actor.can("flights.manage"):
             ttk.Button(bar, text="Yeni plan", style="Tool.TButton", command=self._new_flight).pack(side="left")
         ttk.Button(bar, text="Operasyon kaydı", style="Tool.TButton", command=self._open_operations).pack(side="left")
+        if self.actor.can("comms.log"):
+            ttk.Button(bar, text="Görüşme kaydı", style="Tool.TButton", command=self._new_comms).pack(side="left")
         if self.actor.can("safety.view"):
-            ttk.Button(bar, text="Emniyet merkezi", style="Tool.TButton",
-                       command=lambda: self._open_safety("fuel")).pack(side="left")
-        if self.actor.can("ai.use"):
-            ttk.Button(bar, text="Asistan", style="Tool.TButton", command=self._open_assistant).pack(side="left")
+            ttk.Button(bar, text="Emniyet araçları", style="Tool.TButton",
+                       command=lambda: self._open_safety_dialog("fuel")).pack(side="left")
 
-        ttk.Label(bar, text=f"{self.actor.staff_id}  {self.actor.full_name}  ·  {self.actor.role_label}",
-                  style="PanelMuted.TLabel").pack(side="right", padx=(16, 0))
-        self.lbl_lt = ttk.Label(bar, text="", style="PanelMuted.TLabel", font=T.FONTS["mono"])
-        self.lbl_lt.pack(side="right", padx=(12, 0))
-        self.lbl_utc = ttk.Label(bar, text="", style="Clock.TLabel")
-        self.lbl_utc.pack(side="right")
-
-    def _build_statusbar(self) -> None:
-        tk.Frame(self.root, height=1, bg=T.BORDER).pack(side="bottom", fill="x")
-        bar = ttk.Frame(self.root, style="Panel.TFrame")
+    def _build_statusbar(self, parent) -> None:
+        tk.Frame(parent, height=1, bg=T.BORDER).pack(side="bottom", fill="x")
+        bar = ttk.Frame(parent, style="Panel.TFrame")
         bar.pack(side="bottom", fill="x")
-        tk.Frame(self.root, height=1, bg=T.BORDER).pack(side="bottom", fill="x")
-        self.sb: dict[str, ttk.Label] = {}
+        tk.Frame(parent, height=1, bg=T.BORDER).pack(side="bottom", fill="x")
+        self.sb = {}
         for key in ("src", "metar", "wind", "zones", "alerts"):
             lbl = ttk.Label(bar, text="", style="Status.TLabel")
             lbl.pack(side="left")
@@ -328,30 +604,6 @@ class MainWindow:
             self.sb[key] = lbl
         self.sb["src"].configure(text=f"Trafik kaynağı: simülasyon ×{self.ops.sim.time_scale:.0f}")
 
-    # ------------------------------------------------------------ rol çalışma alanı
-    def _build_workspace(self) -> None:
-        a = self.actor
-        head = ttk.Frame(self.root, style="Panel.TFrame", padding=(14, 8))
-        head.pack(fill="x")
-        title = {"technical": "Teknik operasyon", "ground": "Yer hizmetleri operasyonu",
-                 "cybersecurity": "Bilgi güvenliği operasyonu"}.get(a.role, a.role_label)
-        ttk.Label(head, text=title, style="PanelTitle.TLabel").pack(side="left")
-        ttk.Label(head, text=f"{a.staff_id}  {a.full_name}  ·  {a.role_label}", style="PanelMuted.TLabel").pack(side="right")
-        self.lbl_utc = ttk.Label(head, text="", style="Clock.TLabel")
-        self.lbl_utc.pack(side="right", padx=16)
-        self.lbl_lt = None
-        tk.Frame(self.root, height=1, bg=T.BORDER).pack(fill="x")
-        nb = ttk.Notebook(self.root)
-        nb.pack(fill="both", expand=True, padx=10, pady=10)
-        if a.can("maintenance.view"):
-            nb.add(safety.EngineTool(nb, self), text="Motor durum izleme")
-        if a.can("ground.ops"):
-            nb.add(safety.PassengerRightsTool(nb, self), text="Yolcu hakları")
-        if a.can("audit.view"):
-            nb.add(safety.AuditTool(nb, self), text="Denetim kaydı")
-        if a.can("ai.use"):
-            nb.add(AssistantPanel(nb, a, self.cockpit_context), text="Operasyon asistanı")
-
     # ------------------------------------------------------------ seçim
     def _sel_flight(self) -> Optional[Flight]:
         return self.ops.data.get(self.selected) if self.selected else None
@@ -361,7 +613,7 @@ class MainWindow:
         if self.scope and self.scope.selected != ident:
             self.scope.selected = ident
             self.scope.draw_dynamic()
-        if hasattr(self, "tv"):
+        if self.tv is not None:
             if ident and self.tv.exists(ident):
                 if self.tv.selection() != (ident,):
                     self.tv.selection_set(ident)
@@ -426,8 +678,8 @@ class MainWindow:
         m.add_command(label="Rapor oluştur", command=self._report_selected, state=manage)
         if self.actor.can("safety.view"):
             m.add_separator()
-            m.add_command(label="Yakıt durumu…", command=lambda: self._open_safety("fuel"))
-            m.add_command(label="Acil durum / divert…", command=lambda: self._open_safety("divert", f))
+            m.add_command(label="Yakıt durumu…", command=lambda: self._open_safety_dialog("fuel"))
+            m.add_command(label="Acil durum / divert…", command=lambda: self._open_safety_dialog("divert", f))
         try:
             m.tk_popup(x, y)
         finally:
@@ -435,7 +687,7 @@ class MainWindow:
 
     # ------------------------------------------------------------ işlemler
     def on_data_changed(self) -> None:
-        if self.scope:
+        if self.scope is not None and self.tv is not None:
             self.scope.draw_dynamic()
             self._refresh_tree()
             self._refresh_log()
@@ -464,7 +716,7 @@ class MainWindow:
         self.ops.data.remove(f.ident)
         self.ops.sim.state.pop(f.ident, None)
         self.ops.oplog.write(f.ident, "UCUS_KALDIRILDI", {"operator": self.actor_id})
-        if self.tv.exists(f.ident):
+        if self.tv is not None and self.tv.exists(f.ident):
             self.tv.delete(f.ident)
         self.select(None)
         self.on_data_changed()
@@ -505,6 +757,12 @@ class MainWindow:
         dialogs.OperationsWindow(self, self._sel_flight())
 
     def _open_safety(self, tab: str, flight: Optional[Flight] = None) -> None:
+        """Emniyet merkezi modülünü ilgili sekmede açar."""
+        if self.require("safety.view"):
+            self.open_module("safety", tab)
+
+    def _open_safety_dialog(self, tab: str, flight: Optional[Flight] = None) -> None:
+        """Konsoldan bağlamsal açılış: harita görünür kalır."""
         if self.require("safety.view"):
             safety.SafetyCenter(self, tab, flight)
 
@@ -512,17 +770,16 @@ class MainWindow:
         if self.require("ai.use"):
             CockpitAIWindow(self.root, self.actor, self.cockpit_context)
 
-    def _open_audit(self) -> None:
-        d = T.Dialog(self.root, "Denetim kaydı", "Hash zincirli, değiştirilemez erişim kaydı.", size="1000x620")
-        safety.AuditTool(d.body, self).pack(fill="both", expand=True)
-        d.add_button("Kapat", d.close)
-        d.show()
+    def _new_comms(self) -> None:
+        if self.require("comms.log"):
+            from .records import CommsEntryDialog
+            f = self._sel_flight() if self.current == "console" else None
 
-    def _open_admin(self) -> None:
-        try:
-            subprocess.Popen([sys.executable, str(APP_DIR / "admin_app.py")], cwd=str(APP_DIR))
-        except OSError as ex:
-            mb.showerror("Başlatılamadı", str(ex), parent=self.root)
+            def saved():
+                page = self.pages.get("records")
+                if page is not None and hasattr(page, "on_show"):
+                    page.on_show()
+            CommsEntryDialog(self, saved, f.ident if f else "")
 
     def _toggle_fullscreen(self, _e=None) -> None:
         self.root.attributes("-fullscreen", not bool(self.root.attributes("-fullscreen")))
@@ -534,12 +791,13 @@ class MainWindow:
         self._last_tick = now
         try:
             self._clock()
-            if self.scope is not None:
-                new = self.ops.step(dt, now)
-                if new:
-                    worst = new[0].level
+            new = self.ops.step(dt, now)
+            if new:
+                worst = new[0].level
+                if self.has_permission("radar.view"):
                     self.tone.play("warning" if worst in ("RA", "LOSS", "MAYDAY_FUEL") else "caution")
-                    self.ops.oplog.write(new[0].ident, "UYARI", {"level": worst, "text": new[0].text})
+                self.ops.oplog.write(new[0].ident, "UYARI", {"level": worst, "text": new[0].text})
+            if self.scope is not None and self.current == "console":
                 if now - self._last_static > 60:
                     self._last_static = now
                     self.scope.draw_static()
@@ -549,13 +807,47 @@ class MainWindow:
                 self._update_details()
                 self._refresh_alerts()
                 self._refresh_status()
+            self._badges()
             if now - self._last_snapshot >= 2.0:
                 self._last_snapshot = now
                 self.ops.write_snapshot()
-                if self.scope is not None:
+                if self.scope is not None and self.current == "console":
                     self._refresh_log()
+            if self._security_checks(now):
+                return              # oturum sonlandırıldı
         finally:
-            self._tick_job = self.root.after(TICK_MS, self._tick)
+            if self.actor is not None:
+                self._tick_job = self.root.after(TICK_MS, self._tick)
+
+    def _security_checks(self, now: float) -> bool:
+        """Politika, ekran kilidi ve oturum heartbeat'i. Oturum kapandıysa True."""
+        if now - self._policy_at > POLICY_RELOAD_S:
+            self._policy, self._policy_at = SecurityPolicy.load(), now
+        idle = self._policy.idle_lock_minutes
+        if idle and self.lock is None and now - self._last_input > idle * 60:
+            self.lock_screen("idle")
+        if now - self._last_hb >= HEARTBEAT_S and self.session_id:
+            self._last_hb = now
+            info = self.sessions.get(self.session_id) or {}
+            state = self.sessions.heartbeat(self.session_id, self._policy)
+            if state == "revoked":
+                self._end_session("revoked", "Oturumunuz bilgi güvenliği birimi tarafından sonlandırıldı."
+                                  + (f"\n\nGerekçe: {info.get('reason')}" if info.get("reason") else ""))
+                return True
+            if state == "expired":
+                self._end_session("expired", f"Azami oturum süresi ({self._policy.session_max_hours} saat) doldu. "
+                                             "Lütfen yeniden oturum açın.")
+                return True
+            if state == "unknown":
+                self.session_id = self.sessions.open(self.actor)
+        return False
+
+    def _badges(self) -> None:
+        item = self.nav.get("console")
+        if item is not None:
+            n = len(self.ops.alerts)
+            worst = self.ops.sorted_alerts()[0].level if n else None
+            item.set_badge(str(n) if n else "", T.LEVEL_COLORS.get(worst, T.CAUTION) if n else T.MUTED)
 
     def _clock(self) -> None:
         now = datetime.now(timezone.utc)
@@ -590,7 +882,7 @@ class MainWindow:
         self.lbl_count.configure(text=f"{len(shown)} iz" + (f"  ·  {n_alert} uyarılı" if n_alert else ""))
 
     def _update_details(self) -> None:
-        if not hasattr(self, "det"):
+        if not self.det:
             return
         f = self._sel_flight()
         d = self.det
@@ -661,7 +953,7 @@ class MainWindow:
         self.nb.tab(0, text=f"Aktif uyarılar ({len(alerts)})" if alerts else "Aktif uyarılar")
 
     def _refresh_log(self) -> None:
-        if not hasattr(self, "log_tv"):
+        if self.log_tv is None:
             return
         tv = self.log_tv
         tv.delete(*tv.get_children())
@@ -689,13 +981,10 @@ class MainWindow:
             self.sb["cursor"].configure(text=f"{T.dms(lat, 'NS')}  {T.dms(lon, 'EW')}")
 
     def _on_view(self) -> None:
-        if hasattr(self, "sb") and self.scope:
+        if self.sb and self.scope:
             self.sb["range"].configure(text=f"Menzil {self.scope.range_nm:,.0f} NM".replace(",", "."))
 
 
-def _store():
-    from cockpit_ai.accounts import AccountStore
-    return AccountStore()
 
 
 def main() -> None:
