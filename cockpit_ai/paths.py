@@ -1,0 +1,60 @@
+"""Ortak veri klasörleri — main.py ile aynı mantık.
+
+GOKVATAN_HOME ortam değişkeni verilirse tüm veriler oraya yazılır
+(test ve taşınabilir kurulum için)."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+IS_WINDOWS = sys.platform.startswith("win")
+
+
+def data_root() -> Path:
+    env = os.environ.get("GOKVATAN_HOME")
+    if env:
+        return Path(env)
+    if IS_WINDOWS:
+        docs = Path.home() / "Documents"
+        return (docs if docs.exists() else Path.home()) / "GOKVATAN"
+    return Path.home() / "GOKVATAN"
+
+
+def config_dir() -> Path:
+    p = data_root() / "config"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def log_dir() -> Path:
+    p = data_root() / "loglar"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def app_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def accounts_file() -> Path:
+    return config_dir() / "accounts.json"
+
+
+def audit_file() -> Path:
+    return log_dir() / "cockpit_audit.jsonl"
+
+
+def live_state_file() -> Path:
+    return config_dir() / "live_state.json"
+
+
+def bridge_token_file() -> Path:
+    return config_dir() / "bridge_token.txt"
+
+
+def flights_candidates() -> list[Path]:
+    """main.py, uygulama klasörü yazılabilirse oraya, değilse kullanıcı klasörüne yazar."""
+    return [app_dir() / "config" / "flights.json", config_dir() / "flights.json"]

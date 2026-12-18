@@ -1,0 +1,9 @@
+[project]
+name = "gokvatan"
+version = "4.0.0"
+description = "GÖKVATAN — Uçuş Operasyon ve Emniyet Karar Destek Sistemi"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

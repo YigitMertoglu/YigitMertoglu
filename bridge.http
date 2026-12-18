@@ -1,0 +1,47 @@
+### GÖKVATAN Localhost Köprüsü — VS Code "REST Client" eklentisiyle satır üstündeki "Send Request"e tıklayın.
+### Token: VS Code görevi "Köprü erişim token'ını göster" ile alın ve aşağıya yapıştırın.
+@base = http://127.0.0.1:8765
+@token = BURAYA_TOKEN_YAPISTIRIN
+
+### Servis durumu (token gerekmez)
+GET {{base}}/api/health
+
+### Canlı uçuşlar (radar açıkken)
+GET {{base}}/api/flights
+X-Bridge-Token: {{token}}
+
+### Aktif TCAS / STCA tavsiyeleri
+GET {{base}}/api/advisories
+X-Bridge-Token: {{token}}
+
+### METAR çözümleme
+GET {{base}}/api/metar?raw=LTAC%20181350Z%2021018G30KT%206000%20-SHRA%20BKN025%2009/04%20Q1012
+X-Bridge-Token: {{token}}
+
+### ICAO yakıt planı
+POST {{base}}/api/fuel-plan
+X-Bridge-Token: {{token}}
+Content-Type: application/json
+
+{"model_name": "Airbus A320", "origin": "ESB", "dest": "IST", "headwind_kt": 25}
+
+### Acil durum alternatif meydan
+POST {{base}}/api/diversion
+X-Bridge-Token: {{token}}
+Content-Type: application/json
+
+{"lat": 39.4, "lon": 30.5, "gs_kt": 430, "required_rwy_m": 2200, "emergency": "Kabin dumanı / yangın"}
+
+### Havacılık rotası (A*, NOTAM kaçınma)
+POST {{base}}/api/route
+X-Bridge-Token: {{token}}
+Content-Type: application/json
+
+{"start": [39.45, 30.5], "end": [39.45, 36.0], "alt_ft": 30000}
+
+### EASA FTL
+POST {{base}}/api/ftl
+X-Bridge-Token: {{token}}
+Content-Type: application/json
+
+{"report": "06:30", "sectors": 4, "minutes": 690}

@@ -1,10 +1,19 @@
 """
-GÖKVATAN v3.3 - Uçuş Rota Optimizasyonu
-Windows 10/11 ve Python 3.12+ için optimize edilmiştir.
+GÖKVATAN v4.0 - Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+Windows 10/11, Linux ve Python 3.11+ ile çalışır.
+
+v4.0 yenilikleri (avionics/ çekirdeği ile):
+  * Gerçekçi uçuş simülasyonu: büyük daire bacakları, rüzgar üçgeni,
+    tırmanış/seyir/alçalma profili, faz bazlı yakıt yakımı
+  * STCA / TCAS-II benzeri çatışma tespiti (CPA, tau, TA/RA, koordineli manevra)
+  * ICAO Annex 6 yakıt planı + uçuş içi MINIMUM FUEL / MAYDAY FUEL izleme
+  * Havacılık rotalayıcısı (A*) — eski sürüm OSRM kara yolu rotası kullanıyordu
+  * 3 boyutlu, zamanlı NOTAM sahaları ve bacak (segment) bazlı ihlal kontrolü
+  * Emniyet Merkezi: METAR/pist rüzgarı, acil divert, kuş riski, EASA FTL, motor trendi
+  * Canlı durumun localhost köprüsüne (EFB/tablet) aktarılması
 
 Gereksinimler:
-    pip install pillow reportlab
-    (pygame opsiyoneldir; Windows'ta yerleşik winsound kullanılır)
+    pip install -r requirements.txt   (pillow, reportlab; pygame opsiyonel)
 """
 from __future__ import annotations
 import io, json, math, sys, threading, time, tkinter as tk
@@ -15,9 +24,26 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from datetime import timedelta
+from tkinter import ttk
+
 from cockpit_ai import open_cockpit_ai
+from cockpit_ai import paths as cpaths
 from cockpit_ai.permissions import Actor, AuthorizationError, require
 from cockpit_ai.ui import CockpitLogin
+
+from avionics import airports as avair
+from avionics import birdstrike as avbird
+from avionics import conflict as avconf
+from avionics import diversion as avdiv
+from avionics import fatigue as avftl
+from avionics import fuel as avfuel
+from avionics import geo as avgeo
+from avionics import health as avhealth
+from avionics import weather as avwx
+from avionics.airspace import Zone, inside as zones_inside, time_to_infringement_min
+from avionics.routing import AviationRouter
+from avionics.sim import Simulator
 
 IS_WINDOWS = sys.platform.startswith("win")
 
@@ -70,7 +96,11 @@ def _user_data_root() -> Path:
     """Yazma izni garanti olan kullanıcı veri klasörünü döner.
     Windows: %USERPROFILE%/Belgeler/GOKVATAN
     Diğer:   ~/GOKVATAN
-    .exe Program Files gibi salt-okunur dizinlerde çalışsa bile veri kaybı olmaz."""
+    .exe Program Files gibi salt-okunur dizinlerde çalışsa bile veri kaybı olmaz.
+    GOKVATAN_HOME ortam değişkeni verilirse (test/taşınabilir kurulum) o kullanılır."""
+    import os
+    if os.environ.get("GOKVATAN_HOME"):
+        return Path(os.environ["GOKVATAN_HOME"])
     if IS_WINDOWS:
         docs = Path.home() / "Documents"
         if not docs.exists():
@@ -124,13 +154,8 @@ MODES = {
     "passenger":"Yolcu uçuşu","civil":"Sivil uçuş",
 }
 
-AIRPORTS = [
-    ("IST",41.275,28.752),("SAW",40.899,29.309),
-    ("ESB",40.128,32.995),("ADB",38.292,27.157),
-    ("AYT",36.899,30.801),("TZX",40.995,39.790),
-    ("DIY",37.894,40.201),("ERZ",39.956,41.170),
-    ("DLM",36.713,28.792),("GZP",36.299,32.301),
-]
+# Meydanlar artık avionics/airports.py veritabanından (ICAO, rakım, pistler ile) gelir
+AIRPORTS = [(a.iata, a.lat, a.lon) for a in avair.AIRPORTS]
 
 CITY_AIRPORTS = {
     "ADANA": [("ADA", "Adana Sakirpasa")],
@@ -198,6 +223,15 @@ CLOSED = [
     ("NOTAM T-07",39.45,33.10,42),
     ("Ege Tatbikat",38.65,26.85,34),
     ("Doğu Tampon",38.70,41.20,48),
+]
+
+# 3 boyutlu, zamanlı kısıtlı sahalar (CLOSED ile aynı merkezler; dikey limit ve aktiflik eklendi)
+from datetime import time as _dtime
+ZONES = [
+    Zone("NOTAM T-07", 39.45, 33.10, 42, floor_ft=0, ceiling_ft=25_000, kind="NOTAM"),
+    Zone("Ege Tatbikat", 38.65, 26.85, 34, floor_ft=0, ceiling_ft=99_999, kind="MILITARY",
+         active_from=_dtime(6, 0), active_to=_dtime(20, 0)),
+    Zone("Doğu Tampon", 38.70, 41.20, 48, floor_ft=0, ceiling_ft=99_999, kind="DANGER"),
 ]
 
 BIRD_ROUTES = [
@@ -281,7 +315,7 @@ BUILTIN_MODELS = [
 
 BUILTIN_FLIGHTS = [
     {"ident":"GV-101","kind":"military","model":"TAI HÜRJET","callsign":"TURAF 101","origin":"ESB","dest":"IST","route":[[40.128,32.995],[40.45,31.4],[41.0,29.2],[41.275,28.752]],"initial_lat":39.83,"initial_lon":32.72,"initial_heading":278,"initial_altitude":28000},
-    {"ident":"GV-217","kind":"military","model":"Bayraktar KIZILELMA","callsign":"AKINCI 27","origin":"BAL","dest":"ESB","route":[[39.62,27.93],[40.0,29.4],[40.128,32.995]],"initial_lat":40.15,"initial_lon":27.95,"initial_heading":85,"initial_altitude":24000},
+    {"ident":"GV-217","kind":"military","model":"Bayraktar KIZILELMA","callsign":"AKINCI 27","origin":"BZI","dest":"ESB","route":[[39.62,27.93],[40.0,29.4],[40.128,32.995]],"initial_lat":40.15,"initial_lon":27.95,"initial_heading":85,"initial_altitude":24000},
     {"ident":"GV-330","kind":"military","model":"Bayraktar AKINCI","callsign":"MAVI 30","origin":"KYA","dest":"DIY","route":[[37.98,32.56],[38.6,36.2],[37.894,40.201]],"initial_lat":38.9,"initial_lon":35.1,"initial_heading":122,"initial_altitude":21000},
     {"ident":"GV-404","kind":"military","model":"TAI ANKA-S","callsign":"GÖKBEY 4","origin":"ERZ","dest":"ESB","route":[[39.956,41.17],[39.2,39.3],[40.128,32.995]],"initial_lat":39.2,"initial_lon":40.0,"initial_heading":307,"initial_altitude":19000},
     {"ident":"TK-1846","kind":"passenger","model":"Airbus A321neo","callsign":"TURKISH 1846","origin":"ADB","dest":"IST","route":[[38.292,27.157],[39.2,28.2],[40.4,29.0],[41.275,28.752]],"initial_lat":38.6,"initial_lon":29.4,"initial_heading":28,"initial_altitude":33000},
@@ -292,6 +326,9 @@ BUILTIN_FLIGHTS = [
     {"ident":"GVK-55","kind":"cargo","model":"TAI AKSUNGUR","callsign":"LOJISTIK 55","origin":"ADB","dest":"ESB","route":[[38.292,27.157],[39.0,29.4],[40.128,32.995]],"initial_lat":39.65,"initial_lon":30.4,"initial_heading":130,"initial_altitude":22000},
     {"ident":"TR-204","kind":"civil","model":"Kiralık tur uçağı","callsign":"TUR 204","origin":"DLM","dest":"DLM","route":[[36.713,28.792],[36.62,29.15],[36.86,29.28],[36.713,28.792]],"initial_lat":36.78,"initial_lon":29.05,"initial_heading":160,"initial_altitude":6500},
     {"ident":"HVK-09","kind":"civil","model":"HÜRKUŞ eğitim","callsign":"OKUL 09","origin":"ESB","dest":"ESB","route":[[40.128,32.995],[40.45,32.5],[39.9,32.1],[40.128,32.995]],"initial_lat":39.95,"initial_lon":32.58,"initial_heading":25,"initial_altitude":9000},
+    # TCAS/STCA eğitim senaryosu: aynı seviyede (FL330) karşılıklı iki uçak — ATC hatası simülasyonu
+    {"ident":"SIM-01","kind":"passenger","model":"Airbus A320","callsign":"EGITIM 01","origin":"ESB","dest":"ADB","route":[[40.128,32.995],[38.292,27.157]],"initial_lat":39.392,"initial_lon":30.506,"initial_heading":248,"initial_altitude":33000},
+    {"ident":"SIM-02","kind":"passenger","model":"Boeing 737-8","callsign":"EGITIM 02","origin":"ADB","dest":"ESB","route":[[38.292,27.157],[40.128,32.995]],"initial_lat":39.099,"initial_lon":29.572,"initial_heading":68,"initial_altitude":33000},
     {"ident":"GBY-12","kind":"civil","model":"GÖKBEY sivil demo","callsign":"DEMO 12","origin":"SAW","dest":"IST","route":[[40.899,29.309],[41.1,29.25],[41.275,28.752]],"initial_lat":41.0,"initial_lon":29.62,"initial_heading":305,"initial_altitude":4500},
 ]
 BUILTIN_FLIGHT_IDS = {d["ident"] for d in BUILTIN_FLIGHTS}
@@ -682,181 +719,54 @@ class Tiles:
 
 # ---------------------------------------------------------------------------
 class RoutePlanner:
-    """Başlangıç/varış noktaları arasında ücretsiz, API-anahtarı gerektirmeyen
-    servislerle rota önerileri üretir.
+    """Havacılık rota önerici (v4.0).
 
-    Rota motoru : OSRM demo sunucusu (router.project-osrm.org) — açık kaynak,
-                  kayıt gerektirmez. 'alternatives=true' ile birden fazla rota.
-    Hava durumu : Open-Meteo (open-meteo.com) — tamamen ücretsiz, anahtarsız.
+    v3.3 OSRM'nin 'driving' (kara yolu) profilini kullanıyordu — uçaklara
+    otoyol güzergâhı öneriliyordu. Artık:
+      * avionics.routing.AviationRouter: A* + görüş hattı yumuşatma,
+        3B/zamanlı NOTAM sahalarından tamponlu kaçınma, kuş koridoru cezası
+      * Open-Meteo'dan seyir seviyesine uygun basınç seviyesinde (250/300/500/700 hPa)
+        yüksek irtifa rüzgarı — anahtarsız, ücretsiz
+    İnternet yoksa rüzgarsız hesaplar; uygulama asla çökmez."""
 
-    İnternet yoksa veya servis yanıt vermezse otomatik olarak basit düz-hat
-    enterpolasyonuna düşer; uygulama asla çökmez."""
+    METEO_URL = "https://api.open-meteo.com/v1/forecast"
+    TIMEOUT   = 6
 
-    OSRM_URL    = "https://router.project-osrm.org/route/v1/aviation/{lon1},{lat1};{lon2},{lat2}"
-    METEO_URL   = "https://api.open-meteo.com/v1/forecast"
-    TIMEOUT     = 6
-
-    def __init__(self, closed_zones: list, bird_routes: list):
-        self._closed = closed_zones
-        self._birds  = bird_routes
-
-    # ------------------------------------------------------------------
-    def _fetch_osrm(self, start: tuple, end: tuple) -> list[list[tuple[float, float]]]:
-        """OSRM'den alternatif rotaları çeker. Her rota [(lat,lon), ...] listesidir."""
-        url = (
-            self.OSRM_URL.format(lon1=start[1], lat1=start[0], lon2=end[1], lat2=end[0])
-            + "?alternatives=3&overview=full&geometries=geojson"
-        )
-        # 'aviation' profili yoksa 'driving' fallback (OSRM demo sadece driving/walking/cycling destekler)
-        url = url.replace("/aviation/", "/driving/")
-        req = urllib.request.Request(url, headers={"User-Agent": "GOKVATAN-RoutePlanner/1.0"})
-        with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        routes = []
-        for route in data.get("routes", []):
-            coords = route["geometry"]["coordinates"]  # [lon,lat] çiftleri
-            pts = [(la, lo) for lo, la in coords]
-            # Çok yoğun noktaları seyrelt (waypoint sayısını makul tut)
-            step = max(1, len(pts) // 18)
-            simplified = pts[::step]
-            if simplified[-1] != pts[-1]:
-                simplified.append(pts[-1])
-            routes.append(simplified)
-        return routes
+    def __init__(self, zones: list, bird_routes: list):
+        self._zones = [z if isinstance(z, Zone) else Zone.from_tuple(z) for z in zones]
+        self._birds = bird_routes
+        self.router = AviationRouter(self._zones, bird_routes)
 
     @staticmethod
-    def _straight_line(start: tuple, end: tuple, n: int = 6) -> list[tuple[float, float]]:
-        """İnternet/servis yokken düz hat üzerinde n ara nokta üretir."""
-        return [
-            (start[0] + (end[0]-start[0])*i/(n-1), start[1] + (end[1]-start[1])*i/(n-1))
-            for i in range(n)
-        ]
+    def pressure_level(alt_ft: float) -> int:
+        if alt_ft >= 32_000: return 250
+        if alt_ft >= 24_000: return 300
+        if alt_ft >= 14_000: return 500
+        if alt_ft >= 7_000:  return 700
+        return 850
 
-    def _fetch_weather(self, lat: float, lon: float) -> dict:
-        """Open-Meteo'dan anlık rüzgar hızı/yönü ve görüş bilgisi çeker."""
-        url = (
-            f"{self.METEO_URL}?latitude={lat:.3f}&longitude={lon:.3f}"
-            "&current=wind_speed_10m,wind_direction_10m,visibility,weather_code"
-            "&wind_speed_unit=kn"
-        )
-        req = urllib.request.Request(url, headers={"User-Agent": "GOKVATAN-RoutePlanner/1.0"})
+    def fetch_winds_aloft(self, lat: float, lon: float, alt_ft: float) -> tuple[float, float]:
+        """(rüzgar yönü °, hız kt) — seyir irtifasındaki basınç seviyesi için."""
+        lvl = self.pressure_level(alt_ft)
+        url = (f"{self.METEO_URL}?latitude={lat:.2f}&longitude={lon:.2f}"
+               f"&hourly=wind_speed_{lvl}hPa,wind_direction_{lvl}hPa&forecast_hours=1&wind_speed_unit=kn")
+        req = urllib.request.Request(url, headers={"User-Agent": "GOKVATAN-RoutePlanner/4.0"})
         with urllib.request.urlopen(req, timeout=self.TIMEOUT) as r:
             data = json.loads(r.read().decode("utf-8"))
-        cur = data.get("current", {})
-        return {
-            "wind_kt": cur.get("wind_speed_10m", 0),
-            "wind_dir": cur.get("wind_direction_10m", 0),
-            "visibility_m": cur.get("visibility", 10000),
-            "weather_code": cur.get("weather_code", 0),
-        }
+        h = data.get("hourly", {})
+        return float(h[f"wind_direction_{lvl}hPa"][0]), float(h[f"wind_speed_{lvl}hPa"][0])
 
-    # ------------------------------------------------------------------
-    def _min_dist_to_zones(self, route: list[tuple[float, float]]) -> float:
-        """Rotanın kapalı sahalara olan en yakın mesafesi (NM). Küçük = riskli."""
-        best = 9999.0
-        for pt in route:
-            for _name, zlat, zlon, zr in self._closed:
-                d = hav_nm(pt, (zlat, zlon)) - zr
-                best = min(best, d)
-        return best
-
-    def _min_dist_to_birds(self, route: list[tuple[float, float]]) -> float:
-        best = 9999.0
-        for pt in route:
-            for _name, pts in self._birds:
-                for bp in pts:
-                    best = min(best, hav_nm(pt, bp))
-        return best
-
-    @staticmethod
-    def _route_length_nm(route: list[tuple[float, float]]) -> float:
-        total = 0.0
-        for a, b in zip(route, route[1:]):
-            total += hav_nm(a, b)
-        return total
-
-    def _score(self, route: list[tuple[float, float]], wind_kt: float) -> tuple[float, list[str]]:
-        """0-100 arası risk skoru üretir (100 = en güvenli). Ayrıca açıklama notları döner."""
-        notes: list[str] = []
-        score = 100.0
-
-        zone_dist = self._min_dist_to_zones(route)
-        if zone_dist < 0:
-            score -= 45
-            notes.append("⚠ Kapalı sahadan geçiyor")
-        elif zone_dist < 15:
-            score -= 20
-            notes.append(f"Kapalı sahaya {zone_dist:.0f} NM yakın")
-        else:
-            notes.append("Kapalı sahalardan güvenli mesafede")
-
-        bird_dist = self._min_dist_to_birds(route)
-        if bird_dist < 10:
-            score -= 15
-            notes.append(f"Kuş göç koridoruna {bird_dist:.0f} NM yakın")
-        else:
-            notes.append("Kuş göç riski düşük")
-
-        if wind_kt >= 35:
-            score -= 20
-            notes.append(f"Güçlü rüzgar ({wind_kt:.0f} kt)")
-        elif wind_kt >= 20:
-            score -= 8
-            notes.append(f"Orta rüzgar ({wind_kt:.0f} kt)")
-        else:
-            notes.append(f"Rüzgar uygun ({wind_kt:.0f} kt)")
-
-        length = self._route_length_nm(route)
-        notes.append(f"Mesafe: {length:.0f} NM")
-
-        return max(0.0, min(100.0, score)), notes
-
-    # ------------------------------------------------------------------
-    def suggest(self, start: tuple, end: tuple) -> list[dict]:
-        """En fazla 3 rota önerisi döner:
-        [{"route": [...], "score": float, "notes": [...], "length_nm": float,
-          "wind_kt": float, "source": "osrm"|"fallback"}, ...]
-        En yüksek skor (en güvenli) ilk sırada."""
-        # 1) Rota adaylarını topla
+    def suggest(self, start: tuple, end: tuple, alt_ft: float = 30_000, tas_kt: float = 450) -> list[dict]:
+        """En fazla 3 rota önerisi (en yüksek güven skoru ilk sırada)."""
+        mid = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
         try:
-            candidates = self._fetch_osrm(start, end)
-            source = "osrm"
+            wdir, wkt = self.fetch_winds_aloft(mid[0], mid[1], alt_ft)
+            source = f"GÖKVATAN A* + Open-Meteo {self.pressure_level(alt_ft)} hPa rüzgarı"
         except Exception:
-            candidates = []
-            source = "fallback"
-
-        if not candidates:
-            # Servis yanıt vermedi → 3 farklı düz-hat varyasyonu üret (hafif saparak)
-            mid_lat = (start[0]+end[0])/2
-            mid_lon = (start[1]+end[1])/2
-            offsets = [0.0, 0.8, -0.8]
-            candidates = []
-            for off in offsets:
-                bend = (mid_lat + off, mid_lon + off*0.6)
-                candidates.append([start, bend, end])
-
-        # 2) Orta noktadaki hava durumunu çek (tek seferde tüm rotalar için yeterli yaklaşıklık)
-        mid = ((start[0]+end[0])/2, (start[1]+end[1])/2)
-        try:
-            wx = self._fetch_weather(*mid)
-            wind_kt = wx["wind_kt"]
-        except Exception:
-            wind_kt = 0.0
-
-        # 3) Skorla ve sırala
-        results = []
-        for route in candidates[:3]:
-            score, notes = self._score(route, wind_kt)
-            results.append({
-                "route": route,
-                "score": round(score, 1),
-                "notes": notes,
-                "length_nm": round(self._route_length_nm(route), 1),
-                "wind_kt": round(wind_kt, 1),
-                "source": source,
-            })
-        results.sort(key=lambda r: -r["score"])
-        return results
+            wdir, wkt = 0.0, 0.0
+            source = "GÖKVATAN A* (rüzgar verisi alınamadı)"
+        opts = self.router.suggest(start, end, alt_ft, tas_kt, wdir, wkt)
+        return [o.to_legacy(wkt, source) for o in opts]
 
 # ---------------------------------------------------------------------------
 class PDF:
@@ -1142,7 +1052,7 @@ class PDF:
         st.append(Spacer(1, 0.2*cm))
 
         # ── 9. Alt bilgi ───────────────────────────────────────────────────
-        footer = f"GOKVATAN v3.3  |  Auto-generated  |  {now_str}  |  {out.name}"
+        footer = f"GOKVATAN v4.0  |  Auto-generated  |  {now_str}  |  {out.name}"
         if co: footer = f"{S(co)}  |  " + footer
         st.append(N(footer, 7, LGT))
 
@@ -1403,8 +1313,7 @@ Be concise, professional, and technically accurate."""
 
         if any(w in msg for w in ["kapalı","notam","closed","airspace","saha"]):
             lines = ["Sistemde tanımlı kapalı/kısıtlı sahalar:"]
-            from __main__ import CLOSED_ZONES
-            for name, lat, lon, r in CLOSED_ZONES:
+            for name, lat, lon, r in CLOSED:
                 lines.append(f"  • {name}: {lat:.2f}N {lon:.2f}E  yarıçap {r} NM")
             return "\n".join(lines)
 
@@ -1640,13 +1549,20 @@ class Editor(tk.Toplevel):
         except ValueError:
             mb.showwarning("Eksik Bilgi", "Önce Başlangıç ve Hedef noktalarını girin (veya haritadan seçin).")
             return
-        self._ai_btn.configure(state="disabled", text="⏳ Rotalar hesaplanıyor (hava durumu + saha analizi)...")
-        self._ai_status.configure(text="İnternetten veri çekiliyor, lütfen bekleyin...")
+        sel = self._mlb.curselection()
+        m = self.app.data.get_model(self._mnames[sel[0]]) if sel else None
+        try:
+            alt = float(self._e["altitude"].get())
+        except ValueError:
+            alt = (m.alt_ft * 0.85) if m else 30_000
+        tas = float(m.speed_kt) if m else 450.0
+        self._ai_btn.configure(state="disabled", text="⏳ Rotalar hesaplanıyor (A* + yüksek irtifa rüzgarı + saha analizi)...")
+        self._ai_status.configure(text="Rüzgar verisi çekiliyor ve hava sahası taranıyor...")
         self.update_idletasks()
 
         def worker():
             try:
-                results = self.app.route_planner.suggest((slat, slon), (elat, elon))
+                results = self.app.route_planner.suggest((slat, slon), (elat, elon), alt, tas)
             except Exception as ex:
                 results = None
                 err = str(ex)
@@ -1710,6 +1626,17 @@ class Editor(tk.Toplevel):
             if not ident or not cs or len(route)<2:
                 mb.showerror("Hata","Kimlik, çağrı ve en az 2 rota noktası zorunlu."); return
             m=self.app.data.get_model(model)
+            # v4.0: performans ve hava sahası doğrulaması
+            if m and alt > m.alt_ft:
+                mb.showerror("Performans", f"{m.name} servis tavanı {m.alt_ft:,} ft; {alt:,} ft planlanamaz."); return
+            from avionics.airspace import check_route
+            rc = check_route(route, ZONES, alt)
+            dist = avgeo.route_length_nm(route)
+            warns = list(rc.infringements) + list(rc.near_misses)
+            if m and dist > m.range_nm:
+                warns.append(f"Rota uzunluğu {dist:,.0f} NM > menzil {m.range_nm:,} NM")
+            if warns and not mb.askyesno("Uçuş Planı Uyarısı", "\n".join(warns) + "\n\nYine de kaydedilsin mi?"):
+                return
             self.result=Flight(ident,kind,model,cs,lat,lon,0.0,m.speed_kt if m else 0,alt,org,dst,route)
             self.app.cancel_map_pick()
             self.destroy()
@@ -1724,13 +1651,13 @@ class RouteSuggestDialog(tk.Toplevel):
     def __init__(self, parent: Editor, results: list, on_select):
         super().__init__(parent)
         self.title("Önerilen Rotalar")
-        self.geometry("520x520"); self.configure(bg=self.BG)
+        self.geometry("560x600"); self.configure(bg=self.BG)
         self.transient(parent); self.lift(); self.focus_force()
         self._on_select = on_select
 
         tk.Label(self, text="🤖 Yapay Zekâ Destekli Rota Önerileri", bg=self.BG, fg=self.ACC,
                  font=("Segoe UI",13,"bold")).pack(pady=(14,4))
-        tk.Label(self, text="Kapalı sahalar, kuş göç koridorları ve anlık rüzgar verisine göre sıralandı.",
+        tk.Label(self, text="A* havacılık rotalayıcısı: 3B NOTAM sahaları, kuş göç koridorları ve seyir seviyesi rüzgarına göre sıralandı.",
                  bg=self.BG, fg=self.MUT, font=("Segoe UI",9), wraplength=480).pack(pady=(0,10))
 
         labels = ["🥇 En Güvenli", "🥈 Alternatif", "🥉 Alternatif"]
@@ -1746,8 +1673,8 @@ class RouteSuggestDialog(tk.Toplevel):
                      bg=self.BG2, fg=self.FG, font=("Segoe UI",10,"bold")).pack(side="right")
 
             info = tk.Frame(card, bg=self.BG2); info.pack(fill="x", padx=12)
-            tk.Label(info, text=f"Mesafe: {res['length_nm']:.0f} NM   |   Rüzgar: {res['wind_kt']:.0f} kt   |   Kaynak: {res['source']}",
-                     bg=self.BG2, fg=self.MUT, font=("Segoe UI",8)).pack(anchor="w")
+            tk.Label(info, text=f"Mesafe: {res['length_nm']:.0f} NM   |   Süre: ~{res.get('est_time_min',0):.0f} dk   |   Rüzgar: {res['wind_kt']:.0f} kt   |   Kaynak: {res['source']}",
+                     bg=self.BG2, fg=self.MUT, font=("Segoe UI",8), wraplength=490, justify="left").pack(anchor="w")
 
             notes_txt = "  •  ".join(res["notes"])
             tk.Label(card, text=notes_txt, bg=self.BG2, fg=self.FG, font=("Segoe UI",8),
@@ -2042,13 +1969,386 @@ class CompanySettingsWindow(tk.Toplevel):
         self.destroy()
 
 # ---------------------------------------------------------------------------
+class SafetyCenter(tk.Toplevel):
+    """Emniyet Merkezi — uçuş harekât ve kokpit karar destek araçları.
+
+    Sekmeler: Yakıt Planı (ICAO) · METAR & Pist · Acil Divert · Trafik (TCAS/STCA)
+              Kuş Riski · Ekip FTL · Motor Sağlığı (yalnızca bakım yetkisi)"""
+
+    BG="#0d1e30"; BG2="#102f4c"; FG="#eaf7ff"; MUT="#a8d8ef"; ACC="#24c7ff"
+    LEVEL_COL = {"LOSS":"#ff3df2","RA":"#ff5372","TA":"#ffb02e","PROXIMATE":"#ffe07a",
+                 "MAYDAY_FUEL":"#ff5372","MINIMUM_FUEL":"#ffb02e","LOW":"#ffe07a","NORMAL":"#65f2b0"}
+
+    def __init__(self, app: "App", tab: str = "fuel", flight: Optional[Flight] = None):
+        super().__init__(app)
+        self.app = app
+        self.title("GÖKVATAN Emniyet Merkezi")
+        self.geometry("1100x720"); self.minsize(960,620); self.configure(bg=self.BG)
+        self.transient(app)
+        self._style()
+        tk.Label(self, text="EMNİYET MERKEZİ  ·  Karar Destek", bg=self.BG, fg=self.ACC,
+                 font=("Segoe UI",15,"bold")).pack(pady=(12,0))
+        tk.Label(self, text="Hesaplamalar ICAO/EASA kurallarının sadeleştirilmiş modelleridir; nihai karar yetkili personelindir.",
+                 bg=self.BG, fg=self.MUT, font=("Segoe UI",9)).pack(pady=(0,6))
+        self.nb = ttk.Notebook(self); self.nb.pack(fill="both", expand=True, padx=12, pady=(0,12))
+        self.tabs = {}
+        for key, title, builder in [
+            ("fuel","⛽ Yakıt Planı",self._tab_fuel), ("metar","🌦 METAR & Pist",self._tab_metar),
+            ("divert","🚨 Acil Divert",self._tab_divert), ("traffic","✈ Trafik TCAS/STCA",self._tab_traffic),
+            ("birds","🕊 Kuş Riski",self._tab_birds), ("ftl","🕑 Ekip FTL",self._tab_ftl),
+        ] + ([("engine","🔧 Motor Sağlığı",self._tab_engine)] if app._has_permission("maintenance.view") else []):
+            fr = tk.Frame(self.nb, bg=self.BG); self.nb.add(fr, text=title); self.tabs[key]=fr
+            builder(fr)
+        if tab in self.tabs: self.nb.select(self.tabs[tab])
+        if flight is not None and hasattr(self, "div_flight"):
+            self.div_flight.set(flight.ident)
+            if tab == "divert": self._run_divert()
+        self._live()
+
+    # ── ortak
+    def _style(self):
+        st = ttk.Style(self)
+        try: st.theme_use("clam")
+        except tk.TclError: pass
+        st.configure("TNotebook", background=self.BG, borderwidth=0)
+        st.configure("TNotebook.Tab", background=self.BG2, foreground=self.FG, padding=(12,6), font=("Segoe UI",9,"bold"))
+        st.map("TNotebook.Tab", background=[("selected","#1670a8")])
+        st.configure("Treeview", background=self.BG2, fieldbackground=self.BG2, foreground=self.FG, rowheight=24, font=("Segoe UI",9))
+        st.configure("Treeview.Heading", background="#123653", foreground=self.FG, font=("Segoe UI",9,"bold"))
+        st.configure("TCombobox", fieldbackground=self.BG2, background=self.BG2, foreground=self.FG)
+
+    def _lbl(self, p, t, r, c, **kw):
+        tk.Label(p, text=t, bg=self.BG, fg=self.MUT, font=("Segoe UI",9,"bold")).grid(row=r, column=c, sticky="w", padx=(0,6), pady=3, **kw)
+
+    def _ent(self, p, r, c, default="", w=12):
+        e = tk.Entry(p, bg=self.BG2, fg=self.FG, insertbackground=self.FG, relief="flat", bd=4, width=w, font=("Segoe UI",10))
+        e.grid(row=r, column=c, sticky="w", pady=3); e.insert(0, default); return e
+
+    def _combo(self, p, r, c, values, default="", w=22):
+        v = tk.StringVar(value=default)
+        cb = ttk.Combobox(p, textvariable=v, values=values, width=w, state="readonly")
+        cb.grid(row=r, column=c, sticky="w", pady=3); return v
+
+    def _out(self, p, h=12):
+        t = tk.Text(p, bg=self.BG2, fg=self.FG, font=("Consolas",10), relief="flat", height=h, wrap="word", padx=8, pady=6)
+        t.tag_config("warn", foreground="#ffb02e"); t.tag_config("bad", foreground="#ff5372"); t.tag_config("ok", foreground="#65f2b0")
+        t.tag_config("h", foreground=self.ACC, font=("Consolas",10,"bold"))
+        return t
+
+    @staticmethod
+    def _write(t: tk.Text, lines: list):
+        t.configure(state="normal"); t.delete("1.0","end")
+        for item in lines:
+            text, tag = (item if isinstance(item, tuple) else (item, ""))
+            t.insert("end", text + "\n", tag)
+        t.configure(state="disabled")
+
+    def _tree(self, p, cols, widths, height=10):
+        tv = ttk.Treeview(p, columns=cols, show="headings", height=height)
+        for c, w in zip(cols, widths):
+            tv.heading(c, text=c); tv.column(c, width=w, anchor="w")
+        for lvl, col in self.LEVEL_COL.items(): tv.tag_configure(lvl, foreground=col)
+        return tv
+
+    def _btn(self, p, text, cmd, r=None, c=None, **grid):
+        b = tk.Button(p, text=text, command=cmd, bg="#1aa8df", fg="#fff", font=("Segoe UI",9,"bold"),
+                      relief="flat", padx=12, pady=4, cursor="hand2")
+        if r is not None: b.grid(row=r, column=c, **grid)
+        return b
+
+    def _iatas(self):
+        return [f"{a.iata} - {a.name}" for a in avair.AIRPORTS]
+
+    # ── Yakıt
+    def _tab_fuel(self, fr):
+        top = tk.Frame(fr, bg=self.BG); top.pack(fill="x", padx=12, pady=10)
+        names = list(self.app.data.models)
+        self.f_model = self._combo(top,0,1,names,names[5] if len(names)>5 else (names[0] if names else ""),28); self._lbl(top,"Uçak modeli",0,0)
+        self.f_org = self._combo(top,1,1,self._iatas(),"ESB - Ankara Esenboğa",28); self._lbl(top,"Kalkış",1,0)
+        self.f_dst = self._combo(top,2,1,self._iatas(),"IST - İstanbul Havalimanı",28); self._lbl(top,"Varış",2,0)
+        self._lbl(top,"Seyir irtifası (ft)",0,2); self.f_alt = self._ent(top,0,3,"")
+        self._lbl(top,"Karşı rüzgar (kt, kuyruk -)",1,2); self.f_hw = self._ent(top,1,3,"0")
+        self._lbl(top,"Ekstra yakıt (kg)",2,2); self.f_extra = self._ent(top,2,3,"0")
+        self._btn(top,"ICAO Yakıt Planı Hesapla",self._run_fuel,3,1,sticky="w",pady=6)
+        self.f_out = self._out(fr, 13); self.f_out.pack(fill="x", padx=12)
+        tk.Label(fr, text="UÇUŞ İÇİ YAKIT İZLEME (ICAO MINIMUM FUEL / MAYDAY FUEL)", bg=self.BG, fg=self.MUT,
+                 font=("Segoe UI",9,"bold")).pack(anchor="w", padx=12, pady=(10,2))
+        self.f_tree = self._tree(fr, ("Uçuş","Model","Faz","FOB kg","Varışa kg","İnişte kg","Final rezerv","Durum"),
+                                 (80,150,80,80,80,80,90,320), 7)
+        self.f_tree.pack(fill="both", expand=True, padx=12, pady=(0,8))
+
+    def _run_fuel(self):
+        m = self.app.data.get_model(self.f_model.get())
+        a = avair.find(self.f_org.get()[:3]); b = avair.find(self.f_dst.get()[:3])
+        if not (m and a and b):
+            return mb.showwarning("Eksik", "Model, kalkış ve varış seçin.", parent=self)
+        try:
+            alt = float(self.f_alt.get()) if self.f_alt.get().strip() else None
+            hw = float(self.f_hw.get() or 0); extra = float(self.f_extra.get() or 0)
+        except ValueError:
+            return mb.showerror("Hata", "Sayısal alanları kontrol edin.", parent=self)
+        perf = avfuel.AircraftPerf.from_model(m)
+        dist = avgeo.haversine_nm(a.pos, b.pos)
+        alt_ap = min((x for x in avair.AIRPORTS if x.icao != b.icao and x.longest_rwy_m >= avair.required_runway_m(m.mtype, m.category)),
+                     key=lambda x: avgeo.haversine_nm(x.pos, b.pos), default=None)
+        alt_nm = avgeo.haversine_nm(b.pos, alt_ap.pos) if alt_ap else 100
+        p = avfuel.plan(perf, dist, alt, hw, alt_nm, extra)
+        lines = [(f"{m.name}  {a.iata}/{a.icao} → {b.iata}/{b.icao}   alternatif: {alt_ap.iata if alt_ap else '—'} ({alt_nm:.0f} NM)"
+                  f"   final rezerv: {perf.reserve_min} dk", "h")]
+        lines += [f"  {k:<17}{v}" for k, v in p.as_rows()]
+        lines += [("  ⚠ " + w, "warn") for w in p.warnings]
+        lines.append(("  ✔ Plan uygulanabilir" if p.feasible else "  ✖ Plan kapasiteyi aşıyor", "ok" if p.feasible else "bad"))
+        self._write(self.f_out, lines)
+
+    # ── METAR
+    def _tab_metar(self, fr):
+        top = tk.Frame(fr, bg=self.BG); top.pack(fill="x", padx=12, pady=10)
+        self._lbl(top,"Meydan",0,0); self.m_ap = self._combo(top,0,1,self._iatas(),"ESB - Ankara Esenboğa",28)
+        self._btn(top,"Canlı METAR Çek (aviationweather.gov)",self._fetch_metar,0,2,padx=8)
+        self._lbl(top,"Azami yan rüzgar (kt)",1,0); self.m_xw = self._ent(top,1,1,"33",8)
+        tk.Label(fr, text="Ham METAR (yapıştırın veya canlı çekin):", bg=self.BG, fg=self.MUT, font=("Segoe UI",9,"bold")).pack(anchor="w", padx=12)
+        self.m_raw = tk.Text(fr, height=3, bg=self.BG2, fg="#ffe07a", insertbackground=self.FG, font=("Consolas",11), relief="flat", padx=6, pady=4)
+        self.m_raw.pack(fill="x", padx=12)
+        self.m_raw.insert("1.0", "LTAC 181350Z 21018G30KT 6000 -SHRA BKN025 SCT040CB 09/04 Q1012 TEMPO 3000 TSRA")
+        self._btn(fr,"Çözümle",self._run_metar).pack(anchor="w", padx=12, pady=6)
+        self.m_out = self._out(fr, 9); self.m_out.pack(fill="x", padx=12)
+        self.m_tree = self._tree(fr, ("Pist","Manyetik baş","Karşı rüzgar kt","Yan rüzgar kt","Hamlede yan kt","Uygun"), (80,110,130,130,130,90), 8)
+        self.m_tree.pack(fill="both", expand=True, padx=12, pady=8)
+
+    def _fetch_metar(self):
+        ap = avair.find(self.m_ap.get()[:3])
+        if not ap: return
+        self.m_raw.delete("1.0","end"); self.m_raw.insert("1.0", f"{ap.icao} için METAR alınıyor...")
+        def work():
+            raw = avwx.fetch_metar(ap.icao)
+            self.after(0, lambda: self._metar_ready(ap, raw))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _metar_ready(self, ap, raw):
+        if not self.winfo_exists(): return
+        self.m_raw.delete("1.0","end")
+        if not raw:
+            self.m_raw.insert("1.0", f"{ap.icao} 000000Z 00000KT 9999 NSC 15/05 Q1013")
+            return mb.showwarning("METAR", "Canlı METAR alınamadı (internet/servis). Örnek değer konuldu; ham METAR yapıştırabilirsiniz.", parent=self)
+        self.m_raw.insert("1.0", raw); self._run_metar()
+
+    def _run_metar(self):
+        raw = self.m_raw.get("1.0","end").strip()
+        m = avwx.parse_metar(raw)
+        ap = avair.find(m.station) or avair.find(self.m_ap.get()[:3])
+        try: xw = float(self.m_xw.get())
+        except ValueError: xw = 33.0
+        cat_tag = {"VFR":"ok","MVFR":"warn","IFR":"bad","LIFR":"bad"}[m.category]
+        lines = [(m.describe(), "h"), (f"Uçuş kategorisi: {m.category}   Tavan: {m.ceiling_ft or 'yok'} ft   Görüş: {m.visibility_m} m", cat_tag)]
+        if ap and m.qnh_hpa and m.temp_c is not None:
+            da = avwx.density_altitude_ft(ap.elev_ft, m.qnh_hpa, m.temp_c)
+            lines.append((f"Yoğunluk irtifası: {da:,.0f} ft  (meydan rakımı {ap.elev_ft:,} ft)", "warn" if da - ap.elev_ft > 2000 else ""))
+        lines += [("⚠ " + h, "warn") for h in m.has_hazard]
+        if m.trend: lines.append(f"Trend: {m.trend}")
+        self._write(self.m_out, lines)
+        self.m_tree.delete(*self.m_tree.get_children())
+        if ap:
+            for r in avwx.runway_winds(m, ap.runway_headings(), xw):
+                tag = "NORMAL" if r.within_limit else "RA"
+                self.m_tree.insert("", "end", values=(r.runway, f"{r.heading:03.0f}°", f"{r.headwind:+.0f}", f"{r.crosswind:+.0f}",
+                                                       f"{r.gust_crosswind:.0f}", "✔" if r.within_limit else "✖ limit dışı"), tags=(tag,))
+
+    # ── Divert
+    def _tab_divert(self, fr):
+        top = tk.Frame(fr, bg=self.BG); top.pack(fill="x", padx=12, pady=10)
+        ids = [f.ident for f in self.app.data.flights]
+        self._lbl(top,"Uçuş",0,0); self.div_flight = self._combo(top,0,1,ids,ids[0] if ids else "",16)
+        self._lbl(top,"Acil durum",0,2); self.div_kind = self._combo(top,0,3,list(avdiv.URGENCY),"Motor arızası",26)
+        self.div_mil = tk.BooleanVar(value=True)
+        tk.Checkbutton(top, text="Askerî meydanlar dahil", variable=self.div_mil, bg=self.BG, fg=self.FG, selectcolor=self.BG2,
+                       activebackground=self.BG).grid(row=0, column=4, padx=10)
+        self._btn(top,"Alternatifleri Hesapla",self._run_divert,0,5,padx=6)
+        self.div_info = tk.Label(fr, text="", bg=self.BG, fg=self.FG, font=("Segoe UI",10), justify="left", anchor="w")
+        self.div_info.pack(fill="x", padx=12)
+        self.div_tree = self._tree(fr, ("Meydan","ICAO","Mesafe NM","Kerteriz","ETA dk","Puan","Ulaşılabilir","Notlar"),
+                                   (180,60,80,70,60,60,90,420), 9)
+        self.div_tree.pack(fill="both", expand=True, padx=12, pady=8)
+        bot = tk.Frame(fr, bg=self.BG); bot.pack(fill="x", padx=12, pady=(0,10))
+        self._btn(bot,"Seçili Meydana Divert Rotası Uygula",self._apply_divert).pack(side="left")
+        tk.Label(bot, text="  ATC: MAYDAY/PAN PAN · Transponder 7700 · Kaptan son karar mercii", bg=self.BG, fg=self.MUT,
+                 font=("Segoe UI",9)).pack(side="left")
+        self._div_opts = []
+
+    def _flight(self, ident):
+        return next((f for f in self.app.data.flights if f.ident == ident), None)
+
+    def _run_divert(self):
+        f = self._flight(self.div_flight.get())
+        if not f: return
+        m = self.app.data.get_model(f.model)
+        st = self.app.sim.state.get(f.ident)
+        req = avair.required_runway_m(m.mtype if m else "", f.kind)
+        gs = st.gs_kt if st and st.gs_kt else (m.speed_kt if m else 300)
+        fob = st.fob_kg if st else None
+        perf = avfuel.AircraftPerf.from_model(m) if m else None
+        metars = {i: avwx.parse_metar(r) for i, r in self.app.metar_cache.items() if r}
+        self._div_opts = avdiv.advise((f.lat, f.lon), gs, req, self.div_kind.get(), fob, m.fuel_kgh if m else None,
+                                      perf.reserve_min if perf else 30, metars, allow_military=self.div_mil.get() or f.kind == "military")
+        self.div_info.configure(text=f"{f.ident} {f.callsign}  ·  {f.lat:.2f}N {f.lon:.2f}E  FL{f.altitude//100:03d}  GS {gs:.0f} kt  ·  "
+                                     f"gerekli pist ≥ {req} m  ·  FOB {fob:,.0f} kg" if fob is not None else f"{f.ident}")
+        self.div_tree.delete(*self.div_tree.get_children())
+        for i, o in enumerate(self._div_opts):
+            self.div_tree.insert("", "end", iid=str(i), values=(o.airport.name, o.airport.icao, f"{o.distance_nm:.0f}", f"{o.bearing:03.0f}°",
+                                 f"{o.eta_min:.0f}", f"{o.score:.0f}", "✔" if o.reachable else "✖", "; ".join(o.notes)),
+                                 tags=("NORMAL" if o.reachable else "RA",))
+
+    def _apply_divert(self):
+        sel = self.div_tree.selection()
+        f = self._flight(self.div_flight.get())
+        if not sel or not f: return mb.showwarning("Seçim", "Önce bir alternatif meydan seçin.", parent=self)
+        if not self.app._require_permission("flights.manage"): return
+        o = self._div_opts[int(sel[0])]
+        if not mb.askyesno("Divert", f"{f.ident} → {o.airport.iata} ({o.airport.name}) divert rotası uygulansın mı?", parent=self): return
+        old = f.dest
+        f.route = [(round(f.lat,4), round(f.lon,4)), (o.airport.lat, o.airport.lon)]
+        f.dest = o.airport.iata
+        f.incident = f"DIVERT {old}→{o.airport.iata}: {self.div_kind.get()}"
+        self.app.sim.reset(f.ident)
+        self.app.data.update(f)
+        self.app.oplog.write(f.ident, "DIVERT", {"from": old, "to": o.airport.icao, "reason": self.div_kind.get(),
+                                                 "eta_min": o.eta_min, "operator": self.app.actor.staff_id if self.app.actor else ""})
+        mb.showinfo("Divert", f"{f.ident} yeni varış: {o.airport.iata}. Operasyon kaydı yazıldı.", parent=self)
+
+    # ── Trafik
+    def _tab_traffic(self, fr):
+        tk.Label(fr, text="Ayrım minimumu: 5 NM yatay / 1000 ft dikey (ICAO Doc 4444).  TA/RA eşikleri TCAS II v7.1 duyarlılık seviyelerine göre.",
+                 bg=self.BG, fg=self.MUT, font=("Segoe UI",9)).pack(anchor="w", padx=12, pady=8)
+        self.t_tree = self._tree(fr, ("Seviye","Uçak A","Uçak B","Menzil NM","CPA sn","CPA NM","Dikey CPA ft","Manevra A","Manevra B"),
+                                 (80,90,90,80,70,70,90,160,160), 14)
+        self.t_tree.pack(fill="both", expand=True, padx=12, pady=4)
+        self.t_sum = tk.Label(fr, text="", bg=self.BG, fg=self.FG, font=("Segoe UI",10,"bold")); self.t_sum.pack(anchor="w", padx=12, pady=6)
+
+    # ── Kuş
+    def _tab_birds(self, fr):
+        tk.Label(fr, text=f"Mevsimsel göç seviyesi: {avbird.season_level()}  ·  Risk = irtifa × mevsim × saat × koridora yakınlık",
+                 bg=self.BG, fg=self.MUT, font=("Segoe UI",9)).pack(anchor="w", padx=12, pady=8)
+        self.b_tree = self._tree(fr, ("Uçuş","İrtifa ft","Risk","Skor","Koridor","Mesafe NM","Öneri"), (90,80,90,60,150,80,480), 14)
+        self.b_tree.tag_configure("ÇOK YÜKSEK", foreground="#ff5372"); self.b_tree.tag_configure("YÜKSEK", foreground="#ffb02e")
+        self.b_tree.tag_configure("ORTA", foreground="#ffe07a"); self.b_tree.tag_configure("DÜŞÜK", foreground="#65f2b0")
+        self.b_tree.pack(fill="both", expand=True, padx=12, pady=4)
+
+    # ── FTL
+    def _tab_ftl(self, fr):
+        top = tk.Frame(fr, bg=self.BG); top.pack(fill="x", padx=12, pady=10)
+        self._lbl(top,"Göreve başlama (SS:DD)",0,0); self.l_start = self._ent(top,0,1,"06:30",8)
+        self._lbl(top,"Sektör (iniş) sayısı",1,0); self.l_sec = self._ent(top,1,1,"4",8)
+        self._lbl(top,"Planlanan FDP (saat)",2,0); self.l_hrs = self._ent(top,2,1,"11.5",8)
+        self._lbl(top,"Önceki görev bitişi (SS:DD, dün)",0,2); self.l_prev_end = self._ent(top,0,3,"20:00",8)
+        self._lbl(top,"Önceki görev süresi (saat)",1,2); self.l_prev_len = self._ent(top,1,3,"10",8)
+        self._lbl(top,"Son 7 gün görev (saat, dün hariç)",2,2); self.l_7d = self._ent(top,2,3,"38",8)
+        self.l_home = tk.BooleanVar(value=True)
+        tk.Checkbutton(top, text="Ana üste (home base)", variable=self.l_home, bg=self.BG, fg=self.FG, selectcolor=self.BG2,
+                       activebackground=self.BG).grid(row=3, column=0, sticky="w")
+        self._btn(top,"EASA FTL Kontrol",self._run_ftl,3,1,sticky="w",pady=6)
+        self.l_out = self._out(fr, 16); self.l_out.pack(fill="both", expand=True, padx=12, pady=(0,12))
+
+    def _run_ftl(self):
+        try:
+            hh, mm = map(int, self.l_start.get().split(":"))
+            start = datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0)
+            sectors = int(self.l_sec.get()); minutes = int(float(self.l_hrs.get().replace(",", ".")) * 60)
+            history = []
+            if self.l_prev_end.get().strip():
+                ph, pm = map(int, self.l_prev_end.get().split(":"))
+                pend = (start - timedelta(days=1)).replace(hour=ph, minute=pm)
+                if pend >= start: pend -= timedelta(days=1)
+                plen = float(self.l_prev_len.get().replace(",", "."))
+                history.append(avftl.Duty(pend - timedelta(hours=plen), pend, int(plen * 40), 2))
+            prior7 = float(self.l_7d.get().replace(",", ".") or 0)
+            if prior7 > 0:
+                # önceki 7 günün görevi (dünkü hariç) — tek blok olarak modellenir
+                s7 = start - timedelta(days=6)
+                history.append(avftl.Duty(s7, s7 + timedelta(hours=prior7), int(prior7 * 40), 4))
+        except (ValueError, IndexError):
+            return mb.showerror("Hata", "Saat SS:DD, diğer alanlar sayı olmalı.", parent=self)
+        r = avftl.assess(start, minutes, sectors, history, self.l_home.get())
+        tag = "ok" if r.risk == "DÜŞÜK" else ("warn" if r.risk in ("ORTA", "YÜKSEK") else "bad")
+        self._write(self.l_out, [
+            ("EASA ORO.FTL — Uçuş Görev Süresi Değerlendirmesi", "h"),
+            f"  Göreve başlama     : {start:%H:%M}   Sektör: {sectors}",
+            f"  Azami FDP (205)    : {r.max_fdp_min//60}:{r.max_fdp_min%60:02d}",
+            f"  Planlanan FDP      : {minutes//60}:{minutes%60:02d}   ({minutes/r.max_fdp_min*100:.0f}% kullanım)",
+            f"  WOCL (02-06) çakış.: {r.wocl_min} dk",
+            f"  Kümülatif görev    : 7g {r.duty_7d_h} sa / 14g {r.duty_14d_h} sa / 28g {r.duty_28d_h} sa",
+            f"  Asgari dinlenme    : {r.min_rest_h:.1f} sa  → {'✔ sağlandı' if r.rest_before_ok else '✖ sağlanmadı'}",
+            (f"  YORGUNLUK RİSKİ    : {r.risk}", tag), "",
+        ] + [("  • " + x, "warn" if not r.fdp_ok else "") for x in r.findings])
+
+    # ── Motor
+    def _tab_engine(self, fr):
+        top = tk.Frame(fr, bg=self.BG); top.pack(fill="x", padx=12, pady=10)
+        self._lbl(top,"Tescil / Motor",0,0); self.e_tail = self._ent(top,0,1,"TC-GVA",12)
+        self._lbl(top,"Senaryo",0,2)
+        self.e_scn = self._combo(top,0,3,["Normal yıpranma","Hızlı EGT kaybı","Kuş yutma (titreşim sıçraması)"],"Hızlı EGT kaybı",28)
+        self._btn(top,"Trend Analizi",self._run_engine,0,4,padx=8)
+        self.e_cv = tk.Canvas(fr, height=220, bg=self.BG2, highlightthickness=0); self.e_cv.pack(fill="x", padx=12, pady=6)
+        self.e_out = self._out(fr, 9); self.e_out.pack(fill="both", expand=True, padx=12, pady=(0,12))
+
+    def _run_engine(self):
+        tail = self.e_tail.get().strip().upper() or "TC-GVA"
+        scn = self.e_scn.get()
+        deg, ev = {"Normal yıpranma": (-3.0, None), "Hızlı EGT kaybı": (-15.0, None)}.get(scn, (-5.0, 110))
+        samples = avhealth.synthetic(tail, 150, deg, 40, ev, seed=sum(map(ord, tail)))
+        r = avhealth.analyse(f"{tail} #1", samples)
+        cv = self.e_cv; cv.delete("all"); cv.update_idletasks()
+        W, H = max(cv.winfo_width(), 600), 220; pad = 40
+        ys = [s.egt_margin_c for s in samples]; lo, hi = min(min(ys), 10) - 2, max(ys) + 2
+        X = lambda i: pad + i * (W - 2 * pad) / (len(samples) - 1)
+        Y = lambda v: H - pad + (pad * 2 - H) * (v - lo) / (hi - lo)
+        cv.create_line(pad, Y(15), W - pad, Y(15), fill="#ff5372", dash=(6, 4))
+        cv.create_text(W - pad, Y(15) - 8, text="limit 15°C", fill="#ff5372", anchor="e", font=("Segoe UI", 8))
+        pts = []
+        for i, v in enumerate(ys): pts += [X(i), Y(v)]
+        cv.create_line(*pts, fill="#24c7ff", width=2)
+        slope, icpt = avhealth.linear_fit([s.cycle for s in samples], ys)
+        c0, c1 = samples[0].cycle, samples[-1].cycle
+        cv.create_line(X(0), Y(slope * c0 + icpt), X(len(samples) - 1), Y(slope * c1 + icpt), fill="#ffe07a", width=2, dash=(4, 3))
+        cv.create_text(pad, 14, text="EGT marjı (°C) — çevrim", fill=self.MUT, anchor="w", font=("Segoe UI", 9, "bold"))
+        tag = {"NORMAL": "ok", "İZLEMEDE": "warn"}.get(r.status, "bad")
+        self._write(self.e_out, [(f"{r.engine}  —  durum: {r.status}", tag),
+                                 f"  EGT marjı eğilimi : {r.egt_slope_per_1000:+.1f} °C / 1000 çevrim",
+                                 f"  Limite kalan      : {r.cycles_to_limit if r.cycles_to_limit is not None else '—'} çevrim",
+                                 f"  Son değer         : {ys[-1]:.1f} °C  ·  titreşim {samples[-1].vib_ips:.2f} ips"]
+                                + [("  ⚠ " + a, "warn") for a in (r.vib_anomalies + r.oil_findings)[:6]]
+                                + [("  Öneri: " + r.recommendation, "h")])
+
+    # ── canlı yenileme
+    def _live(self):
+        if not self.winfo_exists(): return
+        app = self.app
+        self.t_tree.delete(*self.t_tree.get_children())
+        for a in app.advisories:
+            self.t_tree.insert("", "end", values=(a.level, a.a, a.b, f"{a.range_nm:.1f}", f"{a.t_cpa_s:.0f}", f"{a.hmd_nm:.1f}",
+                                                  f"{a.vsep_cpa_ft:+.0f}", a.action_a, a.action_b), tags=(a.level,))
+        n_ra = sum(1 for a in app.advisories if a.level in ("RA", "LOSS"))
+        self.t_sum.configure(text=f"{len(app.advisories)} tavsiye · {n_ra} RA/ayrım kaybı" if app.advisories else "✔ Çatışma yok",
+                             fg="#ff5372" if n_ra else "#65f2b0")
+        self.f_tree.delete(*self.f_tree.get_children())
+        for f in app.data.flights:
+            fs = app.fuel_status.get(f.ident); st = app.sim.state.get(f.ident)
+            if not fs or not st: continue
+            self.f_tree.insert("", "end", values=(f.ident, f.model, st.phase, f"{fs.fob_kg:,}", f"{fs.burn_to_dest_kg:,}",
+                                                  f"{fs.landing_fuel_kg:,}", f"{fs.final_reserve_kg:,}", fs.message), tags=(fs.level,))
+        self.b_tree.delete(*self.b_tree.get_children())
+        for f in app.data.flights:
+            r = avbird.point_risk((f.lat, f.lon), f.altitude, BIRD_ROUTES)
+            self.b_tree.insert("", "end", values=(f.ident, f"{f.altitude:,}", r.level, f"{r.score:.2f}", r.corridor or "—",
+                                                  f"{r.corridor_nm:.0f}", r.advice), tags=(r.level,))
+        self.after(1500, self._live)
+
+
 class App(tk.Tk):
     LAT=(34.0,43.0); LON=(24.0,45.0); ZR=(5,9)
     ALERT_CD=7; PROX=16; SWEEP=6; TICK=500; LBL_GAP=100
 
     def __init__(self):
         super().__init__()
-        self.title("GÖKVATAN v3.3 | Uçuş Radar Sistemi")
+        self.title("GÖKVATAN v4.0 | Uçuş Radar ve Emniyet Sistemi")
         self.geometry("1366x768"); self.minsize(1100,680)
         self.configure(bg=C["sky2"])
         if IS_WINDOWS:
@@ -2060,7 +2360,17 @@ class App(tk.Tk):
         self.data=DataMgr(); self.tiles=Tiles(); self.snd=Sound(); self.pdf=PDF()
         self.oplog=OperationLog(); self.printer=PrintDispatcher()
         self.logo=LogoLoader()
-        self.route_planner = RoutePlanner(CLOSED, BIRD_ROUTES)
+        self.route_planner = RoutePlanner(ZONES, BIRD_ROUTES)
+        # v4.0: simülasyon, trafik ve yakıt durumu
+        self.sim = Simulator(time_scale=20.0, loop=True)
+        self.advisories: list = []
+        self.fuel_status: dict = {}
+        self.zone_warn: dict = {}
+        self.metar_cache: dict = {}
+        self.wx_summary = "Hava verisi bekleniyor..."
+        self._last_tick = time.time(); self._last_snapshot = 0.0; self._last_ra: set = set()
+        self._ra_pairs: dict = {}   # (a,b) -> (a yönü, b yönü): "clear of conflict" olana kadar korunur
+        threading.Thread(target=self._load_weather, daemon=True).start()
 
         self.clat=39.05; self.clon=34.75; self.zoom=6
         self.mode="military"; self.lang="TR"
@@ -2094,7 +2404,7 @@ class App(tk.Tk):
 
     def _on_login(self, actor: Actor) -> None:
         self.actor = actor
-        self.title(f"GÖKVATAN v3.3 | {actor.role_label} | {actor.full_name}")
+        self.title(f"GÖKVATAN v4.0 | {actor.role_label} | {actor.full_name}")
         self.draw()
 
     def _has_permission(self, permission: str) -> bool:
@@ -2195,6 +2505,7 @@ class App(tk.Tk):
         w,h=self.cv.winfo_width(),self.cv.winfo_height()
         pw=min(300,w-32)
         for k,r in self._lbtns(pw,16).items():
+            if k.startswith("_"): continue
             if self._pt(x,y,r): self._btn(k); return
         if x>w-340: self._list_click(y)
 
@@ -2212,6 +2523,7 @@ class App(tk.Tk):
         elif k=="track": self._open_tracking()
         elif k=="company": self._open_company_settings()
         elif k=="ai": open_cockpit_ai(self, self.actor)
+        elif k=="safety": self._open_safety()
         elif k in TRANSLATIONS: self.lang=k
         self.draw()
 
@@ -2289,6 +2601,73 @@ class App(tk.Tk):
     def _open_tracking(self, flight: Optional[Flight] = None) -> None:
         if not self._require_permission("radar.view"): return
         FlightTrackingWindow(self, flight)
+
+    def _open_safety(self, tab: str = "fuel", flight: Optional[Flight] = None) -> None:
+        if not self._require_permission("safety.view"): return
+        SafetyCenter(self, tab, flight)
+
+    # ── v4.0: hava verisi, bağlam, canlı durum
+    def _load_weather(self) -> None:
+        """Ana meydanların METAR'ı ve seyir seviyesi rüzgarı (arka planda, ağ yoksa sessizce geçer)."""
+        for icao in ("LTAC", "LTFM", "LTFJ", "LTBJ", "LTAI"):
+            raw = avwx.fetch_metar(icao, timeout=4)
+            if raw: self.metar_cache[icao] = raw
+        raw = self.metar_cache.get("LTAC")
+        if raw:
+            m = avwx.parse_metar(raw)
+            wind = "değişken" if m.wind_dir is None else f"{m.wind_dir:03d}°/{m.wind_kt} kt"
+            self.wx_summary = f"ESB {m.category} · {wind}"
+        else:
+            self.wx_summary = "METAR yok (çevrimdışı)"
+        try:
+            wdir, wkt = self.route_planner.fetch_winds_aloft(39.0, 34.0, 33_000)
+            self.sim.set_wind(wdir, wkt)
+            self.wx_summary += f" · FL330 {wdir:03.0f}°/{wkt:.0f} kt"
+        except Exception:
+            pass
+
+    def _block_fuel(self, f: Flight, m) -> Optional[float]:
+        if not m or len(f.route) < 2: return None
+        perf = avfuel.AircraftPerf.from_model(m)
+        total = avgeo.route_length_nm(f.route)
+        # Dispeçer planı bilinen yüksek irtifa rüzgarını içerir: bacak ağırlıklı ortalama karşı rüzgar
+        hw = sum(avgeo.wind_components(self.sim.wind_dir, self.sim.wind_kt, avgeo.initial_bearing(a, b))[0]
+                 * avgeo.haversine_nm(a, b) for a, b in zip(f.route, f.route[1:])) / max(total, 1e-6)
+        p = avfuel.plan(perf, total, f.altitude, headwind_kt=hw)
+        return p.total - p.taxi          # kalkış yakıtı: taksi yerde yakıldı
+
+    def cockpit_context(self) -> dict:
+        """CockpitAI ve localhost köprüsü için canlı operasyon anlık görüntüsü."""
+        flights = []
+        for f in self.data.flights:
+            m = self.data.get_model(f.model); st = self.sim.state.get(f.ident); fs = self.fuel_status.get(f.ident)
+            flights.append({
+                "ident": f.ident, "callsign": f.callsign, "kind": f.kind, "model": f.model,
+                "origin": f.origin, "dest": f.dest, "status": f.status,
+                "lat": round(f.lat, 4), "lon": round(f.lon, 4), "alt": f.altitude, "heading": round(f.heading),
+                "gs": round(st.gs_kt) if st else f.speed, "vs_fpm": round(st.vs_fpm) if st else 0,
+                "phase": st.phase if st else "", "remaining_nm": round(st.remaining_nm, 1) if st else None,
+                "eta_min": self.sim.eta_minutes(f.ident), "fob_kg": round(st.fob_kg) if st else None,
+                "burn_kgh": m.fuel_kgh if m else None,
+                "req_rwy_m": avair.required_runway_m(m.mtype if m else "", f.kind),
+                "fuel_status": fs.level if fs else "?",
+                "fuel_status_detail": fs.__dict__ if fs else None,
+                "zone_warning": self.zone_warn.get(f.ident),
+            })
+        return {"ts": time.time(), "flights": flights,
+                "models": {n: {"name": n, "fuel_kgh": m.fuel_kgh, "speed_kt": m.speed_kt, "alt_ft": m.alt_ft,
+                               "range_nm": m.range_nm, "mtype": m.mtype} for n, m in self.data.models.items()},
+                "advisories": [a.text() for a in self.advisories],
+                "zones": [z.label() + ("" if z.is_active() else " (pasif)") for z in ZONES]}
+
+    def _write_snapshot(self) -> None:
+        try:
+            p = cpaths.live_state_file()
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.cockpit_context(), ensure_ascii=False, default=str), "utf-8")
+            tmp.replace(p)
+        except Exception:
+            pass
 
     def _open_company_settings(self) -> None:
         if not self._require_permission("flights.manage"): return
@@ -2369,16 +2748,17 @@ class App(tk.Tk):
         self.cv.create_line(w/2,h/2,w/2+math.sin(a)*sl,h/2-math.cos(a)*sl,fill="#25c8ff",width=3)
 
     def _overlays(self,w,h):
-        # Kapalı sahalar
+        # Kısıtlı sahalar (3B + zamanlı)
         if self.closed:
-            for nm,la,lo,rnm in CLOSED:
-                x,y=self.ll2s(la,lo)
-                ex,_=self.ll2s(la,lo+rnm/(60*math.cos(math.radians(la))))
+            for z in ZONES:
+                x,y=self.ll2s(z.lat,z.lon)
+                ex,_=self.ll2s(z.lat,z.lon+z.radius_nm/(60*math.cos(math.radians(z.lat))))
                 r=abs(ex-x)
-                self.cv.create_oval(x-r,y-r,x+r,y+r,outline=C["red"],width=3,
-                                    dash=(8,6),fill="#ffccd5",stipple="gray25")
-                self.cv.create_text(x,y-r-13,text=f"{nm} / {rnm} NM",
-                                    fill="#8f1830",font=("Segoe UI",9,"bold"))
+                act=z.is_active()
+                self.cv.create_oval(x-r,y-r,x+r,y+r,outline=C["red"] if act else "#7d8b99",width=3 if act else 2,
+                                    dash=(8,6),fill="#ffccd5" if act else "#d9e1e8",stipple="gray25")
+                self.cv.create_text(x,y-r-13,text=z.label()+("" if act else " · PASİF"),
+                                    fill="#8f1830" if act else "#4d5d6b",font=("Segoe UI",9,"bold"))
         # Kuş göçleri
         if self.birds:
             for nm,pts in BIRD_ROUTES:
@@ -2388,19 +2768,33 @@ class App(tk.Tk):
                     self.cv.create_line(*coords,fill="#8be2b5",width=14,capstyle="round",smooth=True)
                     self.cv.create_line(*coords,fill=C["green"],width=3,dash=(5,8),smooth=True)
                     self.cv.create_text(coords[0],coords[1]-16,text=nm,fill="#075629",font=("Segoe UI",9,"bold"))
-        # Havalimanları
-        for code,la,lo in AIRPORTS:
-            x,y=self.ll2s(la,lo)
+        # Havalimanları (küçük zoomda yalnızca büyük meydan etiketleri)
+        for ap in avair.AIRPORTS:
+            x,y=self.ll2s(ap.lat,ap.lon)
             if -20<=x<=w+20 and -20<=y<=h+20:
-                self.cv.create_oval(x-5,y-5,x+5,y+5,fill=C["white"],outline="#064872",width=2)
-                self.cv.create_text(x+9,y-10,text=code,anchor="w",fill="#063351",font=("Segoe UI",8,"bold"))
-        # Uçuş izleri
+                big = ap.longest_rwy_m>=3000
+                rr=5 if big else 3
+                self.cv.create_oval(x-rr,y-rr,x+rr,y+rr,fill=C["white"] if not ap.military else "#cfe3ff",outline="#064872",width=2)
+                if big or self.zoom>=7:
+                    self.cv.create_text(x+9,y-10,text=ap.iata,anchor="w",fill="#063351",font=("Segoe UI",8,"bold"))
+        # Uçuş izleri (büyük daire üzerinde)
         if self.trails:
             for f in self.data.flights:
                 coords=[]
-                for la,lo in f.route: coords.extend(self.ll2s(la,lo))
+                for la,lo in avgeo.densify(f.route, 25.0): coords.extend(self.ll2s(la,lo))
                 if len(coords)>=4:
-                    self.cv.create_line(*coords,fill=C[f.kind],width=2,dash=(6,8),smooth=True)
+                    self.cv.create_line(*coords,fill=C[f.kind],width=2,dash=(6,8))
+        # Trafik tavsiyeleri (STCA/TCAS) — uçaklar arası çizgi
+        pos={f.ident:self.ll2s(f.lat,f.lon) for f in self.data.flights}
+        colors={"LOSS":"#ff3df2","RA":"#ff2b4a","TA":"#ffb02e","PROXIMATE":"#ffe07a"}
+        for a in self.advisories:
+            if a.a in pos and a.b in pos:
+                (x1,y1),(x2,y2)=pos[a.a],pos[a.b]
+                col=colors[a.level]
+                self.cv.create_line(x1,y1,x2,y2,fill=col,width=3 if a.level in ("RA","LOSS") else 2,
+                                    dash=() if a.level in ("RA","LOSS") else (4,4))
+                self.cv.create_text((x1+x2)/2,(y1+y2)/2-10,text=f"{a.level} {a.t_cpa_s:.0f}s {abs(a.vsep_cpa_ft):.0f}ft",
+                                    fill=col,font=("Segoe UI",9,"bold"))
         # Uçaklar — etiket çakışma takibi
         placed=[]
         for f in self.data.flights:
@@ -2414,18 +2808,36 @@ class App(tk.Tk):
         x,y=self.ll2s(f.lat,f.lon)
         active=f.kind==self.mode
         sz=16 if active else 10
+        st=self.sim.state.get(f.ident)
+        adv=avconf.worst_for(f.ident,self.advisories)
+        fs=self.fuel_status.get(f.ident)
+        # Uyarı halkası (TCAS / yakıt / saha)
+        ring=None
+        if adv and adv.level in ("RA","LOSS"): ring="#ff2b4a"
+        elif adv and adv.level=="TA": ring="#ffb02e"
+        elif fs and fs.level in ("MAYDAY_FUEL","MINIMUM_FUEL"): ring="#ff7a00"
+        elif self.zone_warn.get(f.ident): ring="#ff5372"
+        if ring:
+            pulse=6+4*abs(math.sin(time.time()*4))
+            self.cv.create_oval(x-sz-pulse,y-sz-pulse,x+sz+pulse,y+sz+pulse,outline=ring,width=3)
         # Sembol
         pts=self._poly(x,y,sz,f.heading)
         fill=C["plane"] if active else "#9a7c2a"
+        if st and st.phase=="LANDED": fill="#7d8b99"
         ol="#111" if active else "#555"
         self.cv.create_polygon(pts,fill=fill,outline=ol,width=2 if active else 1)
         # Etiket — sadece aktif kategoride veya zoom>=8
         if not active and self.zoom<8: return
         fl=round(f.altitude/100)
-        m=self.data.get_model(f.model)
-        line1=f"{f.ident}  FL{fl}"
-        line2=f"{m.speed_kt if m else f.speed}kt  {int(f.heading)}°"
-        lw=max(100,len(line1)*7+12)
+        vs=st.vs_fpm if st else 0
+        arrow="↑" if vs>300 else ("↓" if vs<-300 else "")
+        line1=f"{f.ident}  FL{fl:03d}{arrow}"
+        gs=f"{st.gs_kt:.0f}" if st and st.gs_kt else f"{f.speed}"
+        phase=st.phase if st else ""
+        line2=f"GS{gs}  {int(f.heading)}°  {phase}"
+        if adv and adv.level in ("RA","LOSS","TA"):
+            line2=f"{adv.level}: {adv.action_a if adv.a==f.ident else adv.action_b}"
+        lw=max(120,max(len(line1),len(line2))*7+12)
         # Çakışmayan offset bul
         dx,dy=20,-18
         for cdx,cdy in [(20,-18),(20,18),(-lw-8,-18),(-lw-8,18),(20,-38),(20,38)]:
@@ -2435,6 +2847,7 @@ class App(tk.Tk):
         lx,ly=x+dx,y+dy
         placed.append((lx,ly))
         lc="#ffe07a" if active else "#9a7c2a"
+        if ring and active: lc="#ffc2c9" if ring in ("#ff2b4a","#ff5372") else "#ffd9a8"
         self.cv.create_line(x,y,lx+lw/2,ly+8,fill="#888",width=1,dash=(3,4))
         self._rrect((lx,ly-2,lx+lw,ly+28),6,lc,"#333" if active else "#666",1)
         self.cv.create_text(lx+6,ly+8,text=line1,anchor="w",fill="#111",font=("Segoe UI",9,"bold"))
@@ -2450,43 +2863,62 @@ class App(tk.Tk):
 
     def _popup(self,f:Flight):
         m=self.data.get_model(f.model)
+        st=self.sim.state.get(f.ident); fs=self.fuel_status.get(f.ident)
+        adv=avconf.worst_for(f.ident,self.advisories)
         x,y=self.ll2s(f.lat,f.lon)
         W,H=self.cv.winfo_width(),self.cv.winfo_height()
-        pw=300; ph=252
+        pw=320; ph=290
         px=clamp(x+30,10,W-pw-10); py=clamp(y-36,96,H-ph-10)
         # Arka plan + başlık şeridi
         self._rrect((px,py,px+pw,py+ph),8,"#071f33","#1e4d6b",1)
         self.cv.create_rectangle(px,py,px+pw,py+36,fill="#0d2c45",outline="")
         self.cv.create_text(px+14,py+12,text=f.callsign,anchor="nw",fill=C["acc"],font=("Segoe UI",11,"bold"))
         kind_dot_col=C[f.kind]
-        self.cv.create_oval(px+pw-22,py+14,px+pw-12,py+24,fill=kind_dot_col,outline="")
+        self.cv.create_oval(px+pw-34,py+14,px+pw-24,py+24,fill=kind_dot_col,outline="")
         # Kapat butonu
         self.cv.create_text(px+pw-8,py+6,text="×",fill="#5f8aa6",font=("Segoe UI",12,"bold"),anchor="ne",tags="pclose")
         self.cv.tag_bind("pclose","<ButtonPress-1>",lambda _:self._close_popup())
-        # Veri satırları — 2 sütun
+        eta=self.sim.eta_minutes(f.ident)
+        fcol={"NORMAL":C["ok"],"LOW":C["warn"],"MINIMUM_FUEL":"#ffb02e","MAYDAY_FUEL":C["red"]}.get(fs.level if fs else "",C["ink"])
+        tcol={"RA":C["red"],"LOSS":"#ff3df2","TA":"#ffb02e","PROXIMATE":C["warn"]}.get(adv.level if adv else "",C["ok"])
         rows=[
-            ("Rota",f"{f.origin} → {f.dest}"),("Model",f.model),
-            ("Üretici",m.manufacturer if m else "—"),("Tip",m.mtype if m else "—"),
-            ("İrtifa",f"{f.altitude:,} ft"),("Hız",f"{f.speed} kt"),
-            ("Baş",f"{int(f.heading)}°"),("Yakıt",f"{m.fuel_kgh:,} kg/h" if m else "—"),
-            ("Menzil",f"{m.range_nm:,} NM" if m else "—"),("Tavan",f"{m.alt_ft:,} ft" if m else "—"),
+            ("Rota",f"{f.origin} → {f.dest}",C["ink"]),("Model",f.model,C["ink"]),
+            ("Faz",st.phase if st else "—",C["ink"]),("İrtifa",f"{f.altitude:,} ft",C["ink"]),
+            ("Yer hızı",f"{st.gs_kt:.0f} kt" if st else f"{f.speed} kt",C["ink"]),
+            ("Dikey",f"{st.vs_fpm:+,.0f} fpm" if st else "—",C["ink"]),
+            ("Kalan",f"{st.remaining_nm:,.0f} NM" if st else "—",C["ink"]),
+            ("ETA",f"{eta:.0f} dk (sim)" if eta is not None else "—",C["ink"]),
+            ("FOB",f"{st.fob_kg:,.0f} kg" if st else "—",C["ink"]),
+            ("Yakıt",fs.level.replace("_"," ") if fs else "—",fcol),
+            ("Trafik",adv.level if adv else "CLEAR",tcol),
+            ("Tüketim",f"{m.fuel_kgh:,} kg/h" if m else "—",C["ink"]),
+            ("Menzil",f"{m.range_nm:,} NM" if m else "—",C["ink"]),
+            ("Tavan",f"{m.alt_ft:,} ft" if m else "—",C["ink"]),
         ]
-        for i,(lbl,val) in enumerate(rows):
-            col=i%2; row=i//2
-            rx=px+12+col*148; ry=py+44+row*22
+        for i,(lbl,val,col) in enumerate(rows):
+            c=i%2; r=i//2
+            rx=px+12+c*156; ry=py+44+r*22
             self.cv.create_text(rx,ry,text=f"{lbl}:",anchor="nw",fill="#5f8aa6",font=("Segoe UI",8,"bold"))
-            self.cv.create_text(rx+56,ry,text=val,anchor="nw",fill=C["ink"],font=("Segoe UI",8),width=88)
+            self.cv.create_text(rx+58,ry,text=val,anchor="nw",fill=col,font=("Segoe UI",8,"bold" if col!=C["ink"] else ""),width=94)
+        zw=self.zone_warn.get(f.ident)
+        note = (adv.text() if adv and adv.level in ("RA","LOSS","TA") else (zw or (fs.message if fs and fs.level!="NORMAL" else "")))
+        if note:
+            self.cv.create_text(px+12,py+44+7*22+2,text=note,anchor="nw",fill=C["warn"],font=("Segoe UI",8),width=pw-24)
         # Alt butonlar
         by=py+ph-36
         self.cv.create_line(px+8,by-4,px+pw-8,by-4,fill="#1e4d6b",width=1)
-        for bx,bw2,bt,bcmd in [
-            (px+8,   66,"Takip",lambda _,f=f:self._open_tracking(f)),
-            (px+78,  66,"Düzenle",lambda _,f=f:self._editor(f)),
-            (px+148, 66,"Sil",    lambda _,fid=f.ident:self._del(fid)),
-            (px+218, pw-226,"Rapor",lambda _,f=f:self._rpt(f)),
-        ]:
-            self._rrect((bx,by,bx+bw2,by+28),5,"#0d2c45","#1e4d6b",1)
-            self.cv.create_text(bx+bw2/2,by+14,text=bt,fill=C["muted"],font=("Segoe UI",8))
+        bw2=(pw-16-4*4)/5
+        for i,(bt,bcmd) in enumerate([
+            ("Takip",lambda _,f=f:self._open_tracking(f)),
+            ("Düzenle",lambda _,f=f:self._editor(f)),
+            ("Sil",lambda _,fid=f.ident:self._del(fid)),
+            ("Rapor",lambda _,f=f:self._rpt(f)),
+            ("ACİL",lambda _,f=f:self._open_safety("divert",f)),
+        ]):
+            bx=px+8+i*(bw2+4)
+            danger=bt=="ACİL"
+            self._rrect((bx,by,bx+bw2,by+28),5,"#5a1020" if danger else "#0d2c45","#ff5372" if danger else "#1e4d6b",1)
+            self.cv.create_text(bx+bw2/2,by+14,text=bt,fill="#ffd0d6" if danger else C["muted"],font=("Segoe UI",8,"bold" if danger else ""))
             tag=f"pb_{id(f)}_{bt[:3]}"
             self.cv.create_rectangle(bx,by,bx+bw2,by+28,fill="",outline="",tags=tag)
             self.cv.tag_bind(tag,"<ButtonPress-1>",bcmd)
@@ -2570,7 +3002,7 @@ class App(tk.Tk):
             ("Reklamlama ve Sunum", "Mete KARACA"),
             ("Proje Koordinatörü", "Ayşen Mercan DUYAR"),
             ("Yazılım Ekibi", "Yiğit MERTOĞLU\nRüzgar ŞENTABAKLAR\nHüseyin AKKOÇ"),
-            ("Proje Tabanına Destek Veren Yapay Zekalar", "OpenStreetMap (Harita)\nOSRM (Rota risk skoru)\nOpen-Meteo (Hava durumu)\nClaude - Codex (Hata Ayıklayıcı)"),
+            ("Proje Tabanına Destek Veren Yapay Zekalar", "OpenStreetMap (Harita)\nGÖKVATAN A* Rotalayıcı + Open-Meteo (Yüksek irtifa rüzgarı)\naviationweather.gov (METAR)\nClaude - Codex (Geliştirme ve Hata Ayıklama)"),
         ]
         maxw=min(1060,w-120); x0=(w-maxw)/2; y=140
         for i,(title,body) in enumerate(cards):
@@ -2612,86 +3044,84 @@ class App(tk.Tk):
 
     def _left(self,w,h):
         pw = min(300,w-32); px = 16
+        L=self._lbtns(pw,px)
         # Panel
         self._rrect((px,96,px+pw,h-88),8,"#071f33","#1e4d6b",1)
 
         # Başlık + menü
         self.cv.create_text(px+14,112,text="PANEL",anchor="nw",fill="#5f8aa6",font=("Segoe UI",8,"bold"))
-        self._btn_draw((px+pw-64,106,px+pw-8,128),"MENÜ")
+        self._btn_draw(L["menu"],"MENÜ")
 
         # Mod butonları (2×2)
-        bw=(pw-36)/2; by=134
-        self._btn_draw((px+12, by, px+12+bw,    by+28), MODES["military"].split()[0],  self.mode=="military")
-        self._btn_draw((px+18+bw, by, px+pw-12, by+28), MODES["cargo"].split()[0],     self.mode=="cargo")
-        self._btn_draw((px+12, by+34, px+12+bw,    by+62), MODES["passenger"].split()[0], self.mode=="passenger")
-        self._btn_draw((px+18+bw, by+34, px+pw-12, by+62), MODES["civil"].split()[0],     self.mode=="civil")
+        for k in MODES: self._btn_draw(L[k], MODES[k].split()[0], self.mode==k)
 
         # Toggle'lar
-        ty = by+74
-        for i,(k,lbl) in enumerate([("sound","Radar Sesi"),("closed","Kapalı Sahalar"),
-                                     ("birds","Kuş Göçleri"),("trails","Uçuş İzleri")]):
+        for k,lbl in [("sound","Radar Sesi"),("closed","Kapalı Sahalar"),("birds","Kuş Göçleri"),("trails","Uçuş İzleri")]:
             on={"sound":self.sound,"closed":self.closed,"birds":self.birds,"trails":self.trails}[k]
-            self._toggle_draw((px+12,ty+i*32,px+pw-12,ty+i*32+26),lbl,on)
+            self._toggle_draw(L[k],lbl,on)
 
         # Butonlar
-        ab=ty+4*32+4
-        self._btn_draw((px+12,ab,px+pw-12,ab+28),"＋  Yeni Uçuş",True)
-        self._btn_draw((px+12,ab+34,px+pw-12,ab+62),"◎  Canlı Takip")
-        self._btn_draw((px+12,ab+68,px+pw-12,ab+96),"⚙  Firma Ayarları")
-        self._btn_draw((px+12,ab+102,px+pw-12,ab+130),"CockpitAI",False)
+        self._btn_draw(L["add"],"＋  Yeni Uçuş",True)
+        self._btn_draw(L["track"],"◎ Canlı Takip")
+        self._btn_draw(L["company"],"⚙ Firma")
+        self._btn_draw(L["ai"],"CockpitAI")
+        self._btn_draw(L["safety"],"🛡 Emniyet Merkezi")
 
         # Metrik kartlar
         vis=[f for f in self.data.flights if f.kind==self.mode]
         alerts=self._alerts(vis); nm=self._nm()
+        vis_ids={f.ident for f in vis}
+        tcas=sum(1 for a in self.advisories if a.level in ("TA","RA","LOSS") and (a.a in vis_ids or a.b in vis_ids))
         avg=int(sum((self.data.get_model(f.model).fuel_kgh if self.data.get_model(f.model) else 0)
                     for f in vis)/max(1,len(vis)))
-        my=ab+108; cw=(pw-36)//3
+        my=L["_metrics_y"]; cw=(pw-24-18)/4
         for i,(v,lb,col) in enumerate([
             (len(vis),"Aktif",C["acc"]),
-            (alerts,"Uyarı","#ff6b7a"),
+            (alerts,"Saha",  "#ff6b7a" if alerts else "#65f2b0"),
+            (tcas,"TCAS",    "#ff2b4a" if tcas else "#65f2b0"),
             (f"{nm}","NM","#65f2b0"),
         ]):
             cx=px+12+i*(cw+6)
             self._rrect((cx,my,cx+cw,my+54),6,"#0d2035","#1e4d6b",1)
-            self.cv.create_text(cx+8,my+8,text=str(v),anchor="nw",fill=col,font=("Segoe UI",16,"bold"))
+            self.cv.create_text(cx+8,my+8,text=str(v),anchor="nw",fill=col,font=("Segoe UI",15,"bold"))
             self.cv.create_text(cx+8,my+36,text=lb,anchor="nw",fill="#5f8aa6",font=("Segoe UI",8))
 
-        fy=my+62
+        fy=L["_fuel_y"]
+        low=sum(1 for f in vis if self.fuel_status.get(f.ident) and self.fuel_status[f.ident].level!="NORMAL")
         self._rrect((px+12,fy,px+pw-12,fy+38),6,"#0d2035","#1e4d6b",1)
-        self.cv.create_text(px+22,fy+6,text=f"⛽  {avg:,} kg/saat",anchor="nw",fill=C["warn"],font=("Segoe UI",10,"bold"))
-        self.cv.create_text(px+22,fy+24,text="Ort. yakıt tüketimi",anchor="nw",fill="#5f8aa6",font=("Segoe UI",8))
+        self.cv.create_text(px+22,fy+6,text=f"⛽  {avg:,} kg/saat ort.",anchor="nw",fill=C["warn"],font=("Segoe UI",10,"bold"))
+        self.cv.create_text(px+22,fy+24,text=(f"{low} uçakta yakıt uyarısı" if low else "Tüm uçaklarda yakıt planlı sınırda"),
+                            anchor="nw",fill="#ff8a8a" if low else "#5f8aa6",font=("Segoe UI",8))
 
         # Dil butonları
-        ty2=by+74; ab2=ty2+4*32+4; lly=ab2+108+62+46
-        lw=(pw-36-5*4)/6
-        langs=("TR","EN","DE","FR","AR","RU")
-        for i,code in enumerate(langs):
-            lx=px+12+i*(lw+4)
-            self._btn_draw((lx,lly,lx+lw,lly+24),code,code==self.lang)
+        for code in ("TR","EN","DE","FR","AR","RU"):
+            self._btn_draw(L[code],code,code==self.lang)
 
     def _lbtns(self,pw,px=16):
-        """Tıklama testleri için buton koordinatları — _left ile senkronize."""
+        """Sol panel yerleşimi — çizim (_left) ve tıklama testleri TEK kaynaktan beslenir.
+        (v3.3'te iki ayrı hesap vardı ve dil butonlarının tıklama alanı 30 px kayıktı.)"""
         bw=(pw-36)/2; by=134; ty=by+74; ab=ty+4*32+4
-        lly_val=ab+138+62+46   # 3 buton(28+4+28+4+28) + metrik + yakıt + diller
         b={
             "military":(px+12,by,px+12+bw,by+28),
-            "cargo":(px+18+bw,by,px+pw-12,by+28),
+            "cargo":(px+24+bw,by,px+pw-12,by+28),
             "passenger":(px+12,by+34,px+12+bw,by+62),
-            "civil":(px+18+bw,by+34,px+pw-12,by+62),
+            "civil":(px+24+bw,by+34,px+pw-12,by+62),
             "sound":(px+12,ty,px+pw-12,ty+26),
             "closed":(px+12,ty+32,px+pw-12,ty+58),
             "birds":(px+12,ty+64,px+pw-12,ty+90),
             "trails":(px+12,ty+96,px+pw-12,ty+122),
             "add":(px+12,ab,px+pw-12,ab+28),
-            "track":(px+12,ab+34,px+pw-12,ab+62),
-            "company":(px+12,ab+68,px+pw-12,ab+96),
-            "ai":(px+12,ab+102,px+pw-12,ab+130),
+            "track":(px+12,ab+34,px+12+bw,ab+62),
+            "company":(px+24+bw,ab+34,px+pw-12,ab+62),
+            "ai":(px+12,ab+68,px+12+bw,ab+96),
+            "safety":(px+24+bw,ab+68,px+pw-12,ab+96),
             "menu":(px+pw-64,106,px+pw-8,128),
         }
+        my=ab+104; fy=my+62; lly=fy+46
+        b["_metrics_y"]=my; b["_fuel_y"]=fy
         lw=(pw-36-5*4)/6
-        langs=("TR","EN","DE","FR","AR","RU")
-        for i,code in enumerate(langs):
-            lx=px+12+i*(lw+4); b[code]=(lx,lly_val,lx+lw,lly_val+24)
+        for i,code in enumerate(("TR","EN","DE","FR","AR","RU")):
+            lx=px+12+i*(lw+4); b[code]=(lx,lly,lx+lw,lly+24)
         return b
 
     def _right(self,w,h):
@@ -2716,17 +3146,21 @@ class App(tk.Tk):
         # Durum kutusu
         wy=h-186
         self._rrect((x1+10,wy,w-22,wy+94),7,"#0d2035","#1e4d6b",1)
+        self.cv.create_text(w-30,wy+12,text=f"Sim ×{self.sim.time_scale:.0f}",anchor="ne",fill="#5f8aa6",font=("Segoe UI",8))
         self.cv.create_text(x1+22,wy+12,text="DURUM",anchor="nw",fill="#5f8aa6",font=("Segoe UI",8,"bold"))
+        n_act=sum(1 for z in ZONES if z.is_active())
+        n_ra=sum(1 for a in self.advisories if a.level in ("RA","LOSS"))
         items=[
-            ("Hava","Açık · Rüzgar 11 kt",C["muted"]),
-            ("Kuş Göçü","Risk: Orta",C["ok"]),
-            ("NOTAM","3 kapalı saha","#ffb1bf"),
-            ("Raporlar",str(REPORT_DIR).replace(str(Path.home()),"~"),"#5f8aa6"),
+            ("Hava",self.wx_summary,C["muted"]),
+            ("Kuş Göçü",f"Mevsim: {avbird.season_level()}",C["ok"]),
+            ("NOTAM",f"{n_act}/{len(ZONES)} saha aktif","#ffb1bf"),
+            ("Trafik",(f"{len(self.advisories)} tavsiye · {n_ra} RA" if self.advisories else "Çatışma yok"),
+             "#ff5372" if n_ra else C["ok"]),
         ]
         for j,(lbl,val,col) in enumerate(items):
             yy=wy+30+j*16
             self.cv.create_text(x1+22,yy,text=f"{lbl}:",anchor="nw",fill="#5f8aa6",font=("Segoe UI",8,"bold"))
-            self.cv.create_text(x1+90,yy,text=val,anchor="nw",fill=col,font=("Segoe UI",8))
+            self.cv.create_text(x1+90,yy,text=val,anchor="nw",fill=col,font=("Segoe UI",8),width=210)
 
     def _bottom(self,w,h):
         self._rrect((16,h-80,w-16,h-16),8,"#071f33","#1e4d6b",1)
@@ -2735,11 +3169,15 @@ class App(tk.Tk):
         self.cv.create_text(32,h-56,text=snd_txt,anchor="nw",fill=C["ok"] if self.sound else "#5f8aa6",font=("Segoe UI",9))
         self.cv.create_text(32,h-36,text=TRANSLATIONS.get(self.lang,""),anchor="nw",fill="#5f8aa6",font=("Segoe UI",8),width=max(280,w-600))
         # Legend sağda
-        x=max(w-400,200)
+        x=max(w-560,200)
         for lbl,k in [("Askeri","military"),("Kargo","cargo"),("Yolcu","passenger"),("Sivil","civil")]:
             self.cv.create_oval(x,h-54,x+8,h-46,fill=C[k],outline="")
             self.cv.create_text(x+12,h-58,text=lbl,anchor="nw",fill="#5f8aa6",font=("Segoe UI",8))
-            x+=82
+            x+=74
+        for lbl,col in [("TA","#ffb02e"),("RA","#ff2b4a"),("Yakıt","#ff7a00")]:
+            self.cv.create_oval(x,h-55,x+10,h-45,outline=col,width=2)
+            self.cv.create_text(x+14,h-58,text=lbl,anchor="nw",fill="#5f8aa6",font=("Segoe UI",8))
+            x+=52
 
     # ── bileşenler
     def _btn_draw(self,r,text,active=False):
@@ -2778,40 +3216,71 @@ class App(tk.Tk):
 
     # ── animasyon
     def _tick(self):
+        now=time.time()
+        dt=clamp(now-self._last_tick,0.0,2.0); self._last_tick=now
         self.sweep=(self.sweep+self.SWEEP)%360
-        step=int(time.time()*2)
-        for f in self.data.flights: self._move(f,step)
-        vis=[f for f in self.data.flights if f.kind==self.mode]
-        if self._alerts(vis) and time.time()-self.last_alert>self.ALERT_CD:
-            if self.sound: self.snd.alert()
-            self.last_alert=time.time()
-        if self.sound and int(time.time()*10)%26==0: self.snd.sweep()
+        if self.actor is not None:
+            for f in self.data.flights: self._move(f,dt,now)
+            self._update_safety()
+            vis=[f for f in self.data.flights if f.kind==self.mode]
+            ra_now={(a.a,a.b) for a in self.advisories if a.level in ("RA","LOSS")}
+            new_ra=bool(ra_now-self._last_ra); self._last_ra=ra_now
+            if (new_ra or self._alerts(vis)) and now-self.last_alert>self.ALERT_CD:
+                if self.sound and not self.intro: self.snd.alert()
+                self.last_alert=now
+            if self.sound and not self.intro and int(now*10)%26==0: self.snd.sweep()
+            if now-self._last_snapshot>=2.0:
+                self._last_snapshot=now; self._write_snapshot()
         self.draw()
         self.after(self.TICK,self._tick)
 
-    def _move(self,f:Flight,step:int):
-        if f.status in ("COMPLETED", "EMERGENCY_LANDED"):
-            return
-        route=f.route; n=len(route)
-        leg=(step//80+len(f.ident))%n; nxt=(leg+1)%n
-        t=((step%80)/80+(ord(f.ident[0])%17)/80)%1
-        s,e=route[leg],route[nxt]
-        prev=(f.lat,f.lon)
-        f.lat=s[0]+(e[0]-s[0])*t; f.lon=s[1]+(e[1]-s[1])*t
-        f.heading=bearing(s,e)
-        f.altitude=int(max(3500,f.altitude+math.sin((step+f.speed)/8)*18))
-        f.dist_nm+=hav_nm(prev,(f.lat,f.lon))
+    def _move(self,f:Flight,dt:float,now:float):
+        """Kinematik simülasyon (avionics.sim): büyük daire, rüzgar, tırmanış/seyir/alçalma, yakıt."""
         m=self.data.get_model(f.model)
-        if m:
-            f.speed=m.speed_kt
-            f.fuel_kg=m.fuel_kgh*(time.time()-f.start_time)/3600
+        block=None if f.ident in self.sim.state else self._block_fuel(f,m)
+        self.sim.step(f,m,dt,now,block)
+
+    def _update_safety(self):
+        """Trafik çatışması, yakıt durumu ve saha ihlali öngörüsü."""
+        tracks=[]
+        self.fuel_status={}; self.zone_warn={}
+        for f in self.data.flights:
+            st=self.sim.state.get(f.ident)
+            if not st or st.phase=="LANDED" or f.status in ("COMPLETED","EMERGENCY_LANDED"): continue
+            trk=self.sim.ground_track(f)
+            tracks.append(avconf.Track(f.ident,f.lat,f.lon,f.altitude,st.gs_kt,trk,st.vs_fpm))
+            m=self.data.get_model(f.model)
+            if m:
+                # Kalan yakım planla aynı faz modeliyle (tırmanış/seyir/alçalma) hesaplanır
+                self.fuel_status[f.ident]=avfuel.monitor(avfuel.AircraftPerf.from_model(m),st.fob_kg,st.remaining_nm,
+                                                         st.gs_kt or m.speed_kt,phase=st.phase,alt_ft=st.alt,
+                                                         cruise_alt_ft=st.cruise_alt)
+            inz=zones_inside((f.lat,f.lon),f.altitude,ZONES)
+            if inz:
+                self.zone_warn[f.ident]=f"⚠ {inz[0].name} sahası İÇİNDE"
+            else:
+                tti=time_to_infringement_min((f.lat,f.lon),trk,st.gs_kt,f.altitude,ZONES,horizon_min=6)
+                if tti: self.zone_warn[f.ident]=f"⚠ {tti[0]} sahasına ~{tti[1]:.0f} dk (sim)"
+        self.advisories=avconf.scan(tracks,"PROXIMATE")
+        # TCAS RA tepkisi: RA/LOSS çiftine koordineli manevra; yaklaşma bitince (CPA geçti) "clear of conflict"
+        by_pair={(a.a,a.b):a for a in self.advisories}
+        for a in self.advisories:
+            if a.level in ("RA","LOSS") and a.action_a and (a.a,a.b) not in self._ra_pairs:
+                self._ra_pairs[(a.a,a.b)]=(1 if a.action_a.startswith("CLIMB") else -1, 1 if a.action_b.startswith("CLIMB") else -1)
+                self.oplog.write(a.a,"TCAS_RA",{"intruder":a.b,"own":a.action_a,"intruder_action":a.action_b,
+                                                "range_nm":round(a.range_nm,1),"t_cpa_s":round(a.t_cpa_s)})
+        for pair in list(self._ra_pairs):
+            cur=by_pair.get(pair)
+            if cur is None or cur.t_cpa_s<=0:
+                del self._ra_pairs[pair]
+        senses={}
+        for (ia,ib),(sa,sb) in self._ra_pairs.items():
+            senses[ia]=sa; senses[ib]=sb
+        for f in self.data.flights:
+            self.sim.set_ra(f.ident,senses.get(f.ident,0))
 
     def _alerts(self,flights):
-        t=0
-        for f in flights:
-            for _,la,lo,rnm in CLOSED:
-                if hav_nm((f.lat,f.lon),(la,lo))<=rnm+self.PROX: t+=1; break
-        return t
+        return sum(1 for f in flights if self.zone_warn.get(f.ident))
 
     def _nm(self):
         w=max(self.cv.winfo_width(),1); h=self.cv.winfo_height()

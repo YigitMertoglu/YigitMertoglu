@@ -1,0 +1,50 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "▶ GÖKVATAN Radar (main.py)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONUTF8": "1" }
+    },
+    {
+      "name": "👤 Personel Yönetimi (admin_app.py)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/admin_app.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONUTF8": "1" }
+    },
+    {
+      "name": "🔌 Localhost Köprüsü (cockpit_bridge.py)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/cockpit_bridge.py",
+      "args": ["--port", "8765"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONUTF8": "1" }
+    },
+    {
+      "name": "🧪 Testler (pytest)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["tests", "-v"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    }
+  ],
+  "compounds": [
+    {
+      "name": "🚀 Radar + Köprü birlikte",
+      "configurations": ["▶ GÖKVATAN Radar (main.py)", "🔌 Localhost Köprüsü (cockpit_bridge.py)"],
+      "stopAll": true
+    }
+  ]
+}
