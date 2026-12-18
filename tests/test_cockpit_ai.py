@@ -129,13 +129,13 @@ def test_engine_fuel_plan():
 
 def test_engine_divert():
     out = eng("captain").answer("acil TK-1846 motor arızası")
-    assert "divert önerileri" in out and "✔" in out
+    assert "divert önerileri" in out and "UYGUN" in out
 
 
 def test_engine_role_enforcement():
-    assert "⛔" in eng("ground").answer("tcas")
-    assert "⛔" in eng("technical").answer("yakıt A320 ESB IST")
-    assert "⛔" in eng("captain").answer("denetim")
+    assert "YETKİ YOK" in eng("ground").answer("tcas")
+    assert "YETKİ YOK" in eng("technical").answer("yakıt A320 ESB IST")
+    assert "YETKİ YOK" in eng("captain").answer("denetim")
     assert "RA" in eng("atc").answer("tcas")
 
 

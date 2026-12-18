@@ -23,7 +23,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Radar uygulamasını başlat",
+      "label": "Operasyon konsolunu başlat",
       "type": "shell",
       "command": "python main.py",
       "group": { "kind": "build", "isDefault": true },

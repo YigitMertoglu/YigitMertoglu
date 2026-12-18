@@ -1,11 +1,11 @@
-# GÖKVATAN v4.0 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.1 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
 v4.0 ile v3.3'ün görsel radarı korunmuş, altına test edilmiş bir **havacılık hesap çekirdeği (`avionics/`)**
 ve **güvenli erişim / yapay zekâ katmanı (`cockpit_ai/`)** eklenmiştir.
 
-> ⚠️ Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
+> **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
 > sistemleri ve üretici dokümanları esas alınmalıdır. Nihai karar yetkili personelindir.
 
 ---
@@ -40,11 +40,11 @@ Balıkesir yerine Batman (`BAL`) kodu kullanılıyordu.
 3. **Terminal → Run Task… → "1) Sanal ortam oluştur ve bağımlılıkları kur"**.
 4. Sol alttaki Python yorumlayıcısı olarak `.venv` seçin (Ctrl+Shift+P → *Python: Select Interpreter*).
 5. **Run and Debug (Ctrl+Shift+D)** panelinden çalıştırın:
-   - `▶ GÖKVATAN Radar (main.py)` — ana uygulama
-   - `👤 Personel Yönetimi (admin_app.py)` — hesap yönetimi
-   - `🔌 Localhost Köprüsü (cockpit_bridge.py)` — EFB/tablet API'si
-   - `🚀 Radar + Köprü birlikte`
-   - `🧪 Testler (pytest)` — ya da Test Explorer (deney şişesi simgesi)
+   - `GÖKVATAN Operasyon Konsolu (main.py)` — ana uygulama
+   - `Personel Yönetimi (admin_app.py)` — hesap yönetimi
+   - `Localhost Köprüsü (cockpit_bridge.py)` — EFB/tablet API'si
+   - `Konsol + Köprü birlikte`
+   - `Testler (pytest)` — ya da Test Explorer (deney şişesi simgesi)
 
 Terminalden:
 
@@ -72,37 +72,52 @@ python admin_app.py --verify-audit
 
 ## Roller ve yetkiler
 
-| Rol | Radar | Uçuş yönetimi | Emniyet Merkezi | Bakım | Yer hizm. | Denetim | Hesaplar |
+| Rol | Harita | Uçuş yönetimi | Emniyet Merkezi | Bakım | Yer hizm. | Denetim | Hesaplar |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `admin` Sistem Yöneticisi | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| `ops` Uçuş Harekât Uzmanı | ✔ | ✔ | ✔ | | | | |
-| `captain` Kaptan Pilot | ✔ | | ✔ | | | | |
-| `atc` Hava Trafik Kontrolörü | ✔ | | ✔ | | | | |
-| `technical` Teknik Ekip | | | | ✔ | | | |
-| `ground` Yer Hizmetleri | | | | | ✔ | | |
-| `cybersecurity` Siber Güvenlik | | | | | | ✔ | |
+| `admin` Sistem Yöneticisi | ● | ● | ● | ● | ● | ● | ● |
+| `ops` Uçuş Harekât Uzmanı | ● | ● | ● | | | | |
+| `captain` Kaptan Pilot | ● | | ● | | | | |
+| `atc` Hava Trafik Kontrolörü | ● | | ● | | | | |
+| `technical` Teknik Ekip | | | | ● | | | |
+| `ground` Yer Hizmetleri | | | | | ● | | |
+| `cybersecurity` Siber Güvenlik | | | | | | ● | |
 
 Tüm roller CockpitAI'yi kullanabilir; asistan yalnızca rolün yetkili olduğu verileri gösterir.
 
 ---
 
-## Uygulama içinde
+## Operasyon konsolu
 
-- **Radar**: uçak etiketlerinde FL, tırmanış/alçalma oku, yer hızı, faz. TA (turuncu), RA (kırmızı) ve
-  yakıt uyarısı halkaları; uçaklar arasında CPA süresi ve dikey ayrımı gösteren çatışma çizgileri.
-  Kurulumla gelen **SIM-01 / SIM-02** uçuşları aynı seviyede (FL330) karşılıklı uçan bir TCAS eğitim senaryosudur.
-- **Uçuş popup'ı**: faz, GS, dikey hız, kalan mesafe, ETA, FOB, yakıt durumu, trafik durumu ve **ACİL** butonu.
-- **🛡 Emniyet Merkezi**: Yakıt Planı · METAR & Pist · Acil Divert · Trafik TCAS/STCA · Kuş Riski · Ekip FTL · Motor Sağlığı.
-- **CockpitAI** örnek komutlar: `metar LTFM`, ham METAR yapıştırma, `yakıt A320 ESB IST karşı rüzgar 30`,
-  `yakıt TK-1846`, `acil TK-1846 motor arızası`, `tcas`, `ftl 06:30 4 sektör 11 saat`, `motor TC-JRA`,
-  `mel`, `rötar tazminatı`, `denetim`. Sayısal sonuçlar her zaman deterministik olarak `avionics` ile
-  hesaplanır; yerelde **Ollama** kuruluysa serbest sorular ona (veri makineden çıkmadan) sorulur.
-- **Yeni uçuş**: kayıtta servis tavanı, menzil ve kısıtlı saha ihlali kontrol edilir.
+v4.1'de arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre baştan tasarlandı:
+
+- **Menü çubuğu** (Dosya · Görünüm · Operasyon · Yönetim · Yardım) ve klavye kısayolları
+  (Ctrl+N yeni plan, Ctrl+E düzenle, Ctrl+R rapor, F2 asistan, F3 emniyet merkezi, F4 operasyon kaydı, Home bölgeyi sığdır).
+- **Araç çubuğu**: kategori filtresi (Tümü / Yolcu / Kargo / Askeri / Genel havacılık), UTC (Z) ve yerel saat, oturumdaki personel.
+- **Trafik listesi**: uçuş, ICAO tip kodu, rota, FL, yer sürati ve faz; uyarılı izler renkli satırla öne çıkar.
+- **Seçili uçuş paneli**: seviye (gerçek → planlanan), yer sürati / dikey hız, kalan mesafe / ETA, FOB, yakıt,
+  trafik ve hava sahası durumu; plan düzenleme, operasyon kaydı, rapor ve acil durum / divert işlemleri.
+- **Harita (scope)**: çevrimdışı vektör harita (Natural Earth; internet gerekmez), enlem/boylam ızgarası,
+  gerçek yönünde pistler, ICAO kodları, kısıtlı sahalar (SFC–FL250 gibi dikey limitlerle), kuş göç koridorları.
+  İzler kare sembol + 2 dk hız vektörü + iz geçmişi ile, **veri blokları** üç satır (uçuş no / FL ve trend + GS /
+  varış ve tip) olarak çizilir; bloklar çakışmayacak şekilde yerleştirilir. TA/RA, yakıt ve saha uyarıları
+  veri bloğunun üstünde etiketlenir. Tekerlek ile yakınlaştırma, sürükleyerek kaydırma, sağ tık ile işlem menüsü.
+  Kurulumla gelen **SIM-01 / SIM-02** uçuşları aynı seviyede karşılıklı uçan bir TCAS eğitim senaryosudur.
+- **Aktif uyarılar** ve **operasyon kaydı** sekmeleri; yeni uyarıda kısa uyarı tonu (Görünüm menüsünden kapatılabilir).
+- **Durum çubuğu**: trafik kaynağı, METAR ve yüksek irtifa rüzgarı veri durumu, aktif saha sayısı, imleç koordinatı, menzil.
+- **Emniyet merkezi**: yakıt planı · METAR ve pist rüzgarı · acil durum / divert · trafik (STCA/TCAS) · kuş riski ·
+  ekip FTL · motor durum izleme (bakım yetkisiyle).
+- **Rol çalışma alanları**: haritaya yetkisi olmayan roller kendi ekranıyla açılır — teknik ekip motor durum izleme,
+  yer hizmetleri SHY-YOLCU yolcu hakları hesaplayıcısı, bilgi güvenliği denetim kaydı; hepsinde operasyon asistanı.
+- **PDF rapor**: belge numaralı, her sayfada başlık/altbilgi ve sayfa numarası olan, siyah-beyaz yazıcıya uygun
+  Türkçe uçuş operasyon raporu (simülasyondan yakıt ve faz verileriyle, imza bölümüyle).
+- **Operasyon asistanı** örnek komutlar: `metar LTFM`, `yakıt A320 ESB IST karşı rüzgar 30`, `acil TK-1846 motor arızası`,
+  `tcas`, `ftl 06:30 4 sektör 11 saat`, `motor TC-JRA`, `mel`, `rötar tazminatı`, `denetim`. Sayısal sonuçlar
+  `avionics` ile deterministik hesaplanır; yerelde Ollama kuruluysa serbest sorular ona sorulur.
 
 ## Localhost köprüsü (EFB / tablet entegrasyonu)
 
 `python cockpit_bridge.py` yalnızca `127.0.0.1:8765` adresinde dinler. `/api/health` dışındaki uç noktalar
-`X-Bridge-Token` başlığı ister (`python cockpit_bridge.py --show-token`). Radar açıkken canlı durum 2 sn'de
+`X-Bridge-Token` başlığı ister (`python cockpit_bridge.py --show-token`). Konsol açıkken canlı durum 2 sn'de
 bir paylaşılır. Örnek istekler için `bridge.http` dosyasını VS Code REST Client ile açın.
 
 | Uç nokta | Açıklama |
@@ -120,7 +135,15 @@ bir paylaşılır. Örnek istekler için `bridge.http` dosyasını VS Code REST 
 ## Proje yapısı
 
 ```
-main.py              Radar arayüzü (Tkinter) — v3.3 üzerine v4.0 entegrasyonu
+main.py              Giriş noktası
+gokvatan/            Uygulama paketi
+  config.py          Dizinler, kategoriler, kısıtlı sahalar, başlangıç verileri
+  models.py          Model / Flight / DataMgr / OperationLog
+  ops.py             Simülasyon + trafik / yakıt / saha izleme ve uyarılar (arayüzsüz, test edilebilir)
+  reporting.py       PDF uçuş operasyon raporu ve yazdırma
+  passenger.py       SHY-YOLCU yolcu hakları hesaplayıcısı
+  mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
+  ui/                theme, scope (harita), mainwindow (konsol), dialogs, safety
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)
@@ -139,7 +162,7 @@ uçuş/model/firma ayarları ve PDF raporlar uygulama klasöründe (yazılamıyo
 
 ## Veri kaynakları
 
-OpenStreetMap (harita karoları) · Open-Meteo (yüksek irtifa rüzgarı, anahtarsız) · aviationweather.gov
+Natural Earth 1:10m (vektör harita, kamu malı, çevrimdışı) · Open-Meteo (yüksek irtifa rüzgarı, anahtarsız) · aviationweather.gov
 (METAR, anahtarsız). İnternet yoksa uygulama bu verileri atlayarak çalışmaya devam eder.
 
 ## Ekip

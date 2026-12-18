@@ -1,0 +1,235 @@
+"""Veri modelleri ve kalıcı kayıt: hava aracı modelleri, uçuşlar, firma bilgisi, operasyon kaydı."""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+from .config import (AIRPORT_LOOKUP, BUILTIN_FLIGHTS, BUILTIN_MODELS, CITY_AIRPORTS,
+                     NO_AIRPORT_CITIES, dirs)
+
+
+@dataclass
+class Model:
+    name: str
+    category: str
+    manufacturer: str
+    mtype: str
+    fuel_kgh: int
+    speed_kt: int
+    alt_ft: int
+    range_nm: int
+    source: str = "tahmini"
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Model":
+        return cls(d["name"], d["category"], d.get("manufacturer", ""), d.get("type", ""),
+                   d.get("fuel_kgh", 0), d.get("cruise_speed_kt", 0), d.get("max_altitude_ft", 0),
+                   d.get("range_nm", 0), d.get("fuel_source", "tahmini"))
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "category": self.category, "manufacturer": self.manufacturer,
+                "type": self.mtype, "fuel_kgh": self.fuel_kgh, "cruise_speed_kt": self.speed_kt,
+                "max_altitude_ft": self.alt_ft, "range_nm": self.range_nm, "fuel_source": self.source}
+
+
+@dataclass
+class Flight:
+    ident: str
+    kind: str
+    model: str
+    callsign: str
+    lat: float
+    lon: float
+    heading: float
+    speed: int
+    altitude: int
+    origin: str
+    dest: str
+    route: list
+    start_time: float = field(default_factory=time.time)
+    dist_nm: float = 0.0
+    fuel_kg: float = 0.0
+    status: str = "ACTIVE"
+    incident: str = ""
+    completed_at: float = 0.0
+    last_report: str = ""
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Flight":
+        f = cls(d["ident"], d["kind"], d["model"], d["callsign"], d["initial_lat"], d["initial_lon"],
+                d["initial_heading"], 0, d["initial_altitude"], d["origin"], d["dest"],
+                [tuple(p) for p in d["route"]])
+        f.status = d.get("status", "ACTIVE")
+        f.incident = d.get("incident", "")
+        f.completed_at = d.get("completed_at", 0.0)
+        f.last_report = d.get("last_report", "")
+        return f
+
+    def to_dict(self) -> dict:
+        return {"ident": self.ident, "kind": self.kind, "model": self.model, "callsign": self.callsign,
+                "origin": self.origin, "dest": self.dest, "route": [list(p) for p in self.route],
+                "initial_lat": self.lat, "initial_lon": self.lon, "initial_heading": self.heading,
+                "initial_altitude": self.altitude, "status": self.status, "incident": self.incident,
+                "completed_at": self.completed_at, "last_report": self.last_report}
+
+
+def _norm_place(value: str) -> str:
+    return value.strip().translate(str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")).upper()
+
+
+def airport_validation_message(value: str) -> Optional[str]:
+    """Kalkış/varış alanı için hata metni; geçerliyse None."""
+    raw = value.strip()
+    if not raw:
+        return "Kalkış ve varış meydanı boş bırakılamaz."
+    if raw.upper() in AIRPORT_LOOKUP:
+        return None
+    city = _norm_place(raw)
+    if city in CITY_AIRPORTS:
+        choices = ", ".join(f"{c} ({n})" for c, n in CITY_AIRPORTS[city])
+        return f"{raw}: şehir adı yerine IATA kodu girin — {choices}"
+    if city in NO_AIRPORT_CITIES:
+        return f"{raw}: bu ilde tarifeli sefere açık meydan yok. En yakın meydanın IATA kodunu girin."
+    return f"{raw}: meydan kaydı bulunamadı. IATA kodu girin."
+
+
+class OperationLog:
+    """Uçuş bazlı operasyon olayları (JSON Lines)."""
+
+    def __init__(self, path: Optional[Path] = None):
+        self.path = path or (dirs().logs / "operasyon_kayitlari.jsonl")
+
+    def write(self, flight_id: str, action: str, details: Optional[dict] = None) -> None:
+        rec = {"timestamp": datetime.now().isoformat(timespec="seconds"), "flight_id": flight_id,
+               "action": action, "details": details or {}}
+        try:
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+        except OSError:
+            pass
+
+    def tail(self, limit: int = 80) -> list[dict]:
+        if not self.path.exists():
+            return []
+        out = []
+        for row in self.path.read_text("utf-8", errors="ignore").splitlines()[-limit:]:
+            try:
+                out.append(json.loads(row))
+            except json.JSONDecodeError:
+                pass
+        return out
+
+
+class DataMgr:
+    """models.json / flights.json / company.json okuma-yazma."""
+
+    DEFAULT_COMPANY = {"name": "", "slogan": "", "address": "", "phone": "", "email": "",
+                       "tax_office": "", "tax_no": "", "website": ""}
+
+    def __init__(self, config_dir: Optional[Path] = None):
+        cdir = config_dir or dirs().config
+        self.MF, self.FF, self.CF = cdir / "models.json", cdir / "flights.json", cdir / "company.json"
+        self.models: dict[str, Model] = {}
+        self.flights: list[Flight] = []
+        self.company: dict = dict(self.DEFAULT_COMPANY)
+        self._load()
+
+    def _load(self) -> None:
+        if self.MF.exists():
+            for d in json.loads(self.MF.read_text("utf-8")).get("models", []):
+                m = Model.from_dict(d)
+                self.models[m.name] = m
+        else:
+            for d in BUILTIN_MODELS:
+                m = Model.from_dict(d)
+                self.models[m.name] = m
+            self._save_models()
+        raw = (json.loads(self.FF.read_text("utf-8")).get("flights", []) if self.FF.exists()
+               else BUILTIN_FLIGHTS)
+        for d in raw:
+            f = Flight.from_dict(d)
+            m = self.models.get(f.model)
+            if m:
+                f.speed = m.speed_kt
+            self.flights.append(f)
+        if not self.FF.exists():
+            self._save_flights()
+        if self.CF.exists():
+            try:
+                self.company.update(json.loads(self.CF.read_text("utf-8")))
+            except (OSError, json.JSONDecodeError):
+                pass
+        else:
+            self._save_company()
+
+    def _save_models(self) -> None:
+        self.MF.write_text(json.dumps({"models": [m.to_dict() for m in self.models.values()]},
+                                      ensure_ascii=False, indent=2), "utf-8")
+
+    def _save_flights(self) -> None:
+        self.FF.write_text(json.dumps({"flights": [f.to_dict() for f in self.flights]},
+                                      ensure_ascii=False, indent=2), "utf-8")
+
+    def _save_company(self) -> None:
+        self.CF.write_text(json.dumps(self.company, ensure_ascii=False, indent=2), "utf-8")
+
+    def save(self) -> None:
+        self._save_models()
+        self._save_flights()
+
+    def add(self, f: Flight) -> None:
+        self.flights.append(f)
+        self._save_flights()
+
+    def remove(self, ident: str) -> None:
+        self.flights = [x for x in self.flights if x.ident != ident]
+        self._save_flights()
+
+    def update(self, f: Flight) -> None:
+        for i, x in enumerate(self.flights):
+            if x.ident == f.ident:
+                self.flights[i] = f
+                break
+        self._save_flights()
+
+    def get(self, ident: str) -> Optional[Flight]:
+        return next((f for f in self.flights if f.ident == ident), None)
+
+    def get_model(self, name: str) -> Optional[Model]:
+        return self.models.get(name)
+
+    def update_company(self, data: dict) -> None:
+        self.company.update(data)
+        self._save_company()
+
+
+ACTION_TEXT = {
+    "UYARI": "Uyarı", "TCAS_RA": "TCAS RA", "DIVERT": "Divert", "RAPOR": "Rapor", "YAZDIRMA": "Yazdırma",
+    "PLAN_EKLENDI": "Plan eklendi", "PLAN_DEGISTI": "Plan değişti", "UCUS_KALDIRILDI": "Uçuş kaldırıldı",
+    "KURUM_BILGISI": "Kurum bilgisi", "RAPOR_HATASI": "Rapor hatası",
+}
+
+
+def describe_record(rec: dict) -> tuple[str, str, str, str]:
+    """Operasyon kaydını tablo satırına çevirir: (zaman, uçuş, işlem, açıklama)."""
+    d = rec.get("details") or {}
+    act = rec.get("action", "")
+    if act == "UYARI":
+        det = f"{d.get('level', '')}: {d.get('text', '')}"
+    elif act == "TCAS_RA":
+        det = f"Karşı trafik {d.get('intruder')}, manevra {d.get('own')} / {d.get('intruder_action')}, " \
+              f"menzil {d.get('range_nm')} NM, CPA {d.get('t_cpa_s')} sn"
+    elif act == "DIVERT":
+        det = f"{d.get('from')} → {d.get('to')}  ({d.get('reason')}), operatör {d.get('operator', '')}"
+    elif act == "RAPOR":
+        det = f"{d.get('pdf', '')}  {d.get('operation', '')}".strip()
+    elif act == "YAZDIRMA":
+        det = ("Gönderildi" if d.get("ok") else "Gönderilemedi") + f"  {d.get('pdf', '')}"
+    else:
+        det = ", ".join(f"{k}: {v}" for k, v in d.items() if not isinstance(v, (dict, list)))
+    ts = rec.get("timestamp", "").replace("T", " ")
+    return ts, rec.get("flight_id", ""), ACTION_TEXT.get(act, act.replace("_", " ").capitalize()), det

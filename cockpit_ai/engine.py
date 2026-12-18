@@ -84,7 +84,7 @@ class CockpitEngine:
         try:
             tool = self._tools(text)
         except PermissionError as ex:
-            return f"⛔ {ex}"
+            return f"YETKİ YOK — {ex}"
         except Exception as ex:   # hesaplama hatası kullanıcıya açıkça söylenir
             return f"Hesaplama yapılamadı: {ex}"
         if tool:
@@ -127,7 +127,7 @@ class CockpitEngine:
             self._need("safety.view", "trafik çatışma")
             adv = ctx.get("advisories") or []
             if not adv:
-                return "✔ Şu an aktif trafik tavsiyesi (TA/RA/STCA) yok. Tüm uçaklar ayrım minimumlarının dışında."
+                return "Şu an aktif trafik tavsiyesi (TA/RA/STCA) yok. Tüm uçaklar ayrım minimumlarının dışında."
             return "Aktif trafik tavsiyeleri (en kritik önce):\n" + "\n".join(f"  • {a}" for a in adv[:8])
 
         if "yakit" in n or "fuel" in n:
@@ -152,12 +152,12 @@ class CockpitEngine:
         if any(k in n for k in ("denetim", "audit", "butunluk", "hatali giris", "siber")):
             self._need("audit.view", "denetim kaydı")
             s = self.audit.security_summary()
-            lines = [f"Denetim zinciri: {'✔ BÜTÜN' if s['chain_ok'] else '✖ KIRIK — kayıt #' + str(s['first_bad'])}",
+            lines = [f"Denetim zinciri: {'BÜTÜN' if s['chain_ok'] else 'KIRIK — kayıt #' + str(s['first_bad'])}",
                      f"Toplam kayıt: {s['records']}", f"Hesap kilitleme olayı: {s['lockouts']}"]
             if s["failed_logins"]:
                 lines.append("Hatalı giriş denemeleri (son 500 kayıt):")
                 for k, v in sorted(s["failed_logins"].items(), key=lambda x: -x[1])[:10]:
-                    lines.append(f"  • {k}: {v} deneme" + ("  ⚠ brute-force şüphesi" if v >= 5 else ""))
+                    lines.append(f"  • {k}: {v} deneme" + ("  — kaba kuvvet (brute-force) şüphesi şüphesi" if v >= 5 else ""))
             if not s["chain_ok"]:
                 lines.append("ÖNERİ: Log dosyasını adli kopya olarak alın, olay müdahale prosedürünü başlatın.")
             return "\n".join(lines)
@@ -189,9 +189,9 @@ class CockpitEngine:
             if m.qnh_hpa and m.temp_c is not None:
                 da = weather.density_altitude_ft(ap.elev_ft, m.qnh_hpa, m.temp_c)
                 out.append(f"Yoğunluk irtifası: {da:,.0f} ft (meydan {ap.elev_ft:,} ft)"
-                           + ("  ⚠ kalkış performansı düşer" if da - ap.elev_ft > 2000 else ""))
+                           + ("  — kalkış performansı düşer" if da - ap.elev_ft > 2000 else ""))
         for hz in m.has_hazard:
-            out.append("⚠ " + hz)
+            out.append("UYARI: " + hz)
         return "\n".join(out)
 
     def _find_model(self, text: str, ctx: dict) -> Optional[tuple[str, dict]]:
@@ -232,7 +232,7 @@ class CockpitEngine:
         p = fuel.plan(perf, dist, None, hw, haversine_nm(b.pos, alt_ap.pos))
         lines = [f"ICAO yakıt planı — {name}  {a.iata}→{b.iata}  (alternatif {alt_ap.iata})"]
         lines += [f"  {k:<16}: {v}" for k, v in p.as_rows()]
-        lines += ["  ⚠ " + w for w in p.warnings]
+        lines += ["  UYARI: " + w for w in p.warnings]
         return "\n".join(lines)
 
     def _find_flight(self, text: str, ctx: dict) -> Optional[dict]:
@@ -294,7 +294,7 @@ class CockpitEngine:
                  f"  EGT marjı: {s[-1].egt_margin_c:.1f} °C, eğilim {r.egt_slope_per_1000:+.1f} °C / 1000 çevrim",
                  f"  Limite (15 °C) kalan: {r.cycles_to_limit if r.cycles_to_limit is not None else '—'} çevrim",
                  f"  Durum: {r.status}"]
-        lines += ["  ⚠ " + a for a in (r.vib_anomalies + r.oil_findings)[:5]]
+        lines += ["  BULGU: " + a for a in (r.vib_anomalies + r.oil_findings)[:5]]
         lines.append("  Öneri: " + r.recommendation)
         return "\n".join(lines)
 

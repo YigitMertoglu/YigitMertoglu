@@ -197,7 +197,7 @@ class AviationRouter:
         chk = check_route(route, self.zones, alt_ft, when)
         if chk.infringements:
             score -= 50
-            notes += ["⚠ " + x for x in chk.infringements]
+            notes += ["İhlal: " + x for x in chk.infringements]
         elif chk.near_misses:
             score -= 12
             notes += chk.near_misses

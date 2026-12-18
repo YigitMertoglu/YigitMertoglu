@@ -1,38 +1,44 @@
-"""CockpitAI Tkinter arayüzleri: güvenli giriş ve asistan penceresi."""
+"""CockpitAI arayüzleri: personel girişi, PIN değişikliği ve operasyon asistanı."""
 from __future__ import annotations
 
+import socket
 import threading
 import tkinter as tk
 import tkinter.messagebox as mb
+from datetime import datetime
 from tkinter import ttk
 from typing import Callable, Optional
 
+from gokvatan.ui import theme as T
+
 from .accounts import AccountError, AccountStore
 from .engine import CockpitEngine
-from .permissions import ROLES, Actor
-
-BG, BG2, FG, MUT, ACC, OK, RED = "#071728", "#0d2035", "#eaf7ff", "#7daec8", "#24c7ff", "#65f2b0", "#ff5372"
-FONT = "Segoe UI"
+from .permissions import Actor
 
 
-def _entry(parent, show: str = "") -> tk.Entry:
-    return tk.Entry(parent, bg="#102f4c", fg=FG, insertbackground=FG, relief="flat", bd=6,
-                    font=(FONT, 12), show=show)
+def _field(parent, label: str, show: str = "") -> ttk.Entry:
+    ttk.Label(parent, text=label, style="Muted.TLabel").pack(anchor="w")
+    e = ttk.Entry(parent, show=show, font=T.FONTS["mono_l"])
+    e.pack(fill="x", pady=(2, 10), ipady=2)
+    return e
 
 
 class CockpitLogin(tk.Toplevel):
-    """Sicil no + PIN ile giriş. Hiç hesap yoksa ilk yönetici kurulum formu açılır.
+    """Sicil no + PIN ile giriş. Hiç hesap yoksa ilk sistem yöneticisi tanımlanır.
 
     on_success(actor) başarılı girişte, on_cancel() pencere kapatıldığında çağrılır."""
 
     def __init__(self, parent: tk.Misc, on_success: Callable[[Actor], None], on_cancel: Callable[[], None],
-                 store: Optional[AccountStore] = None, required_permission: Optional[str] = None):
+                 store: Optional[AccountStore] = None, required_permission: Optional[str] = None,
+                 subtitle: str = "Uçuş Operasyon ve Emniyet Sistemi"):
         super().__init__(parent)
+        T.setup(self)
+        self.withdraw()
         self.store = store or AccountStore()
         self.on_success, self.on_cancel = on_success, on_cancel
         self.required_permission = required_permission
-        self.title("GÖKVATAN Güvenli Erişim")
-        self.configure(bg=BG)
+        self.title("GÖKVATAN — Oturum aç")
+        self.configure(bg=T.BG)
         self.resizable(False, False)
         self.protocol("WM_DELETE_WINDOW", self._cancel)
         try:
@@ -40,15 +46,31 @@ class CockpitLogin(tk.Toplevel):
         except tk.TclError:
             pass
         self._done = False
+
+        head = ttk.Frame(self, style="Panel.TFrame", padding=(28, 16))
+        head.pack(fill="x")
+        ttk.Label(head, text="GÖKVATAN", style="Panel.TLabel", font=T.FONTS["big"]).pack(anchor="w")
+        ttk.Label(head, text=subtitle, style="PanelMuted.TLabel").pack(anchor="w")
+        tk.Frame(self, height=1, bg=T.BORDER).pack(fill="x")
+        self.body = ttk.Frame(self, padding=(28, 18, 28, 8))
+        self.body.pack(fill="both")
         if self.store.empty:
             self._build_setup()
         else:
             self._build_login()
-        self.update_idletasks()
-        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
-        x = (self.winfo_screenwidth() - w) // 2
-        y = (self.winfo_screenheight() - h) // 3
-        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        tk.Frame(self, height=1, bg=T.BORDER).pack(fill="x")
+        foot = ttk.Frame(self, style="Panel.TFrame", padding=(28, 8))
+        foot.pack(fill="x")
+        ttk.Label(foot, text="Bu sistem yalnızca yetkili personel içindir. Tüm erişimler kayıt altına alınır.",
+                  style="PanelMuted.TLabel", wraplength=340, justify="left").pack(anchor="w")
+        try:
+            host = socket.gethostname()
+        except OSError:
+            host = "—"
+        ttk.Label(foot, text=f"İstasyon {host}   ·   {datetime.now():%d.%m.%Y}", style="PanelMuted.TLabel",
+                  font=T.FONTS["small"]).pack(anchor="w", pady=(4, 0))
+        T.center(self)
+        self.deiconify()
         self.lift()
         self.focus_force()
         try:
@@ -57,28 +79,17 @@ class CockpitLogin(tk.Toplevel):
             pass
 
     # ---------------------------------------------------------------- giriş
-    def _header(self, title: str, sub: str) -> None:
-        tk.Label(self, text="GÖKVATAN", bg=BG, fg=FG, font=(FONT, 22, "bold")).pack(padx=40, pady=(24, 0))
-        tk.Label(self, text=title, bg=BG, fg=ACC, font=(FONT, 12, "bold")).pack()
-        tk.Label(self, text=sub, bg=BG, fg=MUT, font=(FONT, 9), wraplength=360, justify="center").pack(pady=(4, 14))
-
     def _build_login(self) -> None:
-        self._header("Güvenli Personel Girişi", "Sicil numaranız ve kişisel erişim PIN'iniz ile giriş yapın.")
-        f = tk.Frame(self, bg=BG)
-        f.pack(padx=40, fill="x")
-        tk.Label(f, text="Sicil No", bg=BG, fg=MUT, font=(FONT, 9, "bold")).pack(anchor="w")
-        self.e_id = _entry(f)
-        self.e_id.pack(fill="x", pady=(2, 10))
-        tk.Label(f, text="PIN", bg=BG, fg=MUT, font=(FONT, 9, "bold")).pack(anchor="w")
-        self.e_pin = _entry(f, show="●")
-        self.e_pin.pack(fill="x", pady=(2, 6))
-        self.msg = tk.Label(f, text="", bg=BG, fg=RED, font=(FONT, 9), wraplength=340, justify="left")
-        self.msg.pack(anchor="w", pady=(0, 6))
-        self.btn = tk.Button(f, text="Giriş Yap", command=self._login, bg="#1aa8df", fg="white",
-                             activebackground=ACC, font=(FONT, 11, "bold"), relief="flat", pady=8, cursor="hand2")
-        self.btn.pack(fill="x")
-        tk.Button(f, text="Çıkış", command=self._cancel, bg=BG2, fg=MUT, relief="flat",
-                  font=(FONT, 9), cursor="hand2").pack(fill="x", pady=(6, 24))
+        ttk.Label(self.body, text="Personel girişi", style="Title.TLabel").pack(anchor="w", pady=(0, 10))
+        self.e_id = _field(self.body, "Sicil numarası")
+        self.e_pin = _field(self.body, "PIN", show="•")
+        self.msg = ttk.Label(self.body, text="", foreground=T.WARNING, wraplength=340, justify="left")
+        self.msg.pack(anchor="w")
+        bar = ttk.Frame(self.body)
+        bar.pack(fill="x", pady=(8, 10))
+        self.btn = ttk.Button(bar, text="Oturum aç", style="Primary.TButton", command=self._login)
+        self.btn.pack(side="right")
+        ttk.Button(bar, text="Kapat", command=self._cancel).pack(side="right", padx=(0, 6))
         self.e_id.focus_set()
         self.e_id.bind("<Return>", lambda _: self.e_pin.focus_set())
         self.e_pin.bind("<Return>", lambda _: self._login())
@@ -86,14 +97,13 @@ class CockpitLogin(tk.Toplevel):
     def _login(self) -> None:
         sid, pin = self.e_id.get().strip(), self.e_pin.get()
         if not sid or not pin:
-            self.msg.configure(text="Sicil no ve PIN zorunlu.")
+            self.msg.configure(text="Sicil numarası ve PIN girilmelidir.")
             return
-        self.btn.configure(state="disabled", text="Doğrulanıyor...")
+        self.btn.configure(state="disabled", text="Doğrulanıyor…")
 
         def work():
             try:
-                actor = self.store.authenticate(sid, pin)
-                err = None
+                actor, err = self.store.authenticate(sid, pin), None
             except AccountError as ex:
                 actor, err = None, str(ex)
             self.after(0, lambda: self._after_login(actor, err))
@@ -103,17 +113,17 @@ class CockpitLogin(tk.Toplevel):
     def _after_login(self, actor: Optional[Actor], err: Optional[str]) -> None:
         if not self.winfo_exists():
             return
-        self.btn.configure(state="normal", text="Giriş Yap")
+        self.btn.configure(state="normal", text="Oturum aç")
         self.e_pin.delete(0, "end")
         if err or actor is None:
             self.msg.configure(text=err or "Giriş başarısız.")
             return
         if self.required_permission and not actor.can(self.required_permission):
-            self.msg.configure(text=f"{actor.role_label} rolü bu uygulamaya erişemez.")
+            self.msg.configure(text=f"{actor.role_label} rolünün bu uygulamaya erişim yetkisi yok.")
             return
         acc = self.store.accounts.get(actor.staff_id)
         if acc and acc.must_change_pin:
-            mb.showinfo("PIN Değişikliği", "Yönetici tarafından atanan PIN'inizi değiştirmeniz gerekiyor.", parent=self)
+            mb.showinfo("PIN değişikliği gerekli", "Yönetici tarafından atanan geçici PIN'i değiştirmeniz gerekiyor.", parent=self)
             PinChangeDialog(self, self.store, actor.staff_id)
         self._finish(actor)
 
@@ -135,22 +145,18 @@ class CockpitLogin(tk.Toplevel):
 
     # ---------------------------------------------------------------- ilk kurulum
     def _build_setup(self) -> None:
-        self._header("İlk Kurulum — Sistem Yöneticisi",
-                     "Kayıtlı personel yok. İlk yönetici hesabını oluşturun. Diğer personeli "
-                     "'admin_app.py' yönetim panelinden ekleyebilirsiniz.")
-        f = tk.Frame(self, bg=BG)
-        f.pack(padx=40, fill="x")
-        self.s = {}
-        for key, label, show in [("id", "Sicil No", ""), ("name", "Ad Soyad", ""),
-                                 ("pin", "PIN (6-12 hane)", "●"), ("pin2", "PIN (tekrar)", "●")]:
-            tk.Label(f, text=label, bg=BG, fg=MUT, font=(FONT, 9, "bold")).pack(anchor="w")
-            e = _entry(f, show)
-            e.pack(fill="x", pady=(2, 8))
-            self.s[key] = e
-        self.msg = tk.Label(f, text="", bg=BG, fg=RED, font=(FONT, 9), wraplength=340, justify="left")
+        ttk.Label(self.body, text="İlk kurulum — sistem yöneticisi", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(self.body, text="Kayıtlı personel bulunmuyor. Sistem yöneticisi hesabını tanımlayın; diğer "
+                                  "personel Personel Yönetimi uygulamasından eklenir.", style="Muted.TLabel",
+                  wraplength=340, justify="left").pack(anchor="w", pady=(2, 12))
+        self.s = {"id": _field(self.body, "Sicil numarası"), "name": _field(self.body, "Ad soyad"),
+                  "pin": _field(self.body, "PIN (6–12 hane)", "•"), "pin2": _field(self.body, "PIN (tekrar)", "•")}
+        self.msg = ttk.Label(self.body, text="", foreground=T.WARNING, wraplength=340, justify="left")
         self.msg.pack(anchor="w")
-        tk.Button(f, text="Yöneticiyi Oluştur ve Giriş Yap", command=self._create_first_admin, bg="#1aa8df", fg="white",
-                  font=(FONT, 11, "bold"), relief="flat", pady=8, cursor="hand2").pack(fill="x", pady=(6, 24))
+        bar = ttk.Frame(self.body)
+        bar.pack(fill="x", pady=(8, 10))
+        ttk.Button(bar, text="Hesabı oluştur", style="Primary.TButton", command=self._create_first_admin).pack(side="right")
+        ttk.Button(bar, text="Kapat", command=self._cancel).pack(side="right", padx=(0, 6))
         self.s["id"].focus_set()
 
     def _create_first_admin(self) -> None:
@@ -167,28 +173,19 @@ class CockpitLogin(tk.Toplevel):
         self._finish(actor)
 
 
-class PinChangeDialog(tk.Toplevel):
+class PinChangeDialog(T.Dialog):
     def __init__(self, parent, store: AccountStore, staff_id: str):
-        super().__init__(parent)
+        super().__init__(parent, "PIN değiştir", "6–12 hane; tekrar eden veya ardışık rakam dizileri kabul edilmez.",
+                         modal=True, resizable=False)
         self.store, self.staff_id = store, staff_id
-        self.title("PIN Değiştir")
-        self.configure(bg=BG)
-        self.resizable(False, False)
-        f = tk.Frame(self, bg=BG)
-        f.pack(padx=30, pady=20)
-        self.e = {}
-        for key, label in [("old", "Mevcut PIN"), ("new", "Yeni PIN"), ("new2", "Yeni PIN (tekrar)")]:
-            tk.Label(f, text=label, bg=BG, fg=MUT, font=(FONT, 9, "bold")).pack(anchor="w")
-            self.e[key] = _entry(f, "●")
-            self.e[key].pack(fill="x", pady=(2, 8))
-        self.msg = tk.Label(f, text="", bg=BG, fg=RED, font=(FONT, 9))
+        self.e = {"old": _field(self.body, "Mevcut PIN", "•"), "new": _field(self.body, "Yeni PIN", "•"),
+                  "new2": _field(self.body, "Yeni PIN (tekrar)", "•")}
+        self.msg = ttk.Label(self.body, text="", foreground=T.WARNING, wraplength=320)
         self.msg.pack(anchor="w")
-        tk.Button(f, text="Kaydet", command=self._save, bg="#1aa8df", fg="white", relief="flat",
-                  font=(FONT, 10, "bold"), pady=6).pack(fill="x")
-        try:
-            self.grab_set()
-        except tk.TclError:
-            pass
+        self.add_button("İptal", self.close)
+        self.add_button("Kaydet", self._save, "primary")
+        self.show()
+        self.e["old"].focus_set()
         self.wait_window(self)
 
     def _save(self) -> None:
@@ -201,109 +198,115 @@ class PinChangeDialog(tk.Toplevel):
         except AccountError as ex:
             self.msg.configure(text=str(ex))
             return
-        self.destroy()
+        self.close()
 
 
-class CockpitAIWindow(tk.Toplevel):
-    """Rol farkındalıklı CockpitAI sohbet penceresi."""
+class AssistantPanel(ttk.Frame):
+    """Rol farkındalıklı operasyon asistanı (gömülebilir çerçeve)."""
 
     def __init__(self, parent: tk.Misc, actor: Actor, context=None):
         super().__init__(parent)
         self.actor = actor
         self.engine = CockpitEngine(actor, context)
         self.history: list[dict] = []
-        self.title(f"CockpitAI — {actor.role_label}")
-        self.geometry("820x640")
-        self.minsize(640, 480)
-        self.configure(bg=BG)
-        self._build()
-        self._append("system", f"Merhaba {actor.full_name}. Backend kontrol ediliyor...")
-        threading.Thread(target=self._detect, daemon=True).start()
+        self._pending: Optional[str] = None
 
-    def _build(self) -> None:
-        top = tk.Frame(self, bg=BG2, pady=10)
-        top.pack(fill="x")
-        tk.Label(top, text="CockpitAI", bg=BG2, fg=ACC, font=(FONT, 14, "bold")).pack(side="left", padx=14)
-        tk.Label(top, text=f"{self.actor.full_name} · {self.actor.role_label}", bg=BG2, fg=FG,
-                 font=(FONT, 9)).pack(side="left")
-        self.status = tk.Label(top, text="", bg=BG2, fg=MUT, font=(FONT, 8))
-        self.status.pack(side="right", padx=14)
+        bar = ttk.Frame(self, style="Panel.TFrame", padding=(10, 6))
+        bar.pack(fill="x")
+        ttk.Label(bar, text="Hızlı sorgu", style="PanelMuted.TLabel").pack(side="left", padx=(0, 8))
+        for label, query in self._quick_items():
+            ttk.Button(bar, text=label, style="Tool.TButton", command=lambda q=query: self.send(q)).pack(side="left")
+        self.status = ttk.Label(bar, text="Motor kontrol ediliyor…", style="PanelMuted.TLabel")
+        self.status.pack(side="right")
+        tk.Frame(self, height=1, bg=T.BORDER).pack(fill="x")
 
-        mid = tk.Frame(self, bg=BG)
-        mid.pack(fill="both", expand=True, padx=12, pady=(8, 4))
-        sb = tk.Scrollbar(mid)
-        self.chat = tk.Text(mid, bg=BG2, fg=FG, font=("Consolas", 10), wrap="word", relief="flat",
-                            state="disabled", yscrollcommand=sb.set, padx=10, pady=8)
-        sb.config(command=self.chat.yview)
+        mid = ttk.Frame(self)
+        mid.pack(fill="both", expand=True)
+        self.chat = tk.Text(mid, bg=T.FIELD, fg=T.TEXT, font=T.FONTS["mono"], wrap="word", relief="flat",
+                            state="disabled", padx=12, pady=10, highlightthickness=0, selectbackground=T.SELECT)
+        sb = ttk.Scrollbar(mid, orient="vertical", command=self.chat.yview)
+        self.chat.configure(yscrollcommand=sb.set)
         self.chat.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.chat.tag_config("user", foreground="#ffdd44", font=(FONT, 10, "bold"))
-        self.chat.tag_config("ai", foreground=FG)
-        self.chat.tag_config("system", foreground=MUT, font=(FONT, 9, "italic"))
+        self.chat.tag_configure("meta", foreground=T.DIM, font=T.FONTS["small"])
+        self.chat.tag_configure("user", foreground="#ffffff", font=T.FONTS["mono_b"])
+        self.chat.tag_configure("reply", foreground=T.TEXT, lmargin1=12, lmargin2=12)
+        self.chat.tag_configure("system", foreground=T.MUTED)
 
-        quick = tk.Frame(self, bg=BG)
-        quick.pack(fill="x", padx=12)
-        for q in self._quick_items():
-            tk.Button(quick, text=q, command=lambda s=q: self._send(s), bg=BG2, fg=ACC, relief="flat",
-                      font=(FONT, 8), cursor="hand2", padx=6).pack(side="left", padx=2, pady=4)
+        tk.Frame(self, height=1, bg=T.BORDER).pack(fill="x")
+        bot = ttk.Frame(self, style="Panel.TFrame", padding=(10, 8))
+        bot.pack(fill="x")
+        self.inp = ttk.Entry(bot, font=T.FONTS["mono"])
+        self.inp.pack(side="left", fill="x", expand=True, ipady=2)
+        self.inp.bind("<Return>", lambda _: self.send())
+        ttk.Button(bot, text="Gönder", style="Primary.TButton", command=self.send).pack(side="left", padx=(8, 0))
 
-        bot = tk.Frame(self, bg=BG2, pady=8)
-        bot.pack(fill="x", padx=12, pady=(0, 10))
-        self.inp = tk.Entry(bot, bg="#102030", fg=FG, insertbackground=FG, font=(FONT, 11), relief="flat", bd=6)
-        self.inp.pack(side="left", fill="x", expand=True)
-        self.inp.bind("<Return>", lambda _: self._send())
-        tk.Button(bot, text="Gönder ▶", command=self._send, bg=ACC, fg="#000", font=(FONT, 10, "bold"),
-                  relief="flat", padx=12).pack(side="left", padx=(8, 0))
-        self.inp.focus_set()
+        self._append("system", self.engine.help())
+        threading.Thread(target=self._detect, daemon=True).start()
 
-    def _quick_items(self) -> list[str]:
+    def _quick_items(self) -> list[tuple[str, str]]:
         a = self.actor
-        items = ["yardım"]
+        items = [("Yardım", "yardım")]
         if a.can("radar.view"):
-            items.append("aktif uçuşlar")
+            items.append(("Aktif uçuşlar", "aktif uçuşlar"))
         if a.can("safety.view"):
-            items += ["tcas", "metar LTFM"]
+            items += [("Trafik", "tcas"), ("METAR LTFM", "metar LTFM")]
         if a.can("maintenance.view"):
-            items += ["motor TC-JRA", "mel"]
+            items += [("Motor trendi", "motor TC-JRA"), ("MEL", "mel")]
         if a.can("ground.ops"):
-            items.append("rötar tazminatı")
+            items.append(("Yolcu hakları", "rötar tazminatı"))
         if a.can("audit.view"):
-            items.append("denetim")
+            items.append(("Denetim", "denetim"))
         return items
 
     def _detect(self) -> None:
         b = self.engine.detect_backend()
-        txt = f"Backend: {b}" if b != "builtin" else "Backend: yerleşik uzman motoru (Ollama bulunamadı)"
-        self.after(0, lambda: (self.status.configure(text=txt, fg=OK if b != "builtin" else MUT),
-                               self._append("system", self.engine.help())))
+        txt = f"Dil modeli: {b}" if b != "builtin" else "Kural tabanlı motor (yerel dil modeli yok)"
+        self.after(0, lambda: self.status.configure(text=txt) if self.winfo_exists() else None)
 
-    def _send(self, text: Optional[str] = None) -> None:
+    def send(self, text: Optional[str] = None) -> None:
         text = (text if text is not None else self.inp.get()).strip()
-        if not text:
+        if not text or self._pending:
             return
         self.inp.delete(0, "end")
-        self._append("user", f"▸ {text}")
-        self._append("system", "⏳ hesaplanıyor...")
+        self._append("user", text)
+        self._pending = text
+        self.status.configure(text="Hesaplanıyor…")
 
         def work():
             reply = self.engine.answer(text, self.history)
             self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
-            self.after(0, lambda: self._replace_wait(reply))
+            self.after(0, lambda: self._reply(reply))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _append(self, tag: str, text: str) -> None:
+    def _reply(self, reply: str) -> None:
+        if not self.winfo_exists():
+            return
+        self._pending = None
+        self.status.configure(text="Hazır")
+        self._append("reply", reply)
+
+    def _append(self, kind: str, text: str) -> None:
         self.chat.configure(state="normal")
-        self.chat.insert("end", text + "\n\n", tag)
+        stamp = datetime.utcnow().strftime("%H:%M:%SZ")
+        who = {"user": self.actor.staff_id, "reply": "ASİSTAN", "system": "SİSTEM"}[kind]
+        self.chat.insert("end", f"{stamp}  {who}\n", "meta")
+        self.chat.insert("end", text + "\n\n", kind)
         self.chat.configure(state="disabled")
         self.chat.see("end")
 
-    def _replace_wait(self, reply: str) -> None:
-        if not self.winfo_exists():
-            return
-        self.chat.configure(state="normal")
-        idx = self.chat.search("⏳ hesaplanıyor...", "end", backwards=True)
-        if idx:
-            self.chat.delete(idx, f"{idx} lineend +2c")
-        self.chat.configure(state="disabled")
-        self._append("ai", reply)
+
+class CockpitAIWindow(T.Dialog):
+    """Bağımsız pencerede operasyon asistanı."""
+
+    def __init__(self, parent: tk.Misc, actor: Actor, context=None):
+        super().__init__(parent, "Operasyon asistanı",
+                         f"{actor.full_name} · {actor.role_label}   —   yanıtlar karar destek amaçlıdır; "
+                         "yürürlükteki prosedürler esastır.", size="860x640")
+        self.body.configure(padding=0)
+        self.panel = AssistantPanel(self.body, actor, context)
+        self.panel.pack(fill="both", expand=True)
+        self.add_button("Kapat", self.close)
+        self.show()
+        self.panel.inp.focus_set()

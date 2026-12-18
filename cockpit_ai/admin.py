@@ -31,7 +31,7 @@ def _cli(args) -> int:
         return 0
     if args.verify_audit:
         ok, bad, total = AuditLog().verify()
-        print(f"Denetim kaydı: {total} kayıt — " + ("BÜTÜN ✔" if ok else f"KIRIK ✖ (ilk bozuk kayıt #{bad})"))
+        print(f"Denetim kaydı: {total} kayıt — " + ("BÜTÜN" if ok else f"KIRIK (ilk bozuk kayıt #{bad})"))
         return 0 if ok else 2
     if args.create:
         sid, name, role = args.create
@@ -70,64 +70,90 @@ def _cli(args) -> int:
 def _gui() -> None:
     import tkinter as tk
     import tkinter.messagebox as mb
-    import tkinter.simpledialog as sd
     from tkinter import ttk
 
-    from .ui import ACC, BG, BG2, FG, FONT, MUT, CockpitLogin
+    from gokvatan.ui import theme as T
+    from gokvatan.ui.safety import AuditTool
+
+    from .ui import CockpitLogin
 
     root = tk.Tk()
-    root.title("GÖKVATAN Personel Yönetimi")
-    root.geometry("980x620")
-    root.configure(bg=BG)
+    T.setup(root)
+    root.title("GÖKVATAN — Personel ve erişim yönetimi")
+    root.geometry("1040x640")
+    root.minsize(900, 520)
+    root.configure(bg=T.BG)
     root.withdraw()
     store = AccountStore()
-    audit = AuditLog()
-    state: dict = {"actor": None}
 
-    style = ttk.Style(root)
-    try:
-        style.theme_use("clam")
-    except tk.TclError:
-        pass
-    style.configure("Treeview", background=BG2, fieldbackground=BG2, foreground=FG, rowheight=26, font=(FONT, 10))
-    style.configure("Treeview.Heading", background="#123653", foreground=FG, font=(FONT, 10, "bold"))
-    style.configure("TNotebook", background=BG)
-    style.configure("TNotebook.Tab", background=BG2, foreground=FG, padding=(14, 6))
-    style.map("TNotebook.Tab", background=[("selected", "#1670a8")])
+    class AccountForm(T.Dialog):
+        """Yeni personel / rol değişikliği / geçici PIN formu."""
+
+        def __init__(self, title, fields, on_ok):
+            super().__init__(root, title, modal=True, resizable=False)
+            self.on_ok = on_ok
+            self.w = {}
+            self.body.columnconfigure(1, weight=1)
+            for r, (key, label, kind) in enumerate(fields):
+                ttk.Label(self.body, text=label, style="Muted.TLabel").grid(row=r, column=0, sticky="w", padx=(0, 12), pady=3)
+                if kind == "role":
+                    w = ttk.Combobox(self.body, state="readonly", width=28, values=[ROLES[k][0] for k in ROLES])
+                    w.current(0)
+                else:
+                    w = ttk.Entry(self.body, width=30, show="•" if kind == "pin" else "")
+                w.grid(row=r, column=1, sticky="ew", pady=3)
+                self.w[key] = w
+            self.msg = ttk.Label(self.body, text="", foreground=T.WARNING, wraplength=360)
+            self.msg.grid(row=len(fields), column=0, columnspan=2, sticky="w", pady=(6, 0))
+            self.add_button("İptal", self.close)
+            self.add_button("Kaydet", self._ok, "primary")
+            self.show()
+
+        def _ok(self):
+            vals = {}
+            for k, w in self.w.items():
+                if isinstance(w, ttk.Combobox):
+                    vals[k] = list(ROLES)[w.current()]
+                else:
+                    vals[k] = w.get().strip()
+            try:
+                self.on_ok(vals)
+            except AccountError as ex:
+                self.msg.configure(text=str(ex))
+                return
+            self.close()
 
     def build(actor: Actor) -> None:
-        state["actor"] = actor
         root.deiconify()
-        root.title(f"GÖKVATAN Personel Yönetimi — {actor.full_name}")
-        head = tk.Frame(root, bg=BG2, pady=10)
+        root.title(f"GÖKVATAN — Personel ve erişim yönetimi   ·   {actor.staff_id} {actor.full_name}")
+        head = ttk.Frame(root, style="Panel.TFrame", padding=(14, 9))
         head.pack(fill="x")
-        tk.Label(head, text="PERSONEL VE ERİŞİM YÖNETİMİ", bg=BG2, fg=ACC, font=(FONT, 14, "bold")).pack(side="left", padx=16)
-        tk.Label(head, text=f"{actor.full_name} · {actor.role_label}", bg=BG2, fg=MUT, font=(FONT, 9)).pack(side="right", padx=16)
-
+        ttk.Label(head, text="Personel ve erişim yönetimi", style="PanelTitle.TLabel").pack(side="left")
+        ttk.Label(head, text=f"{actor.staff_id}  {actor.full_name}  ·  {actor.role_label}",
+                  style="PanelMuted.TLabel").pack(side="right")
+        tk.Frame(root, height=1, bg=T.BORDER).pack(fill="x")
         nb = ttk.Notebook(root)
-        nb.pack(fill="both", expand=True, padx=12, pady=12)
+        nb.pack(fill="both", expand=True, padx=10, pady=10)
 
-        # --- Hesaplar sekmesi
-        tab = tk.Frame(nb, bg=BG)
+        tab = ttk.Frame(nb, padding=10)
         nb.add(tab, text="Hesaplar")
-        cols = ("sicil", "ad", "rol", "durum", "son")
-        tv = ttk.Treeview(tab, columns=cols, show="headings", selectmode="browse")
-        for c, t, w in zip(cols, ("Sicil", "Ad Soyad", "Rol", "Durum", "Son Giriş"), (90, 220, 200, 90, 170)):
-            tv.heading(c, text=t)
-            tv.column(c, width=w, anchor="w")
-        tv.pack(fill="both", expand=True, side="left", padx=(0, 8), pady=4)
+        tv = T.tree(tab, [("sicil", "Sicil", 90, "w"), ("ad", "Ad soyad", 220, "w"), ("rol", "Rol", 200, "w"),
+                          ("durum", "Durum", 90, "w"), ("son", "Son giriş", 170, "w")], 18, ui_font=True)
+        tv.holder.pack(fill="both", expand=True, side="left")
 
         def refresh() -> None:
             tv.delete(*tv.get_children())
             now = datetime.now().timestamp()
             for a in store.list():
-                durum = "kilitli" if a.locked_until > now else ("aktif" if a.active else "pasif")
-                tv.insert("", "end", iid=a.staff_id, values=(a.staff_id, a.full_name, ROLES[a.role][0], durum, a.last_login or "-"))
+                durum = "Kilitli" if a.locked_until > now else ("Aktif" if a.active else "Pasif")
+                tag = "RA" if durum == "Kilitli" else ("dim" if durum == "Pasif" else "")
+                tv.insert("", "end", iid=a.staff_id, values=(a.staff_id, a.full_name, ROLES[a.role][0], durum,
+                                                             (a.last_login or "—").replace("T", " ")), tags=(tag,))
 
-        def sel() -> str | None:
+        def sel():
             s = tv.selection()
             if not s:
-                mb.showwarning("Seçim", "Önce bir hesap seçin.", parent=root)
+                mb.showwarning("Seçim yok", "Listeden bir hesap seçin.", parent=root)
                 return None
             return s[0]
 
@@ -142,31 +168,30 @@ def _gui() -> None:
 
         by = actor.staff_id
 
-        @guarded
         def add() -> None:
-            sid = sd.askstring("Yeni Personel", "Sicil no:", parent=root)
-            if not sid:
-                return
-            name = sd.askstring("Yeni Personel", "Ad soyad:", parent=root)
-            if not name:
-                return
-            keys = list(ROLES)
-            role_txt = "\n".join(f"{i + 1}) {ROLES[k][0]}" for i, k in enumerate(keys))
-            idx = sd.askinteger("Rol", f"Rol numarası:\n{role_txt}", parent=root, minvalue=1, maxvalue=len(keys))
-            if not idx:
-                return
-            pin = sd.askstring("Geçici PIN", "Geçici PIN (ilk girişte değiştirilecek):", show="●", parent=root)
-            if not pin:
-                return
-            store.create(sid, name, keys[idx - 1], pin, by=by, must_change_pin=True)
+            def ok(v):
+                if v["pin"] != v["pin2"]:
+                    raise AccountError("PIN'ler eşleşmiyor.")
+                store.create(v["sid"], v["name"], v["role"], v["pin"], by=by, must_change_pin=True)
+                refresh()
+            AccountForm("Yeni personel", [("sid", "Sicil numarası", ""), ("name", "Ad soyad", ""), ("role", "Rol", "role"),
+                                          ("pin", "Geçici PIN", "pin"), ("pin2", "Geçici PIN (tekrar)", "pin")], ok)
 
-        @guarded
         def reset() -> None:
             sid = sel()
             if sid:
-                pin = sd.askstring("PIN Sıfırla", f"{sid} için yeni geçici PIN:", show="●", parent=root)
-                if pin:
-                    store.reset_pin(sid, pin, by=by)
+                def ok(v):
+                    store.reset_pin(sid, v["pin"], by=by)
+                    refresh()
+                AccountForm(f"Geçici PIN — {sid}", [("pin", "Yeni geçici PIN", "pin")], ok)
+
+        def role() -> None:
+            sid = sel()
+            if sid:
+                def ok(v):
+                    store.set_role(sid, v["role"], by=by)
+                    refresh()
+                AccountForm(f"Rol değiştir — {sid}", [("role", "Yeni rol", "role")], ok)
 
         @guarded
         def toggle() -> None:
@@ -181,55 +206,27 @@ def _gui() -> None:
                 store.unlock(sid, by=by)
 
         @guarded
-        def role() -> None:
-            sid = sel()
-            if not sid:
-                return
-            keys = list(ROLES)
-            role_txt = "\n".join(f"{i + 1}) {ROLES[k][0]}" for i, k in enumerate(keys))
-            idx = sd.askinteger("Rol Değiştir", f"Yeni rol:\n{role_txt}", parent=root, minvalue=1, maxvalue=len(keys))
-            if idx:
-                store.set_role(sid, keys[idx - 1], by=by)
-
-        @guarded
         def delete() -> None:
             sid = sel()
-            if sid and mb.askyesno("Sil", f"{sid} kalıcı olarak silinsin mi?", parent=root):
+            if sid and mb.askyesno("Hesabı sil", f"{sid} hesabı kalıcı olarak silinsin mi?", parent=root):
                 store.delete(sid, by=by)
 
-        side = tk.Frame(tab, bg=BG)
-        side.pack(side="right", fill="y", pady=4)
-        for txt, cmd in [("＋ Personel Ekle", add), ("PIN Sıfırla", reset), ("Rol Değiştir", role),
-                         ("Aktif / Pasif", toggle), ("Kilidi Aç", unlock), ("Sil", delete)]:
-            tk.Button(side, text=txt, command=cmd, bg="#1670a8" if txt.startswith("＋") else BG2, fg=FG,
-                      relief="flat", font=(FONT, 10), width=18, pady=6, cursor="hand2").pack(pady=3)
+        side = ttk.Frame(tab, padding=(12, 0, 0, 0))
+        side.pack(side="right", fill="y")
+        ttk.Button(side, text="Yeni personel…", style="Primary.TButton", command=add, width=20).pack(fill="x")
+        ttk.Separator(side).pack(fill="x", pady=10)
+        for txt, cmd in [("Geçici PIN ata…", reset), ("Rol değiştir…", role), ("Aktif / pasif", toggle),
+                         ("Kilidi kaldır", unlock)]:
+            ttk.Button(side, text=txt, command=cmd).pack(fill="x", pady=2)
+        ttk.Separator(side).pack(fill="x", pady=10)
+        ttk.Button(side, text="Hesabı sil", style="Danger.TButton", command=delete).pack(fill="x")
         refresh()
 
-        # --- Denetim sekmesi
-        tab2 = tk.Frame(nb, bg=BG)
-        nb.add(tab2, text="Denetim Kaydı")
-        bar = tk.Frame(tab2, bg=BG)
-        bar.pack(fill="x", pady=4)
-        status = tk.Label(bar, text="", bg=BG, fg=FG, font=(FONT, 10, "bold"))
-        status.pack(side="left", padx=6)
-        txt = tk.Text(tab2, bg=BG2, fg=FG, font=("Consolas", 9), relief="flat")
-        txt.pack(fill="both", expand=True)
+        app_like = type("AdminCtx", (), {"ops": None, "actor": actor})()
+        nb.add(AuditTool(nb, app_like), text="Denetim kaydı")
 
-        def load_audit() -> None:
-            ok, bad, total = audit.verify()
-            status.configure(text=f"Hash zinciri: {'BÜTÜN ✔' if ok else f'KIRIK ✖ (kayıt #{bad})'} · {total} kayıt",
-                             fg="#65f2b0" if ok else "#ff5372")
-            txt.configure(state="normal")
-            txt.delete("1.0", "end")
-            for r in reversed(audit.read(400)):
-                txt.insert("end", f"{r.get('ts', '')}  {r.get('actor', ''):<12} {r.get('event', ''):<16} {r.get('details', '')}\n")
-            txt.configure(state="disabled")
-
-        tk.Button(bar, text="Yenile / Doğrula", command=load_audit, bg="#1670a8", fg=FG, relief="flat",
-                  font=(FONT, 9), padx=10).pack(side="right", padx=6)
-        load_audit()
-
-    CockpitLogin(root, build, root.destroy, store=store, required_permission="admin.users")
+    CockpitLogin(root, build, root.destroy, store=store, required_permission="admin.users",
+                 subtitle="Personel ve erişim yönetimi")
     root.mainloop()
 
 

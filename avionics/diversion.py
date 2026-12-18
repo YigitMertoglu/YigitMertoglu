@@ -42,7 +42,7 @@ class DiversionOption:
     notes: list
 
     def line(self) -> str:
-        flag = "✔" if self.reachable else "✖"
+        flag = "UYGUN" if self.reachable else "MENZİL DIŞI"
         return (f"{flag} {self.airport.iata}/{self.airport.icao} {self.airport.name} — "
                 f"{self.distance_nm:.0f} NM, {self.bearing:03.0f}°, ~{self.eta_min:.0f} dk, puan {self.score:.0f}")
 
