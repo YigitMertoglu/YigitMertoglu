@@ -35,6 +35,7 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "accounts.unlock":   ("Güvenlik", "Kilitlenen hesabın kilidini kaldırma"),
     "accounts.suspend":  ("Güvenlik", "Hesabı askıya alma / askıyı kaldırma (olay müdahalesi)"),
     "admin.users":       ("Yönetim", "Personel hesabı oluşturma, rol ve PIN atama, silme"),
+    "notify.manage":     ("Yönetim", "Olay bildirimi kuralları, e-posta sunucusu, tüm bildirimleri görme"),
     "ai.use":            ("Destek", "Operasyon asistanı"),
 }
 

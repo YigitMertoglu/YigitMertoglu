@@ -12,6 +12,7 @@ Güvenlik:
 from __future__ import annotations
 
 import hashlib
+import re
 import hmac
 import secrets
 import threading
@@ -54,6 +55,21 @@ def validate_pin(pin: str) -> None:
         raise AccountError("Ardışık PIN (123456 vb.) kullanılamaz.")
 
 
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+
+
+def valid_email(addr: str) -> bool:
+    return len(addr) <= 120 and bool(_EMAIL_RE.match(addr))
+
+
+def mask_email(addr: str) -> str:
+    """Kayıtlarda kişisel veri: a***@kurum.gov.tr"""
+    if "@" not in addr:
+        return ""
+    user, dom = addr.split("@", 1)
+    return f"{user[:1]}***@{dom}"
+
+
 @dataclass
 class Account:
     staff_id: str
@@ -69,6 +85,7 @@ class Account:
     last_login: str = ""
     must_change_pin: bool = False
     pin_changed: str = ""
+    email: str = ""             # olay bildirimleri için kurumsal e-posta (isteğe bağlı)
 
     def actor(self) -> Actor:
         return Actor(self.staff_id, self.full_name, self.role)
@@ -234,6 +251,12 @@ class AccountStore:
                 break
         for ev in events:
             self.audit.write(*ev)
+            if ev[1] == "ACCOUNT_LOCKED":
+                from . import notify
+                notify.post("account", staff_id, f"Hesap kilitlendi: sicil {staff_id} ({host})",
+                            f"Sicil {staff_id} için ardışık hatalı PIN girişi nedeniyle hesap "
+                            f"{pol.lock_seconds // 60} dakika kilitlendi.\nİstasyon: {host}\n"
+                            "Girişim personele ait değilse Güvenlik operasyon merkezinden inceleyin.", staff_id)
         if err:
             raise AccountError(err)
         return actor
@@ -304,6 +327,16 @@ class AccountStore:
             del self.accounts[staff_id]
         self._txn(fn)
         self.audit.write(by, "ACCOUNT_DELETE", {"staff_id": staff_id})
+
+    def set_email(self, staff_id: str, email: str, by: str) -> None:
+        email = email.strip()
+        if email and not valid_email(email):
+            raise AccountError("Geçersiz e-posta adresi.")
+
+        def fn():
+            self._get(staff_id).email = email
+        self._txn(fn)
+        self.audit.write(by, "ACCOUNT_EMAIL", {"staff_id": staff_id, "email": mask_email(email) or "silindi"})
 
     def list(self) -> list[Account]:
         return sorted(self.accounts.values(), key=lambda a: a.staff_id)

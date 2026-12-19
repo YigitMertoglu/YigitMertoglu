@@ -20,6 +20,7 @@ from avionics import fuel as avfuel
 from avionics import geo as avgeo
 from avionics import health as avhealth
 from avionics import weather as avwx
+from cockpit_ai import notify
 
 from .. import passenger
 from ..config import BIRD_ROUTES, PHASE_TEXT
@@ -286,6 +287,11 @@ class DivertTool(_Tool):
         self.ops.data.update(f)
         self.ops.oplog.write(f.ident, "DIVERT", {"from": old, "to": o.airport.icao, "reason": self.kind.get(),
                                                  "eta_min": o.eta_min, "operator": self.app.actor_id})
+        notify.post("divert", f"{f.ident}:{o.airport.icao}", f"{f.ident} divert: {old} → {o.airport.icao}",
+                    f"Uçuş     : {f.ident} {f.callsign} ({f.model})\nEski varış: {old}\n"
+                    f"Yeni varış: {o.airport.icao} {o.airport.name}\nGerekçe  : {self.kind.get()}\n"
+                    f"Mesafe   : {o.distance_nm:.0f} NM, tahmini {o.eta_min:.0f} dk\n"
+                    f"Karar    : {self.app.actor.full_name} ({self.app.actor_id})", f.ident, self.app.actor_id)
         self.app.on_data_changed()
         mb.showinfo("Divert uygulandı", f"{f.ident} yeni varış: {o.airport.icao}. Operasyon kaydı oluşturuldu.", parent=self)
 

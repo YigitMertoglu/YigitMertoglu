@@ -115,3 +115,16 @@ def server_dir() -> Path:
     p = data_root() / "sunucu"
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def notify_rules_file() -> Path:
+    return config_dir() / "bildirim_kurallari.json"
+
+
+def notify_file() -> Path:
+    return log_dir() / "bildirimler.jsonl"
+
+
+def smtp_file() -> Path:
+    """E-posta sunucusu ayarı (parola içerir): istasyona özeldir, merkezi sunucuya gönderilmez."""
+    return config_dir() / "eposta_sunucusu.json"

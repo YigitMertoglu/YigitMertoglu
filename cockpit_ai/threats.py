@@ -110,8 +110,9 @@ def analyze(rows: list[dict], policy: Optional[SecurityPolicy] = None, now: Opti
         elif ev == "ROLE_CHANGE" and d.get("to") == "admin":
             out.append(Finding("ORTA", "Yetki yükseltme", d.get("staff_id", "?"),
                                f"{actor} tarafından Sistem Yöneticisi rolü verildi.", r["ts"]))
-        elif ev in ("POLICY_CHANGE", "FIREWALL_CHANGE"):
-            what = "Erişim politikası" if ev == "POLICY_CHANGE" else "Köprü güvenlik duvarı"
+        elif ev in ("POLICY_CHANGE", "FIREWALL_CHANGE", "NOTIFY_RULES_CHANGE", "SMTP_CONFIG"):
+            what = {"POLICY_CHANGE": "Erişim politikası", "FIREWALL_CHANGE": "Köprü güvenlik duvarı",
+                    "NOTIFY_RULES_CHANGE": "Bildirim kuralları", "SMTP_CONFIG": "E-posta sunucusu"}[ev]
             out.append(Finding("BİLGİ", "Yapılandırma değişikliği", actor,
                                f"{what}: " + "; ".join(f"{k} {v}" for k, v in d.items()), r["ts"]))
         elif ev == "STATION_CONFIG":

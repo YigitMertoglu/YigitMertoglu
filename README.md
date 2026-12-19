@@ -1,4 +1,4 @@
-# GÖKVATAN v4.3 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.4 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
@@ -6,7 +6,7 @@ v4.0 ile v3.3'ün görsel radarı korunmuş, altına test edilmiş bir **havacı
 ve **güvenli erişim / yapay zekâ katmanı (`cockpit_ai/`)** eklenmiştir.
 
 v4.3 ile birden fazla istasyonun aynı hesapları, oturumları ve kayıtları paylaştığı **merkezi sunucu** ve
-PIN onaylı **vardiya devir teslimi** eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
+PIN onaylı **vardiya devir teslimi**, v4.4 ile kritik olaylarda **e-posta bildirimi** eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
 projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
@@ -95,6 +95,7 @@ teknik ekip teknik modül, yer hizmetleri yer hizmetleri modülü). Modüller ar
 | Teknik ve bakım | ● | | | | ● | | |
 | Yer hizmetleri | ● | | | | | ● | |
 | Kayıt merkezi | tümü | acil durum, operasyon, kendi görüşmeleri | kendi görüşmeleri | acil durum, kendi görüşmeleri | kendi görüşmeleri | kendi görüşmeleri | personel girişleri, asistan sorguları, denetim, kendi görüşmeleri |
+| Bildirimler | tümü + kurallar, e-posta sunucusu | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler |
 | Vardiya devri | tüm roller | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü |
 | Güvenlik operasyon merkezi | ● | | | | | | ● |
 | Personel ve erişim | ● | | | | | | |
@@ -115,6 +116,22 @@ personelin açık oturumları kapatılır; yeni yetkiler bir sonraki girişte ge
   değiştirilemez. Personel kendi kayıtlarını, yönetici herkesinkini görür. Konsoldan Ctrl+G ile eklenir.
 - **Operasyon kaydı**, **Asistan sorguları** (gizlilik gereği yalnızca kim / ne zaman / rol) ve **Denetim kaydı**.
   Her dışa aktarım denetim kaydına yazılır.
+
+### Bildirimler (e-posta)
+Acil durum bildirimi, MINIMUM / MAYDAY FUEL, TCAS RA / ayrım kaybı, divert, kısıtlı saha ihlali, hesap
+kilitlenmesi, program bütünlüğü bozulması ve istasyon ayarı değişikliğinde, kurala göre ilgili rollerdeki
+personelin e-posta adresine ve tanımlı ek adreslere (ör. itfaiye, sağlık birimi) ileti gönderilir. Kurumun kendi
+e-posta sunucusu kullanılır; ek ücret veya anlaşma gerekmez.
+
+- Her bildirim programda **Bildirimler** ekranına da düşer; personel "Gördüm, onaylıyorum" ile onaylar.
+  Sol menüde onay bekleyen sayısı görünür.
+- ACİL bildirim süresinde (varsayılan 5 dk) onaylanmazsa üst kademeye (varsayılan Sistem Yöneticisi) iletilir.
+- Aynı olay 15 dk içinde tekrar gönderilmez. Gönderim, onay ve yükseltme hash zincirli kayda yazılır.
+- **Kurulum** (Sistem Yöneticisi): *Bildirimler → E-posta sunucusu* sekmesinde sunucu bilgileri girilir ve deneme
+  iletisi gönderilir (Microsoft 365: `smtp.office365.com:587` STARTTLS; Google: `smtp.gmail.com:587` STARTTLS +
+  uygulama parolası). *Bildirim kuralları* sekmesinde olay türü × rol seçilir. Personelin e-posta adresi
+  *Personel ve erişim → E-posta adresi…* ile girilir.
+- Parola yalnızca o istasyonda saklanır; merkezi sunucu modunda bildirim gönderecek her istasyonda ayrıca girilir.
 
 ### Vardiya devri
 Vardiyayı bırakan personel **Vardiya devri** modülünde rolünün yetkili olduğu kaynaklardan otomatik derlenen
@@ -236,11 +253,12 @@ gokvatan/            Uygulama paketi
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
                      records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),
-                     station (istasyon / sunucu bağlantısı), dialogs, safety
+                     station (istasyon / sunucu bağlantısı), notifications (bildirimler), dialogs, safety
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)
 cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı kuyruk), merkezi sunucu (server),
+                     e-posta olay bildirimi (notify),
                      erişim, roller (permissions), hesaplar, güvenlik politikası (policy), oturumlar (sessions),
                      görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
                      tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli

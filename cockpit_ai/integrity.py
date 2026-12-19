@@ -93,4 +93,10 @@ def check(root: Optional[Path] = None, path: Optional[Path] = None, audit=None, 
     if audit is not None:
         audit.write(by or "system", "INTEGRITY_CHECK", {"ok": rep.ok, "modified": len(rep.modified),
                                                         "added": len(rep.added), "removed": len(rep.removed)})
+    if base and not rep.ok:
+        from . import notify
+        files = (rep.modified + rep.added + rep.removed)[:15]
+        notify.post("integrity", "program:" + ",".join(files[:5]), "Program bütünlüğü bozuldu",
+                    f"Taban çizgisine göre {len(rep.modified)} değişmiş, {len(rep.added)} yeni, {len(rep.removed)} "
+                    "silinmiş dosya:\n" + "\n".join(f"  {f}" for f in files), actor=by or "system")
     return rep

@@ -195,6 +195,12 @@ def sign(outgoing: Actor, incoming_id: str, incoming_pin: str, snap: dict, notes
     rec = _log().write(outgoing.staff_id, EVENT, details)
     AuditLog().write(outgoing.staff_id, "HANDOVER_SIGNED", {
         "to": incoming.staff_id, "role": outgoing.role, "ref": (rec.get("hash") or "")[:12], "host": this_station()})
+    from cockpit_ai import notify
+    notify.post("handover", f"{outgoing.role}:{rec.get('ts', '')}",
+                f"Vardiya devri: {outgoing.role_label} — {outgoing.full_name} → {incoming.full_name}",
+                f"Devreden : {outgoing.full_name} ({outgoing.staff_id})\nDevralan : {incoming.full_name} "
+                f"({incoming.staff_id})\nİstasyon : {this_station()}\nDevam eden iş: {len(tasks)}\n\n"
+                f"Not:\n{notes or '—'}", outgoing.role, outgoing.staff_id)
     out = dict(details, ts=rec.get("ts", ""), ref=(rec.get("hash") or "")[:12], pending=bool(rec.get("pending")),
                station=rec.get("station", this_station()))
     return out

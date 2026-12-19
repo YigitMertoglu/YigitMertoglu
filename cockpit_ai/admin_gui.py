@@ -100,23 +100,24 @@ class PersonnelPanel(ttk.Frame):
 
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True)
-        self.tv = T.tree(body, [("sicil", "Sicil", 80, "w"), ("ad", "Ad soyad", 200, "w"), ("rol", "Rol", 170, "w"),
-                                ("durum", "Durum", 80, "w"), ("ot", "Oturum", 110, "w"),
-                                ("son", "Son giriş", 140, "w"), ("pin", "PIN yaşı", 70, "e")], 18, ui_font=True)
+        side = ttk.Frame(body, padding=(12, 0, 0, 0))
+        side.pack(side="right", fill="y")
+        self.tv = T.tree(body, [("sicil", "Sicil", 70, "w"), ("ad", "Ad soyad", 170, "w"), ("rol", "Rol", 165, "w"),
+                                ("durum", "Durum", 66, "w"), ("mail", "E-posta", 190, "w"), ("ot", "Oturum", 70, "w"),
+                                ("son", "Son giriş", 130, "w"), ("pin", "PIN yaşı", 64, "e")], 18, ui_font=True)
         self.tv.holder.pack(fill="both", expand=True, side="left")
         self.tv.bind("<<TreeviewSelect>>", lambda _e: self._show_perms())
 
-        side = ttk.Frame(body, padding=(12, 0, 0, 0))
-        side.pack(side="right", fill="y")
         ttk.Button(side, text="Yeni personel…", style="Primary.TButton", command=self.add, width=24).pack(fill="x")
         ttk.Separator(side).pack(fill="x", pady=10)
-        for txt, cmd in [("Geçici PIN ata…", self.reset), ("Rol değiştir…", self.role), ("Aktif / pasif", self.toggle),
+        for txt, cmd in [("Geçici PIN ata…", self.reset), ("Rol değiştir…", self.role), ("E-posta adresi…", self.email),
+                         ("Aktif / pasif", self.toggle),
                          ("Kilidi kaldır", self.unlock), ("Oturumlarını sonlandır", self.kill_sessions)]:
             ttk.Button(side, text=txt, command=cmd).pack(fill="x", pady=2)
         ttk.Separator(side).pack(fill="x", pady=10)
         ttk.Button(side, text="Hesabı sil", style="Danger.TButton", command=self.delete).pack(fill="x")
         T.section(side, "Rol yetkileri").pack(fill="x", pady=(16, 4))
-        self.perms = tk.Text(side, width=34, height=14, bg=T.BG, fg=T.MUTED, relief="flat", wrap="word",
+        self.perms = tk.Text(side, width=26, height=14, bg=T.BG, fg=T.MUTED, relief="flat", wrap="word",
                              font=T.FONTS["small"], highlightthickness=0, state="disabled")
         self.perms.pack(fill="both", expand=True)
         self.refresh()
@@ -144,7 +145,7 @@ class PersonnelPanel(ttk.Frame):
             tag = "RA" if durum == "Kilitli" else ("dim" if durum == "Pasif" else "")
             ot = f"{open_s[a.staff_id]} açık" if a.staff_id in open_s else "—"
             tv.insert("", "end", iid=a.staff_id, tags=(tag,), values=(
-                a.staff_id, a.full_name, ROLES[a.role][0], durum, ot, (a.last_login or "—").replace("T", " "),
+                a.staff_id, a.full_name, ROLES[a.role][0], durum, a.email or "—", ot, (a.last_login or "—").replace("T", " ")[:16],
                 f"{self.store.pin_age_days(a)} g"))
             n += 1
         self.count.configure(text=f"{n} / {len(self.store.accounts)} hesap")
@@ -192,9 +193,15 @@ class PersonnelPanel(ttk.Frame):
         def ok(v):
             if v["pin"] != v["pin2"]:
                 raise AccountError("PIN'ler eşleşmiyor.")
+            from .accounts import valid_email
+            if v["email"] and not valid_email(v["email"]):
+                raise AccountError("Geçersiz e-posta adresi.")
             self.store.create(v["sid"], v["name"], v["role"], v["pin"], by=self.by, must_change_pin=True)
+            if v["email"]:
+                self.store.set_email(v["sid"], v["email"], by=self.by)
             self._done()
         AccountForm(self, "Yeni personel", [("sid", "Sicil numarası", ""), ("name", "Ad soyad", ""), ("role", "Rol", "role"),
+                                            ("email", "E-posta (bildirimler için)", ""),
                                             ("pin", "Geçici PIN", "pin"), ("pin2", "Geçici PIN (tekrar)", "pin")], ok,
                     "Personel ilk girişte geçici PIN'i değiştirmek zorundadır.")
 
@@ -215,6 +222,16 @@ class PersonnelPanel(ttk.Frame):
                 self._done()
             AccountForm(self, f"Rol değiştir — {sid}", [("role", "Yeni rol", "role")], ok,
                         "Personelin açık oturumları sonlandırılır; yeni yetkiler bir sonraki girişte geçerli olur.")
+
+    def email(self) -> None:
+        sid = self._sel()
+        if sid:
+            def ok(v):
+                self.store.set_email(sid, v["email"], by=self.by)
+                self._done()
+            form = AccountForm(self, f"E-posta adresi — {sid}", [("email", "Kurumsal e-posta", "")], ok,
+                               "Olay bildirimleri bu adrese gönderilir. Silmek için boş bırakın.")
+            form.w["email"].insert(0, self.store.accounts[sid].email)
 
     def toggle(self) -> None:
         sid = self._sel()

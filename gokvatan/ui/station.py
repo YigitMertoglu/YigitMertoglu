@@ -164,6 +164,11 @@ class StationDialog(T.Dialog):
             "host": this_station(), "mode": cfg["mode"], "url": cfg.get("url", ""),
             "previous": old.get("mode", "local"), "previous_url": old.get("url", "")})
         save_station_config(cfg)
+        from cockpit_ai import notify
+        notify.post("station", f"{this_station()}:{cfg['mode']}:{cfg.get('url', '')}",
+                    f"İstasyon veri deposu değişti: {this_station()}",
+                    f"İstasyon : {this_station()}\nÖnceki   : {old.get('mode', 'local')} {old.get('url', '')}\n"
+                    f"Yeni     : {cfg['mode']} {cfg.get('url', '')}\nDeğiştiren: {self.actor_id}", actor=self.actor_id)
         self.close()
         if self.on_saved:
             self.on_saved()

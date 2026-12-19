@@ -12,4 +12,8 @@ if str(ROOT) not in sys.path:
 def isolated_home(tmp_path, monkeypatch):
     """Her test kendi geçici GÖKVATAN veri klasörünü kullanır; gerçek kullanıcı verisine dokunulmaz."""
     monkeypatch.setenv("GOKVATAN_HOME", str(tmp_path / "gokvatan"))
-    return tmp_path / "gokvatan"
+    yield tmp_path / "gokvatan"
+    # Arka planda kuyruğa alınan bildirimler bir sonraki testin klasörüne yazmasın
+    from cockpit_ai import notify
+    notify.wait_idle()
+    notify._recent_keys.clear()

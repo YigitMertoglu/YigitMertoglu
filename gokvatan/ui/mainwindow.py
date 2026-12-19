@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from tkinter import ttk
 from typing import Callable, Optional
 
+from cockpit_ai import notify
 from cockpit_ai.accounts import AccountStore
 from cockpit_ai.audit import AuditLog
 from cockpit_ai.permissions import Actor, AuthorizationError, require
@@ -37,6 +38,9 @@ from .scope import Scope
 TICK_MS = 500
 HEARTBEAT_S = 15
 POLICY_RELOAD_S = 30
+NOTIFY_CHECK_S = 30         # onaylanmayan bildirim yükseltme denetimi
+BADGE_S = 10                # bildirim sayacı yenileme
+ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace"}
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,8 @@ MODULES = [
     Module("records", "KAYIT VE GÖZETİM", "Kayıt merkezi",
            "Personel girişleri, acil durum, görüşme, operasyon ve denetim kayıtları.",
            ("comms.log", "records.logins", "records.emergency", "records.ops", "records.ai", "audit.view")),
+    Module("notifications", "KAYIT VE GÖZETİM", "Bildirimler",
+           "Size iletilen olay bildirimleri ve onay; e-posta bildirim kuralları ve sunucusu.", ()),
     Module("handover", "KAYIT VE GÖZETİM", "Vardiya devri",
            "Durum özeti, devreden notu ve devam eden işlerle PIN onaylı vardiya devir teslimi.", ("shift.handover",)),
     Module("security", "KAYIT VE GÖZETİM", "Güvenlik operasyon merkezi",
@@ -160,6 +166,8 @@ class MainWindow:
         self._last_hb = time.time()
         self._last_snapshot = 0.0
         self._last_static = time.time()
+        self._last_badge = 0.0
+        self._last_notify_check = time.time()
 
     def _show_idle(self) -> None:
         self._idle = ttk.Frame(self.root)
@@ -358,6 +366,11 @@ class MainWindow:
         elif mod.key == "records":
             from .records import RecordsCenter
             inner = RecordsCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "notifications":
+            from .notifications import NotificationsCenter
+            inner = NotificationsCenter(page, self)
             inner.pack(fill="both", expand=True)
             page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
         elif mod.key == "handover":
@@ -810,6 +823,7 @@ class MainWindow:
                 if self.has_permission("radar.view"):
                     self.tone.play("warning" if worst in ("RA", "LOSS", "MAYDAY_FUEL") else "caution")
                 self.ops.oplog.write(new[0].ident, "UYARI", {"level": worst, "text": new[0].text})
+                self._notify_alerts(new)
             if self.scope is not None and self.current == "console":
                 if now - self._last_static > 60:
                     self._last_static = now
@@ -856,6 +870,38 @@ class MainWindow:
                 self.session_id = self.sessions.open(self.actor)
         return False
 
+    def _notify_alerts(self, alerts) -> None:
+        flights = {f.ident: f for f in self.ops.data.flights}
+        for a in alerts:
+            cat = ALERT_NOTIFY.get(a.level)
+            if not cat:
+                continue
+            idents = a.ident.split("/")
+            info = "\n".join(f"Uçuş     : {f.ident} {f.callsign} ({f.model}) {f.origin}–{f.dest}, FL{f.altitude // 100:03d}"
+                              for f in (flights.get(i) for i in idents) if f)
+            notify.post(cat, f"{a.ident}:{a.level}", f"{a.ident} {a.title}",
+                        f"Uyarı    : {a.title}\nAyrıntı  : {a.text}\n{info}\nKaynak   : operasyon konsolu ({self.station})",
+                        a.ident, self.actor_id or "system")
+
+    def _count_notifications(self) -> None:
+        actor = self.actor
+        if actor is None:
+            return
+        try:
+            items = notify.unacknowledged(actor)
+        except Exception:
+            return
+        crit = any(n["level"] == "ACİL" for n in items)
+
+        def apply():
+            item = self.nav.get("notifications")
+            if item is not None and item.winfo_exists():
+                item.set_badge(str(len(items)) if items else "", T.WARNING if crit else T.CAUTION)
+        try:
+            self.root.after(0, apply)
+        except (RuntimeError, tk.TclError):
+            pass
+
     def _link_status(self) -> None:
         if self.lbl_link is not None and self.lbl_link.winfo_exists():
             text, color = station.status_text(self.store.store)
@@ -874,6 +920,14 @@ class MainWindow:
         station.StationDialog(self.root, self.actor_id, on_saved=saved)
 
     def _badges(self) -> None:
+        now = time.time()
+        item = self.nav.get("notifications")
+        if item is not None and now - self._last_badge >= BADGE_S:
+            self._last_badge = now
+            threading.Thread(target=self._count_notifications, daemon=True).start()
+        if now - self._last_notify_check >= NOTIFY_CHECK_S:
+            self._last_notify_check = now
+            notify.post_escalation_check()
         item = self.nav.get("console")
         if item is not None:
             n = len(self.ops.alerts)

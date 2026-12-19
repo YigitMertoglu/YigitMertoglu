@@ -26,8 +26,10 @@ from .records import FAIL_REASON, LOGIN_EVENTS
 REFRESH_MS = 10_000
 SEC_EVENTS = {"LOGIN_FAIL", "ACCOUNT_LOCKED", "SESSION_REVOKED", "POLICY_CHANGE", "FIREWALL_CHANGE", "ROLE_CHANGE",
               "ACCOUNT_CREATE", "ACCOUNT_DELETE", "ACCOUNT_DISABLE", "INCIDENT_SUSPEND", "BRIDGE_TOKEN_ROTATED",
-              "INTEGRITY_BASELINE", "BRIDGE_DENIED", "STATION_CONFIG", "HANDOVER_SIGNED"}
-SEC_TEXT = {"STATION_CONFIG": "İstasyon veri deposu değişti", "HANDOVER_SIGNED": "Vardiya devredildi",
+              "INTEGRITY_BASELINE", "BRIDGE_DENIED", "STATION_CONFIG", "HANDOVER_SIGNED",
+              "NOTIFY_RULES_CHANGE", "SMTP_CONFIG"}
+SEC_TEXT = {"STATION_CONFIG": "İstasyon veri deposu değişti", "NOTIFY_RULES_CHANGE": "Bildirim kuralları değişti",
+            "SMTP_CONFIG": "E-posta sunucusu ayarı değişti", "HANDOVER_SIGNED": "Vardiya devredildi",
             "POLICY_CHANGE": "Erişim politikası değişti", "FIREWALL_CHANGE": "Güvenlik duvarı kuralları değişti",
             "ROLE_CHANGE": "Rol değişikliği", "ACCOUNT_CREATE": "Yeni personel hesabı", "ACCOUNT_DELETE": "Hesap silindi",
             "ACCOUNT_DISABLE": "Hesap pasif", "INCIDENT_SUSPEND": "Hesap askıya alındı",

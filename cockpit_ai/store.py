@@ -29,9 +29,11 @@ from . import paths
 
 GENESIS = "0" * 64
 DOCS: dict[str, Callable[[], Path]] = {
-    "accounts": paths.accounts_file, "sessions": paths.sessions_file, "policy": paths.policy_file}
+    "accounts": paths.accounts_file, "sessions": paths.sessions_file, "policy": paths.policy_file,
+    "notify": paths.notify_rules_file}
 LOGS: dict[str, Callable[[], Path]] = {
-    "audit": paths.audit_file, "comms": paths.comms_file, "oplog": paths.oplog_file, "handover": paths.handover_file}
+    "audit": paths.audit_file, "comms": paths.comms_file, "oplog": paths.oplog_file, "handover": paths.handover_file,
+    "notify": paths.notify_file}
 
 
 class StoreError(Exception):

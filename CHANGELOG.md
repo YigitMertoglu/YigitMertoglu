@@ -5,11 +5,45 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 4.4 | 19.12.2026 | E-posta ile olay bildirimi, onay takibi ve üst kademeye iletme |
 | 4.3 | 19.12.2026 | Merkezi sunucu (çok istasyonlu çalışma), vardiya devir teslimi |
 | 4.2 | 18.12.2026 | Rol tabanlı modüller, kayıt merkezi, güvenlik operasyon merkezi, oturum güvenliği |
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 4.4 — E-posta ile olay bildirimi (19.12.2026)
+
+SMS yerine e-posta seçildi: kurumun mevcut e-posta sunucusu (Exchange / Microsoft 365, Google Workspace veya kurum
+içi SMTP) kullanılır, ek ücret veya operatör anlaşması gerekmez.
+
+- **Yeni Bildirimler modülü** (KAYIT VE GÖZETİM): herkes kendisine ve rolüne gelen bildirimleri görür ve
+  "Gördüm, onaylıyorum" ile onaylar; sol menüde onay bekleyen bildirim sayacı (ACİL varsa kırmızı).
+- **Bildirim üreten olaylar**: acil durum bildirimi, MINIMUM / MAYDAY FUEL, TCAS RA ve ayrım kaybı, divert kararı,
+  kısıtlı saha ihlali, hesap kilitlenmesi, program bütünlüğü bozulması, istasyon veri deposu değişikliği,
+  vardiya devri (varsayılan kapalı). İleti; uçuş, rota, seviye, ayrıntı, istasyon ve referans numarası içerir.
+- **Bildirim kuralları** (yalnızca Sistem Yöneticisi, yeni `notify.manage` izni): her olay türü için aç / kapat,
+  hangi rollere gideceği, ek adresler (ör. itfaiye, sağlık birimi), üst kademeye iletilip iletilmeyeceği;
+  her satırda "e-postası tanımlı personel / toplam" göstergesi. Kurallar tüm istasyonlarda ortaktır.
+- **Onay takibi ve üst kademeye iletme**: ACİL bildirim belirlenen sürede (varsayılan 5 dk) kimse tarafından
+  onaylanmazsa üst kademe rollerine (varsayılan Sistem Yöneticisi) "ONAYLANMADI" başlığıyla bir kez iletilir.
+- **Tekrar engelleme**: aynı olay belirlenen süre (varsayılan 15 dk) içinde tekrar gönderilmez; birden fazla
+  istasyon aynı uyarıyı görse de tek ileti gider.
+- **Kayıt**: her bildirim, gönderim sonucu, onay ve yükseltme hash zincirli bildirim kaydına yazılır
+  ("kime, ne zaman haber verildi, kim gördü" sorusunun cevabı). Gönderilemeyen ileti hata nedeniyle görünür.
+- **E-posta sunucusu ayarı**: sunucu, port, STARTTLS / SSL, kullanıcı, parola, gönderen; deneme iletisi gönderme.
+  Parola yalnızca o istasyonda, yalnızca sahibine okunur dosyada tutulur; merkezi sunucuya ve denetim kaydına
+  yazılmaz. Şifresiz bağlantıda uyarı verilir.
+- **Gizlilik**: alıcılar birbirini görmez (gizli alıcı); denetim kaydında e-posta adresleri maskelenir
+  (a***@kurum.gov.tr).
+- **Personel ve erişim**: personele kurumsal e-posta alanı (yeni personel formunda ve "E-posta adresi…" düğmesi),
+  listede e-posta sütunu.
+- Arayüz ve operasyon döngüsü e-posta sunucusunu hiçbir zaman beklemez (gönderim arka planda yapılır).
+- Bildirim kuralları ve e-posta sunucusu değişiklikleri denetim kaydına, tehdit analizine ve genel bakış olay
+  akışına düşer.
+- 8 yeni test (toplam **103**).
 
 ---
 

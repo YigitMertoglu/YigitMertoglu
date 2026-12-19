@@ -12,6 +12,7 @@ from typing import Optional
 from avionics import airports as avair
 from avionics import geo as avgeo
 from avionics.airspace import check_route
+from cockpit_ai import notify
 
 from .. import __version__
 from ..config import BUILTIN_FLIGHT_IDS, CATEGORIES, PHASE_TEXT, STATUS_TEXT, ZONES, type_code
@@ -471,6 +472,13 @@ class OperationsWindow(T.Dialog):
             self.app.ops.oplog.write(f.ident, "ACIL_DURUM", {
                 "type": operation["incident_type"], "severity": operation["severity"],
                 "landing": operation["landing_site"], "operator": self.app.actor_id})
+            notify.post("emergency", f"{f.ident}:{operation['incident_type']}",
+                        f"{f.ident} {f.callsign} acil durum: {operation['incident_type']}",
+                        f"Uçuş     : {f.ident} {f.callsign} ({f.model})\nRota     : {f.origin} – {f.dest}\n"
+                        f"Olay     : {operation['incident_type']}  (önem: {operation['severity']})\n"
+                        f"İniş     : {operation['landing_site']}\nBildiren : {self.app.actor.full_name} "
+                        f"({self.app.actor_id})\nNot      : {operation['ops_note'] or operation['captain_note'] or '—'}",
+                        f.ident, self.app.actor_id)
         elif kind == "DELAY":
             f.status = "DELAYED"
         elif kind == "COMPLETED":
