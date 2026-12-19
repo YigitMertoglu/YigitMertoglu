@@ -14,9 +14,11 @@ from cockpit_ai.accounts import AccountStore
 from cockpit_ai.audit import AuditLog
 from cockpit_ai.comms import CommsLog
 from cockpit_ai.firewall import FirewallConfig
+from cockpit_ai.permissions import role_label
 from cockpit_ai.policy import SecurityPolicy
 from cockpit_ai.sessions import SessionRegistry
 
+from .. import handover
 from ..models import describe_record, is_emergency
 from . import theme as T
 from .records import FAIL_REASON, LOGIN_EVENTS
@@ -24,8 +26,9 @@ from .records import FAIL_REASON, LOGIN_EVENTS
 REFRESH_MS = 10_000
 SEC_EVENTS = {"LOGIN_FAIL", "ACCOUNT_LOCKED", "SESSION_REVOKED", "POLICY_CHANGE", "FIREWALL_CHANGE", "ROLE_CHANGE",
               "ACCOUNT_CREATE", "ACCOUNT_DELETE", "ACCOUNT_DISABLE", "INCIDENT_SUSPEND", "BRIDGE_TOKEN_ROTATED",
-              "INTEGRITY_BASELINE", "BRIDGE_DENIED"}
-SEC_TEXT = {"POLICY_CHANGE": "Erişim politikası değişti", "FIREWALL_CHANGE": "Güvenlik duvarı kuralları değişti",
+              "INTEGRITY_BASELINE", "BRIDGE_DENIED", "STATION_CONFIG", "HANDOVER_SIGNED"}
+SEC_TEXT = {"STATION_CONFIG": "İstasyon veri deposu değişti", "HANDOVER_SIGNED": "Vardiya devredildi",
+            "POLICY_CHANGE": "Erişim politikası değişti", "FIREWALL_CHANGE": "Güvenlik duvarı kuralları değişti",
             "ROLE_CHANGE": "Rol değişikliği", "ACCOUNT_CREATE": "Yeni personel hesabı", "ACCOUNT_DELETE": "Hesap silindi",
             "ACCOUNT_DISABLE": "Hesap pasif", "INCIDENT_SUSPEND": "Hesap askıya alındı",
             "BRIDGE_TOKEN_ROTATED": "Köprü token'ı yenilendi", "INTEGRITY_BASELINE": "Bütünlük taban çizgisi alındı",
@@ -141,6 +144,8 @@ class Overview(ttk.Frame):
             spec.append(("chain", "Denetim kaydı zinciri", "records:audit" if can("records.logins") else None))
         if can("admin.users"):
             spec.append(("staff", "Personel", "personnel"))
+        if can("shift.handover"):
+            spec.append(("handover", "Son vardiya devri", "handover:new"))
         spec.append(("session", "Oturumunuz", None))
         per_row = 5
         for i, (key, title, target) in enumerate(spec):
@@ -226,6 +231,15 @@ class Overview(ttk.Frame):
             locked = sum(1 for a in accs if store.is_locked(a.staff_id))
             pas = sum(1 for a in accs if not a.active)
             t["staff"].set(str(len(accs)), f"{locked} kilitli · {pas} pasif", T.TEXT, T.WARNING if locked else None)
+        if "handover" in t:
+            last = handover.last_record(None if app.has_permission("records.handover") else app.actor.role)
+            if last:
+                hrs = (now - (_ts(last.get("ts")) or now)).total_seconds() / 3600
+                t["handover"].set(_ts(last.get("ts")).strftime("%H:%M") if _ts(last.get("ts")) else "—",
+                                  f"{last.get('from_name', '')} → {last.get('to_name', '')}"[:34],
+                                  T.TEXT, T.CAUTION if hrs > 12 else None)
+            else:
+                t["handover"].set("—", "bu rol için devir kaydı yok")
         mins = int((now.timestamp() - app.session_started) // 60)
         t["session"].set(f"{mins // 60:02d}:{mins % 60:02d}", f"oturum {app.session_id} · {app.station}")
         self._feed(rows, oprows, comms)
@@ -244,6 +258,10 @@ class Overview(ttk.Frame):
                         txt = f"{r.get('actor')}: hesap kilitlendi"
                     elif ev == "SESSION_REVOKED":
                         txt = f"{d.get('staff_id')}: oturum sonlandırıldı ({r.get('actor')})"
+                    elif ev == "HANDOVER_SIGNED":
+                        txt = f"Vardiya devri: {r.get('actor')} → {d.get('to')} ({role_label(d.get('role', ''))})"
+                    elif ev == "STATION_CONFIG":
+                        txt = f"{d.get('host')}: veri deposu {d.get('mode')} olarak değiştirildi ({r.get('actor')})"
                     else:
                         txt = f"{SEC_TEXT.get(ev, ev)} — {r.get('actor')}" + (f" → {d['staff_id']}" if d.get("staff_id") else "")
                     tag = "RA" if ev in ("ACCOUNT_LOCKED", "INCIDENT_SUSPEND") else ("TA" if ev in ("LOGIN_FAIL", "BRIDGE_DENIED") else "")

@@ -82,7 +82,8 @@ def test_workstation_allowlist_blocks_other_stations():
 def test_pin_expiry_forces_change():
     s = AccountStore()
     s.create("1001", "Kişi", "ops", "582047")
-    s.accounts["1001"].pin_changed = (datetime.now() - timedelta(days=400)).isoformat(timespec="seconds")
+    old = (datetime.now() - timedelta(days=400)).isoformat(timespec="seconds")
+    s._txn(lambda: setattr(s.accounts["1001"], "pin_changed", old))
     s.authenticate("1001", "582047")
     assert s.accounts["1001"].must_change_pin
     s.change_pin("1001", "582047", "691358")

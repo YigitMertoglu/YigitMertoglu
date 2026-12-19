@@ -1,9 +1,13 @@
-# GÖKVATAN v4.2 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.3 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
 v4.0 ile v3.3'ün görsel radarı korunmuş, altına test edilmiş bir **havacılık hesap çekirdeği (`avionics/`)**
 ve **güvenli erişim / yapay zekâ katmanı (`cockpit_ai/`)** eklenmiştir.
+
+v4.3 ile birden fazla istasyonun aynı hesapları, oturumları ve kayıtları paylaştığı **merkezi sunucu** ve
+PIN onaylı **vardiya devir teslimi** eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
+projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
 > sistemleri ve üretici dokümanları esas alınmalıdır. Nihai karar yetkili personelindir.
@@ -43,6 +47,8 @@ Balıkesir yerine Batman (`BAL`) kodu kullanılıyordu.
    - `GÖKVATAN Operasyon Konsolu (main.py)` — ana uygulama
    - `Personel Yönetimi (admin_app.py)` — hesap yönetimi
    - `Localhost Köprüsü (cockpit_bridge.py)` — EFB/tablet API'si
+   - `Merkezi Sunucu (gokvatan_server.py)` — çok istasyonlu çalışma için ortak veri sunucusu
+   - `İstasyon / Sunucu Bağlantı Ayarı` — istasyonu yerel moda veya merkezi sunucuya bağlar
    - `Konsol + Köprü birlikte`
    - `Testler (pytest)` — ya da Test Explorer (deney şişesi simgesi)
 
@@ -89,6 +95,7 @@ teknik ekip teknik modül, yer hizmetleri yer hizmetleri modülü). Modüller ar
 | Teknik ve bakım | ● | | | | ● | | |
 | Yer hizmetleri | ● | | | | | ● | |
 | Kayıt merkezi | tümü | acil durum, operasyon, kendi görüşmeleri | kendi görüşmeleri | acil durum, kendi görüşmeleri | kendi görüşmeleri | kendi görüşmeleri | personel girişleri, asistan sorguları, denetim, kendi görüşmeleri |
+| Vardiya devri | tüm roller | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü |
 | Güvenlik operasyon merkezi | ● | | | | | | ● |
 | Personel ve erişim | ● | | | | | | |
 | Operasyon asistanı | ● | ● | ● | ● | ● | ● | ● |
@@ -109,6 +116,15 @@ personelin açık oturumları kapatılır; yeni yetkiler bir sonraki girişte ge
 - **Operasyon kaydı**, **Asistan sorguları** (gizlilik gereği yalnızca kim / ne zaman / rol) ve **Denetim kaydı**.
   Her dışa aktarım denetim kaydına yazılır.
 
+### Vardiya devri
+Vardiyayı bırakan personel **Vardiya devri** modülünde rolünün yetkili olduğu kaynaklardan otomatik derlenen
+durum özetini görür: aktif uyarılar, etkin hava sahası kısıtlamaları, vardiya içindeki acil durumlar, rötarlı /
+olağan dışı uçuşlar, öncelikli ve acil görüşmeler, güvenlik bulguları (yalnızca güvenlik yetkisi olanlar).
+Özet, bu rolün son devrinden (yoksa son 8 saatten) bu yana olan olayları kapsar. Devreden notunu ve devam eden
+işleri yazar; **devralan personel aynı rolde olmalı ve kendi sicil no + PIN'i ile onay verir**. Devir hash
+zincirli kayda yazılır (değiştirilemez), denetim kaydına `HANDOVER_SIGNED` düşer ve imza alanlı A4 **PDF tutanak**
+üretilir. Personel kendi rolünün devir geçmişini, Sistem Yöneticisi tüm rollerinkini görür.
+
 ### Güvenlik operasyon merkezi
 - **Durum**: denetim ve görüşme kaydı zincirleri, program bütünlüğü, güvenlik duvarı, açık oturum, başarısız
   giriş, kilitli / askıdaki hesap göstergeleri ve **tehdit bulguları** (kaba kuvvet, sicil taraması, hesap
@@ -128,11 +144,41 @@ kapanır. Belirlenen süre işlem yapılmazsa ekran kilitlenir (Ctrl+L ile elle 
 pencereler gizlenir, operasyon ve uyarı izleme arka planda sürer, kilit PIN ile açılır. Genel bakış sayfası
 personelin önceki giriş zamanını, istasyonunu ve arada yapılan başarısız denemeleri gösterir.
 
+## Merkezi sunucu (çok istasyonlu çalışma)
+
+Varsayılan **yerel modda** her bilgisayar kendi verisini tutar. Birden fazla operasyon konsolu (kule, harekât,
+yer hizmetleri, güvenlik birimi) aynı personel hesaplarını, açık oturumları, güvenlik politikasını ve kayıtları
+paylaşacaksa havalimanı iç ağında bir bilgisayarda **merkezi sunucu** çalıştırılır:
+
+```bash
+python gokvatan_server.py --add-station OPS-01      # istasyon anahtarı üretir (yalnızca bir kez gösterilir)
+python gokvatan_server.py --import-local            # (isteğe bağlı) bu bilgisayardaki yerel verileri aktarır
+python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key
+python gokvatan_server.py --list-stations           # istasyonlar ve son bağlantı zamanları
+python gokvatan_server.py --remove-station OPS-01   # çalınan / emekli istasyonun anahtarını iptal eder
+```
+
+Her istasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (Sistem Yöneticisi veya güvenlik yetkisi) ya da
+oturum açmadan `python main.py --istasyon` ile sunucu adresi, istasyon anahtarı ve gerekirse kök sertifika
+girilir; *Bağlantıyı sına* ile anahtar doğrulanır, uygulama yeniden başlatılır.
+
+- **Ortak veri**: hesaplar, açık oturumlar ve erişim politikası sürüm kontrollü belgelerdir; iki istasyon aynı
+  anda değiştirirse işlem son sürüm üzerinden yeniden denenir (kayıp güncelleme olmaz). Bir istasyondan
+  uzaktan sonlandırılan oturum diğer istasyonda 15 sn içinde kapanır.
+- **Kayıtlar** (denetim, görüşme, operasyon, vardiya devri) sunucuda tutulur; hash zincirini sunucu hesaplar ve
+  her kayda gönderen istasyonun adını ekler.
+- **Güvenlik**: her istasyonun ayrı anahtarı vardır (sunucuda yalnızca SHA-256 özeti tutulur); TLS 1.2+ ile
+  çalışır; istek boyutu sınırlıdır; istasyon ayarı değişikliği denetim kaydına ve tehdit analizine düşer.
+- **Bağlantı kesilirse** uygulama donmaz: girişler son bilinen hesap kopyasıyla doğrulanır (`OFFLINE_AUTH`),
+  yeni kayıtlar istasyonda kuyruğa alınır ve bağlantı gelince sırasıyla gönderilir. Hesap ve politika
+  değişiklikleri bağlantı gelene kadar yapılamaz. Üst şeritte *Yerel mod / Sunucu: bağlı / Sunucu: çevrimdışı —
+  N kayıt bekliyor* göstergesi bulunur. İstasyon anahtarı iptal edilmişse oturum açılamaz.
+
 ## Operasyon konsolu
 
 Arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre tasarlanmıştır:
 
-- **Üst şerit**: açık modül, UTC (Z) ve yerel saat, oturumdaki personel, Kilitle / Oturumu kapat.
+- **Üst şerit**: açık modül, UTC (Z) ve yerel saat, sunucu bağlantı durumu, oturumdaki personel, Kilitle / Oturumu kapat.
 - **Menü çubuğu** (Dosya · Modüller · Görünüm · Operasyon · Yardım) ve klavye kısayolları
   (Ctrl+1…9 modüller, Ctrl+L kilit, Ctrl+G görüşme kaydı, Ctrl+N yeni plan, Ctrl+E düzenle, Ctrl+R rapor,
   F2 asistan, F3 emniyet araçları, F4 operasyon kaydı, Home bölgeyi sığdır).
@@ -178,20 +224,24 @@ bir paylaşılır. Örnek istekler için `bridge.http` dosyasını VS Code REST 
 ## Proje yapısı
 
 ```
-main.py              Giriş noktası
+main.py              Giriş noktası (--istasyon: bağlantı ayarı)
+gokvatan_server.py   Merkezi sunucu giriş noktası
 gokvatan/            Uygulama paketi
   config.py          Dizinler, kategoriler, kısıtlı sahalar, başlangıç verileri
   models.py          Model / Flight / DataMgr / OperationLog
   ops.py             Simülasyon + trafik / yakıt / saha izleme ve uyarılar (arayüzsüz, test edilebilir)
   reporting.py       PDF uçuş operasyon raporu ve yazdırma
   passenger.py       SHY-YOLCU yolcu hakları hesaplayıcısı
+  handover.py        Vardiya devir teslimi: durum özeti, PIN onayı, PDF tutanak
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
-                     records (kayıt merkezi), security (güvenlik merkezi), dialogs, safety
+                     records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),
+                     station (istasyon / sunucu bağlantısı), dialogs, safety
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)
-cockpit_ai/          Erişim, roller (permissions), hesaplar, güvenlik politikası (policy), oturumlar (sessions),
+cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı kuyruk), merkezi sunucu (server),
+                     erişim, roller (permissions), hesaplar, güvenlik politikası (policy), oturumlar (sessions),
                      görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
                      tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli
 tests/               pytest birim + entegrasyon testleri
@@ -199,7 +249,7 @@ tests/               pytest birim + entegrasyon testleri
 bridge.http          Köprü API'si için hazır istekler
 ```
 
-Veriler: hesaplar, denetim kaydı ve canlı durum `~/GOKVATAN` (Windows: `Belgeler\GOKVATAN`) altında,
+Veriler (yerel modda): hesaplar, denetim kaydı ve canlı durum `~/GOKVATAN` (Windows: `Belgeler\GOKVATAN`) altında,
 uçuş/model/firma ayarları ve PDF raporlar uygulama klasöründe (yazılamıyorsa kullanıcı klasöründe) tutulur.
 `GOKVATAN_HOME` ortam değişkeniyle tüm veri klasörü değiştirilebilir.
 

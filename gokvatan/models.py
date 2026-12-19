@@ -97,33 +97,39 @@ def airport_validation_message(value: str) -> Optional[str]:
     return f"{raw}: meydan kaydı bulunamadı. IATA kodu girin."
 
 
+def _register_paths() -> None:
+    """Yerel modda operasyon kaydı uygulamanın log klasöründe tutulur (v4.1 ile aynı dosya)."""
+    from cockpit_ai import store
+    store.LOGS["oplog"] = lambda: dirs().logs / "operasyon_kayitlari.jsonl"
+
+
+_register_paths()
+
+
 class OperationLog:
-    """Uçuş bazlı operasyon olayları (JSON Lines)."""
+    """Uçuş bazlı operasyon olayları. Merkezi sunucu modunda tüm istasyonlar aynı kaydı paylaşır;
+    kayıtlar hash zinciriyle bağlanır."""
 
     def __init__(self, path: Optional[Path] = None):
-        self.path = path or (dirs().logs / "operasyon_kayitlari.jsonl")
+        from cockpit_ai.store import LocalStore, get_store
+        self.store = LocalStore(log_paths={"oplog": path}) if path else get_store()
+        self.path = self.store.log_path("oplog") if isinstance(self.store, LocalStore) else None
 
     def write(self, flight_id: str, action: str, details: Optional[dict] = None) -> None:
         rec = {"timestamp": datetime.now().isoformat(timespec="seconds"), "flight_id": flight_id,
-               "action": action, "details": details or {}}
+               "action": action, "details": json.loads(json.dumps(details or {}, default=str))}
         try:
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
-        except OSError:
+            self.store.append("oplog", rec)
+        except Exception:
             pass
 
     def tail(self, limit: int = 80) -> list[dict]:
         """Son `limit` kayıt; limit=0 tüm kayıtlar."""
-        if not self.path.exists():
+        try:
+            rows = [r for r in self.store.read("oplog") if "action" in r]
+        except Exception:
             return []
-        out = []
-        rows = self.path.read_text("utf-8", errors="ignore").splitlines()
-        for row in (rows[-limit:] if limit else rows):
-            try:
-                out.append(json.loads(row))
-            except json.JSONDecodeError:
-                pass
-        return out
+        return rows[-limit:] if limit else rows
 
 
 class DataMgr:

@@ -1,6 +1,6 @@
 [project]
 name = "gokvatan"
-version = "4.2.0"
+version = "4.3.0"
 description = "GÖKVATAN — Uçuş Operasyon ve Emniyet Karar Destek Sistemi"
 requires-python = ">=3.11"
 

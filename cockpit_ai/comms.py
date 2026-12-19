@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from . import paths
 from .audit import AuditLog
 from .permissions import Actor, require
 
@@ -26,7 +25,7 @@ class CommsError(ValueError):
 
 class CommsLog:
     def __init__(self, path: Optional[Path] = None, audit: Optional[AuditLog] = None):
-        self.log = AuditLog(path or paths.comms_file())
+        self.log = AuditLog(path, log="comms") if path else AuditLog(log="comms")
         self.audit = audit or AuditLog()
 
     def record(self, actor: Actor, channel: str, direction: str, party: str, subject: str, summary: str,

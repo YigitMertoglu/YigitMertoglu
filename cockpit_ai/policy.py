@@ -56,17 +56,26 @@ class SecurityPolicy:
     # ------------------------------------------------------------ dosya
     @classmethod
     def load(cls, path: Optional[Path] = None) -> "SecurityPolicy":
-        path = path or paths.policy_file()
-        try:
-            raw = json.loads(path.read_text("utf-8"))
-        except (OSError, json.JSONDecodeError):
+        """path verilmezse istasyon deposundan (yerel / merkezi sunucu) okunur."""
+        if path:
+            try:
+                raw = json.loads(Path(path).read_text("utf-8"))
+            except (OSError, json.JSONDecodeError):
+                raw = None
+        else:
+            from .store import get_store
+            try:
+                raw = get_store().get("policy")[0]
+            except Exception:
+                raw = None
+        if not isinstance(raw, dict):
             return cls()
         known = {f.name for f in fields(cls)}
         pol = cls(**{k: v for k, v in raw.items() if k in known})
         try:
             pol.validate()
         except PolicyError:
-            return cls()          # bozuk/elle değiştirilmiş dosya: güvenli varsayılanlar
+            return cls()          # bozuk/elle değiştirilmiş kayıt: güvenli varsayılanlar
         return pol
 
     def validate(self) -> None:
@@ -88,10 +97,16 @@ class SecurityPolicy:
     def save(self, by: str, audit=None, path: Optional[Path] = None) -> dict:
         """Kaydeder ve değişen alanları {alan: [eski, yeni]} olarak döndürür."""
         self.validate()
-        path = path or paths.policy_file()
         old = SecurityPolicy.load(path)
         diff = {k: [getattr(old, k), v] for k, v in asdict(self).items() if getattr(old, k) != v}
-        paths.write_json_atomic(path, asdict(self))
+        if path:
+            paths.write_json_atomic(Path(path), asdict(self))
+        else:
+            from .store import Offline, get_store
+            try:
+                get_store().update("policy", lambda _old: asdict(self))
+            except Offline:
+                raise PolicyError("Merkezi sunucuya ulaşılamıyor; politika bağlantı gelince değiştirilebilir.") from None
         if audit is not None and diff:
             audit.write(by, "POLICY_CHANGE", {k: f"{a} -> {b}" for k, (a, b) in diff.items()})
         return diff

@@ -1,0 +1,170 @@
+# GÖKVATAN — Proje özeti (yeni sohbet için)
+
+Bu belge, projeyi hiç görmemiş birine (veya yeni bir yapay zekâ sohbetine) GÖKVATAN'ı tek seferde anlatmak için
+yazılmıştır. Yeni sohbete başlarken bu dosyanın tamamını yapıştırmanız yeterlidir. Ayrıntılı sürüm geçmişi
+`CHANGELOG.md`, kullanım kılavuzu `README.md` dosyasındadır.
+
+---
+
+## 1. Proje nedir?
+
+**GÖKVATAN — Uçuş Operasyon ve Emniyet Karar Destek Sistemi**, bir havalimanında veya uçuş harekât merkezinde
+çalışan personelin kullanacağı bir masaüstü uygulamasıdır. Türkiye hava sahasındaki yolcu, kargo, askerî ve genel
+havacılık uçuşlarını ATC tarzı bir radar ekranında izler; çarpışma riski, yakıt, kısıtlı saha, hava durumu, kuş
+çarpması, ekip yorgunluğu ve motor sağlığı için uyarı ve karar desteği verir. Personel sicil numarası ve PIN ile
+girer; herkes yalnızca rolünün izin verdiği modülleri görür. Tüm önemli işlemler kurcalanmaya dayanıklı (hash
+zincirli) kayıtlara yazılır.
+
+Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir.
+
+**Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
+Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
+
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **4.3.0**.
+
+## 2. Nereden nereye geldi?
+
+- **v3.3** (ekibin orijinal sürümü): tek dosyalık `main.py`, görsel radar, rota için kara yolu servisi (OSRM),
+  eksik `cockpit_ai` paketi, birkaç arayüz hatası.
+- **v4.0**: test edilmiş havacılık hesap çekirdeği `avionics/` ve güvenli erişim katmanı `cockpit_ai/` yazıldı;
+  proje VS Code projesine dönüştürüldü.
+- **v4.1**: "yapay zekâ ile yapılmış" görüntüsü tamamen kaldırıldı; gerçek operasyon konsollarına benzeyen sade,
+  koyu gri, ciddi bir arayüz ve çevrimdışı vektör harita yapıldı; kod `gokvatan/` paketine bölündü.
+- **v4.2**: rol tabanlı modüller, Genel bakış, Kayıt merkezi, Güvenlik operasyon merkezi, oturum güvenliği.
+- **v4.3**: birden fazla istasyonun ortak çalıştığı **merkezi sunucu** ve PIN onaylı **vardiya devir teslimi**.
+
+## 3. Teknoloji
+
+- **Python 3.11+**, arayüz **Tkinter / ttk** (clam teması üzerine kendi koyu gri temamız, `gokvatan/ui/theme.py`).
+- PDF için **reportlab** (DejaVu Sans ile Türkçe karakter), görüntü için **pillow**; ses opsiyonel.
+- Merkezi sunucu yalnızca standart kütüphane: `http.server` (ThreadingHTTPServer) + **SQLite** (WAL) + `ssl`.
+- `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
+- Testler **pytest** (95 test). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+  Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
+
+## 4. Klasör yapısı
+
+```
+main.py                 Uygulamayı başlatır (python main.py; --istasyon ile bağlantı ayarı)
+gokvatan_server.py      Merkezi sunucu
+admin_app.py            Personel yönetimi (arayüz + komut satırı)
+cockpit_bridge.py       Localhost köprüsü (EFB / tablet için token korumalı REST API)
+avionics/               Havacılık hesap çekirdeği
+  conflict.py           STCA + TCAS-II (CPA, tau, TA/RA, koordineli manevra)
+  fuel.py               ICAO Annex 6 yakıt planı, MINIMUM / MAYDAY FUEL
+  routing.py            A* havacılık rotası (NOTAM tamponu, kuş koridoru, rüzgar)
+  airspace.py           Kısıtlı sahalar (dikey limit, aktiflik saati, segment ihlali)
+  diversion.py          Acil durum meydan sıralaması
+  weather.py            METAR çözümleme, pist rüzgarı, yoğunluk irtifası
+  birdstrike.py, fatigue.py (EASA FTL), health.py (motor trend), sim.py (kinematik simülasyon), airports.py, geo.py
+cockpit_ai/             Erişim, güvenlik ve veri katmanı
+  store.py              Veri deposu: LocalStore (dosya) / RemoteStore (sunucu, çevrimdışı kuyruk)
+  server.py             Merkezi sunucu (ServerDB, HTTP API, istasyon anahtarları, CLI)
+  permissions.py        İzinler (PERMISSIONS) ve roller (ROLES)
+  accounts.py           Hesaplar, PBKDF2 PIN, kilitlenme, PIN ömrü, çevrimdışı doğrulama
+  audit.py              Hash zincirli denetim kaydı
+  policy.py             Erişim politikası (deneme sınırı, kilit, ekran kilidi, oturum süresi, istasyonlar)
+  sessions.py           Açık oturumlar, heartbeat, uzaktan sonlandırma
+  comms.py              Hash zincirli görüşme kaydı
+  firewall.py, bridge.py  Köprü güvenlik duvarı ve localhost köprüsü
+  integrity.py          Program dosyalarının SHA-256 taban çizgisi
+  threats.py            Denetim kaydından tehdit bulguları
+  engine.py             Operasyon asistanı (deterministik + isteğe bağlı yerel Ollama)
+  ui.py, admin_gui.py, admin.py   Giriş ekranı, kilit ekranı, PIN değişikliği, personel paneli
+gokvatan/               Uygulama
+  config.py             Dizinler, kategoriler, kısıtlı sahalar, başlangıç verileri
+  models.py             Flight, DataMgr, OperationLog (operasyon kaydı)
+  ops.py                OpsEngine: simülasyon + trafik / yakıt / saha izleme (arayüzsüz)
+  handover.py           Vardiya devri: durum özeti, PIN onayı, PDF tutanak
+  reporting.py          PDF uçuş operasyon raporu, yazdırma
+  passenger.py          SHY-YOLCU yolcu hakları; mapdata.py çevrimdışı harita; sound.py uyarı tonu
+  ui/                   theme, mainwindow (kabuk + konsol), overview, scope (harita), records, security,
+                        handover, station, dialogs, safety
+tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_gokvatan, test_security,
+                        test_server, test_handover)
+.vscode/                Çalıştırma / hata ayıklama / görev / test ayarları
+```
+
+## 5. Roller ve modüller
+
+Roller: **Sistem Yöneticisi** (admin, tüm yetkiler), **Uçuş Harekât Uzmanı** (ops), **Kaptan Pilot** (captain),
+**Hava Trafik Kontrolörü** (atc), **Teknik Ekip** (technical), **Yer Hizmetleri** (ground),
+**Siber Güvenlik** (cybersecurity). İzinler `cockpit_ai/permissions.py` içindedir; arayüz modül görünürlüğünü,
+çekirdek ise işlemin kendisini (`require`) denetler.
+
+Modüller (sol gezinme çubuğu):
+- **Genel bakış** — role göre göstergeler, modül kartları, son olaylar. Yönetici girişte buraya düşer.
+- **Operasyon konsolu** — radar, trafik listesi, seçili uçuş, aktif uyarılar, operasyon kaydı (atc, captain, ops, admin).
+- **Emniyet merkezi** — yakıt planı, METAR, divert, TCAS / STCA, kuş riski, FTL.
+- **Teknik ve bakım**, **Yer hizmetleri** — motor izleme; yolcu hakları ve rötar.
+- **Kayıt merkezi** — personel girişleri, acil durum, görüşme, operasyon, asistan sorguları, denetim kaydı.
+  Personel kendi görüşmelerini, yönetici herkesinkini görür.
+- **Vardiya devri** — otomatik durum özeti + not + devam eden işler; devralan aynı rolde ve PIN'iyle onaylar;
+  hash zincirli kayıt ve PDF tutanak. Kendi rolünün geçmişi; yönetici tüm rolleri görür.
+- **Güvenlik operasyon merkezi** — tehdit analizi, oturumlar, köprü güvenlik duvarı, erişim politikası,
+  program bütünlüğü, yetki matrisi (siber güvenlik + yönetici). Siber güvenlik personel açamaz, operasyon
+  verisini göremez.
+- **Personel ve erişim** — hesap, rol, PIN yönetimi (yalnızca yönetici).
+- **Operasyon asistanı** — rol yetkili karar destek komutları.
+
+Oturum güvenliği: istasyon adıyla oturum kaydı, 15 sn heartbeat, uzaktan sonlandırma, ekran kilidi, azami oturum
+süresi, geçici PIN'in ilk girişte değiştirilmesi, PIN ömrü, mesai dışı / yetkisiz istasyon tespiti.
+
+## 6. Veri ve merkezi sunucu mimarisi
+
+Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
+- **Belgeler** (`accounts`, `sessions`, `policy`): sürüm numaralı; `get` → (veri, sürüm), `put(veri, sürüm)`
+  sürüm uyuşmazsa `Conflict`; `update(fn)` çakışmada otomatik yeniden dener.
+- **Kayıtlar** (`audit`, `comms`, `oplog`, `handover`): yalnızca eklenir, her kayıt öncekinin hash'ine bağlıdır
+  (`prev`, `hash` = SHA-256(prev + sıralı JSON)); `verify_rows` zinciri doğrular.
+
+**Yerel mod** (varsayılan): `LocalStore`, veriler `~/GOKVATAN` (Windows: `Belgeler\GOKVATAN`) altında JSON / JSONL.
+`GOKVATAN_HOME` ortam değişkeni veri klasörünü değiştirir (testler bunu kullanır).
+
+**Sunucu modu**: `config/station.json` içinde `{"mode": "server", "url", "key", "ca"}` varsa `RemoteStore`
+kullanılır. Sunucu API'si: `GET /v1/health`, `GET|PUT /v1/doc/<ad>`, `GET|POST /v1/log/<ad>?after=N`;
+`X-Station-Key` başlığı zorunlu. Hash zincirini sunucu hesaplar ve kayda `station` ekler. Bağlantı yoksa belgeler
+istasyondaki önbellekten okunur (sürüm `"cevrimdisi"`, yazma engellenir), kayıtlar `gonderilecek.jsonl`
+kuyruğuna yazılır; arka plan iş parçacığı sunucuyu 10 sn'de bir yoklar ve kuyruğu gönderir. Anahtar reddedilirse
+(`denied`) giriş engellenir.
+
+## 7. Çalıştırma
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python main.py                                          # ilk açılışta Sistem Yöneticisi kurulumu
+python -m pytest -q                                     # testler
+python gokvatan_server.py --add-station OPS-01          # sunucu: istasyon anahtarı
+python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key
+python main.py --istasyon                               # istasyonu sunucuya bağla
+```
+
+VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını seçin.
+
+## 8. Çalışma kuralları (yeni sohbette de geçerli)
+
+- **Dil**: arayüz, mesajlar, kayıt açıklamaları, belgeler ve commit mesajları **Türkçe**. Kod tanımlayıcıları
+  İngilizce olabilir.
+- **Tasarım**: gerçek havalimanı personelinin kullanacağı ciddiyette, sade ve profesyonel. **Emoji yok**, süs
+  yok, "yapay zekâ ile yapılmış" izlenimi veren kart / gradyan / maskot yok. Ortak tema (`theme.py`): koyu gri
+  zemin, `T.Dialog`, `T.Tile`, `T.tree`, `T.section`, `T.page_header`, `T.form_grid`. Uyarı renkleri:
+  OK yeşil, CAUTION amber, WARNING kırmızı.
+- **Güvenlik**: her yeni işlem bir izinle korunur (`require`) ve denetim kaydına yazılır; hassas içerik (PIN,
+  görüşme metni) denetim kaydına yazılmaz; en az yetki ilkesi.
+- **Test**: her yeni modül için pytest testi; arayüz değişiklikleri `xvfb-run` altında ekran görüntüsüyle
+  kontrol edilir. PBKDF2 gibi yavaş işlemler arayüzü dondurmamak için iş parçacığında yapılır.
+- **Git**: dal `claude/modest-hopper-ca0zy5`; pull request yalnızca istenirse. Oluşturulan zip dosyaları depoya
+  eklenmez.
+
+## 9. Sonraki adım fikirleri
+
+1. **Olay bildirimi / SMS ve e-posta**: acil durum, MAYDAY FUEL, TCAS RA veya hesap kilitlenmesinde ilgili
+   birime otomatik bildirim (kurum SMS ağ geçidi, SMTP), bildirim onay takibi.
+2. **NOTAM yönetimi**: NOTAM'ları sisteme girme / içe aktarma, kısıtlı sahaların haritaya otomatik yansıması,
+   geçerlilik süresi ve iptal takibi.
+3. **İkinci onay (dört göz ilkesi)**: rol değişikliği, güvenlik politikası, uçuş planı silme gibi kritik
+   işlemlerde ikinci yetkilinin PIN onayı.
+4. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
+5. **Kapı ve apron planlama**: park pozisyonu atama, çakışma kontrolü, yer hizmetleri ile koordinasyon.
+6. Sunucu tarafında yedekleme / dışa aktarma ve istasyon bazlı yetki (ör. kule istasyonundan yalnızca kule rolü).

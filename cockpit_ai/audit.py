@@ -7,76 +7,36 @@ yönergeleri) erişim kayıtlarının bütünlüğü denetlenebilir olmalıdır.
 """
 from __future__ import annotations
 
-import hashlib
-import json
-import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from . import paths
+from .store import GENESIS, LocalStore, digest, get_store, verify_rows
 
-GENESIS = "0" * 64
-_lock = threading.Lock()
-
-
-def _digest(prev: str, body: dict) -> str:
-    payload = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256((prev + payload).encode("utf-8")).hexdigest()
+_digest = digest           # geriye dönük uyumluluk
+__all__ = ["AuditLog", "GENESIS"]
 
 
 class AuditLog:
-    def __init__(self, path: Optional[Path] = None):
-        self.path = path or paths.audit_file()
+    """Denetim kaydı. path verilirse o dosya, verilmezse istasyon deposu (yerel / sunucu) kullanılır."""
 
-    def _last_hash(self) -> str:
-        if not self.path.exists():
-            return GENESIS
-        last = GENESIS
-        with self.path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if line:
-                    try:
-                        last = json.loads(line).get("hash", last)
-                    except json.JSONDecodeError:
-                        pass
-        return last
+    def __init__(self, path: Optional[Path] = None, log: str = "audit", store=None):
+        self.log = log
+        self.store = LocalStore(log_paths={log: path}) if path else (store or get_store())
+        self.path = self.store.log_path(log) if isinstance(self.store, LocalStore) else None
 
     def write(self, actor: str, event: str, details: Optional[dict] = None) -> dict:
-        with _lock:
-            prev = self._last_hash()
-            body = {"ts": datetime.now().isoformat(timespec="seconds"), "actor": actor,
-                    "event": event, "details": details or {}, "prev": prev}
-            rec = dict(body, hash=_digest(prev, body))
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            return rec
+        body = {"ts": datetime.now().isoformat(timespec="seconds"), "actor": actor, "event": event,
+                "details": details or {}}
+        return self.store.append(self.log, body)
 
     def read(self, limit: Optional[int] = None) -> list[dict]:
-        if not self.path.exists():
-            return []
-        rows = []
-        for line in self.path.read_text("utf-8", errors="replace").splitlines():
-            if line.strip():
-                try:
-                    rows.append(json.loads(line))
-                except json.JSONDecodeError:
-                    rows.append({"event": "BOZUK_SATIR", "raw": line})
+        rows = self.store.read(self.log)
         return rows[-limit:] if limit else rows
 
     def verify(self) -> tuple[bool, Optional[int], int]:
         """(bütün mü, ilk bozuk kayıt no (1'den), toplam kayıt)."""
-        prev = GENESIS
-        rows = self.read()
-        for i, rec in enumerate(rows, 1):
-            h = rec.get("hash")
-            body = {k: v for k, v in rec.items() if k != "hash"}
-            if body.get("prev") != prev or h != _digest(prev, body):
-                return False, i, len(rows)
-            prev = h
-        return True, None, len(rows)
+        return verify_rows(self.read())
 
     def export_csv(self, out: Path, rows: Optional[list] = None) -> int:
         """Kayıtları CSV'ye aktarır (Excel uyumlu UTF-8 BOM, ';' ayraç)."""

@@ -28,7 +28,9 @@ from cockpit_ai.permissions import role_label
 from cockpit_ai.policy import LIMITS, PolicyError, SecurityPolicy, this_station
 from cockpit_ai.sessions import SessionRegistry
 
+from .. import handover
 from . import theme as T
+from .station import status_text as station_status
 
 SEV_TAG = {"KRİTİK": "RA", "YÜKSEK": "RA", "ORTA": "TA", "DÜŞÜK": "LOW", "BİLGİ": "dim"}
 
@@ -66,10 +68,11 @@ class StatusTab(_Tab):
         spec = [("chain", "Denetim kaydı zinciri", None), ("comms", "Görüşme kaydı zinciri", None),
                 ("integrity", "Program bütünlüğü", "integrity"), ("fw", "Köprü güvenlik duvarı", "firewall"),
                 ("sessions", "Açık oturum", "sessions"), ("fails", "Başarısız giriş (24 s)", None),
-                ("locked", "Kilitli / askıda hesap", "sessions"), ("findings", "Yüksek önem bulgu", None)]
+                ("locked", "Kilitli / askıda hesap", "sessions"), ("findings", "Yüksek önem bulgu", None),
+                ("store", "Veri deposu", None), ("handover", "Son vardiya devri", None)]
         for i, (key, title, tab) in enumerate(spec):
-            t = T.Tile(grid, title, command=(lambda k=tab: soc.select(k)) if tab else None, width=210)
-            t.grid(row=i // 4, column=i % 4, padx=(0, 10), pady=(0, 10), sticky="w")
+            t = T.Tile(grid, title, command=(lambda k=tab: soc.select(k)) if tab else None, width=206)
+            t.grid(row=i // 5, column=i % 5, padx=(0, 10), pady=(0, 10), sticky="w")
             self.tiles[key] = t
         head = ttk.Frame(self)
         head.pack(fill="x", pady=(8, 4))
@@ -128,6 +131,17 @@ class StatusTab(_Tab):
         t["locked"].set(f"{locked} / {susp}", "kilitli / askıda", T.WARNING if locked else T.TEXT)
         high = sum(1 for f in found if f.severity in ("KRİTİK", "YÜKSEK"))
         t["findings"].set(str(high), f"toplam {len(found)} bulgu", T.WARNING if high else T.OK)
+        text, color = station_status(store.store)
+        st = store.store.status()
+        sub = st["url"].split("//")[-1] if st["mode"] == "server" else "yalnızca bu istasyon"
+        t["store"].set(text.replace("Sunucu: ", "").upper() if st["mode"] == "server" else "YEREL", sub,
+                       color if st["mode"] == "server" else T.TEXT)
+        last = handover.last_record()
+        if last:
+            t["handover"].set(last["ts"][11:16], f"{last.get('from_id', '')} → {last.get('to_id', '')}  ·  "
+                                                 f"{last['ts'][8:10]}.{last['ts'][5:7]}  ·  {last.get('role', '')}")
+        else:
+            t["handover"].set("—", "kayıt yok")
         self.lbl_time.configure(text=f"Son analiz {datetime.now():%H:%M:%S}")
 
 

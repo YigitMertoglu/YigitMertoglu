@@ -114,6 +114,14 @@ def analyze(rows: list[dict], policy: Optional[SecurityPolicy] = None, now: Opti
             what = "Erişim politikası" if ev == "POLICY_CHANGE" else "Köprü güvenlik duvarı"
             out.append(Finding("BİLGİ", "Yapılandırma değişikliği", actor,
                                f"{what}: " + "; ".join(f"{k} {v}" for k, v in d.items()), r["ts"]))
+        elif ev == "STATION_CONFIG":
+            target = d.get("url") or "yerel depo"
+            out.append(Finding("ORTA", "Veri deposu değişikliği", d.get("host", actor),
+                               f"{actor}: istasyon {d.get('previous', '?')} → {d.get('mode', '?')} ({target}).", r["ts"]))
+        elif ev == "OFFLINE_AUTH":
+            out.append(Finding("BİLGİ", "Çevrimdışı giriş", actor,
+                               f"Merkezi sunucuya ulaşılamadığı için son bilinen hesap kopyasıyla doğrulandı "
+                               f"({d.get('host', '?')}).", r["ts"]))
         elif ev == "SESSION_REVOKED":
             out.append(Finding("BİLGİ", "Oturum sonlandırma", d.get("staff_id", "?"),
                                f"{actor} tarafından sonlandırıldı: {d.get('reason', '')}", r["ts"]))

@@ -85,6 +85,8 @@ class CockpitLogin(tk.Toplevel):
         self.e_pin = _field(self.body, "PIN", show="•")
         self.msg = ttk.Label(self.body, text="", foreground=T.WARNING, wraplength=340, justify="left")
         self.msg.pack(anchor="w")
+        if getattr(self.store, "unavailable", ""):
+            self.msg.configure(text=self.store.unavailable + "\n\nİstasyon ayarı: python main.py --istasyon")
         bar = ttk.Frame(self.body)
         bar.pack(fill="x", pady=(8, 10))
         self.btn = ttk.Button(bar, text="Oturum aç", style="Primary.TButton", command=self._login)

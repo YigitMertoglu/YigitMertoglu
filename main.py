@@ -1,6 +1,7 @@
 """GÖKVATAN — Uçuş Operasyon ve Emniyet Karar Destek Sistemi.
 
 Başlatma:  python main.py
+           python main.py --istasyon   (istasyon / merkezi sunucu bağlantı ayarı)
 Gereksinimler: pip install -r requirements.txt  (pillow, reportlab; pygame opsiyonel)
 
 Uygulama kodu gokvatan/ paketindedir:
@@ -18,6 +19,9 @@ import traceback
 
 def main() -> None:
     try:
+        if "--istasyon" in sys.argv[1:]:
+            from gokvatan.ui.station import standalone
+            return standalone()
         from gokvatan.ui.mainwindow import main as run
         run()
     except Exception as ex:  # beklenmeyen hata — kullanıcıya pencereyle bildir

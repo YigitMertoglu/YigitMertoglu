@@ -1,0 +1,150 @@
+# GÖKVATAN — Güncelleme listesi
+
+Başlangıç noktası, ekibin yüklediği **v3.3** sürümüdür (tek dosyalık `main.py`, görsel radar, OSRM kara yolu
+rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan tüm değişiklikler yeniden eskiye sıralıdır.
+
+| Sürüm | Tarih | Özet |
+|---|---|---|
+| 4.3 | 19.12.2026 | Merkezi sunucu (çok istasyonlu çalışma), vardiya devir teslimi |
+| 4.2 | 18.12.2026 | Rol tabanlı modüller, kayıt merkezi, güvenlik operasyon merkezi, oturum güvenliği |
+| 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
+| 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
+| 3.3 | — | Orijinal sürüm |
+
+---
+
+## 4.3 — Merkezi sunucu ve vardiya devri (19.12.2026)
+
+### Merkezi sunucu: birden fazla istasyon aynı veriyle çalışır
+- **Yeni `gokvatan_server.py`**: havalimanı iç ağında tek bilgisayarda çalışan ortak veri sunucusu (SQLite, WAL).
+  Komutlar: `--add-station`, `--remove-station`, `--list-stations`, `--import-local`, `--host/--port`, `--cert/--key`.
+- **Paylaşılan veriler**: personel hesapları, açık oturumlar, erişim politikası; denetim, görüşme, operasyon ve
+  vardiya devri kayıtları. Kule, harekât, yer hizmetleri ve güvenlik birimi aynı kaydı görür.
+- **Tutarlılık**: hesaplar / oturumlar / politika sürüm numaralı belgelerdir; iki istasyon aynı anda değiştirirse
+  işlem güncel sürüm üzerinden otomatik tekrarlanır, hiçbir değişiklik ezilmez.
+- **Zincir sunucuda**: kayıtların hash zincirini sunucu hesaplar ve her kayda gönderen istasyonun adını ekler;
+  istasyonlar zinciri bozamaz.
+- **İstasyon anahtarları**: her istasyonun ayrı anahtarı vardır; sunucuda yalnızca SHA-256 özeti tutulur.
+  Çalınan veya emekliye ayrılan istasyon tek komutla devre dışı bırakılır, o istasyondan oturum açılamaz.
+- **TLS** (en az 1.2) desteği, istek boyutu sınırı, belge / kayıt adlarının sabit listeden seçilmesi.
+- **Bağlantı kesildiğinde çalışmaya devam**: giriş son bilinen hesap kopyasıyla doğrulanır (`OFFLINE_AUTH`),
+  yeni kayıtlar istasyonda kuyruğa alınır ve bağlantı gelince sırasıyla gönderilir; arayüz hiçbir zaman donmaz
+  (yeniden bağlanma arka planda yoklanır). Hesap ve politika değişiklikleri bağlantı gelene kadar engellenir.
+- **İstasyon ve sunucu bağlantısı ekranı** (Dosya menüsü; yalnızca Sistem Yöneticisi / güvenlik yetkisi) ve
+  oturum açmadan `python main.py --istasyon`: mod seçimi, sunucu adresi, anahtar, kök sertifika, *Bağlantıyı sına*.
+  Şifrelenmemiş (http) bağlantıda uyarı verir.
+- **Üst şeritte bağlantı göstergesi**: *Yerel mod · Sunucu: bağlı · Sunucu: eşitleniyor (N) · Sunucu: çevrimdışı —
+  N kayıt bekliyor · Sunucu: anahtar reddedildi*.
+- Güvenlik merkezine **Veri deposu** göstergesi; tehdit analizine **Veri deposu değişikliği** (ORTA) ve
+  **Çevrimdışı giriş** (BİLGİ) kuralları; istasyon ayarı değişikliği denetim kaydına `STATION_CONFIG` olarak yazılır.
+- Altyapı: tüm kayıt / hesap / oturum / politika kodu ortak `cockpit_ai/store.py` katmanına taşındı
+  (`LocalStore` yerel dosya, `RemoteStore` sunucu). Yerel modda dosya yerleri ve biçimleri v4.2 ile aynıdır.
+
+### Vardiya devir teslimi
+- Yeni **Vardiya devri** modülü (KAYIT VE GÖZETİM grubu), tüm roller için `shift.handover` izni; tüm rollerin
+  devirlerini görme `records.handover` (yalnızca Sistem Yöneticisi).
+- **Otomatik durum özeti**, rolün yetkili olduğu kaynaklardan, bu rolün son devrinden (yoksa son 8 saatten) bu yana:
+  aktif uyarılar, etkin hava sahası kısıtlamaları, vardiya içindeki acil durumlar, rötarlı / olağan dışı uçuşlar,
+  öncelikli ve acil görüşmeler, güvenlik bulguları.
+- Devreden **notu** ve **devam eden işler** listesi.
+- **Devralanın onayı**: devralan aynı rolde olmalı ve kendi sicil no + PIN'iyle doğrular; kendine devir, farklı
+  rol ve hatalı PIN reddedilir (`HANDOVER_REFUSED`). Hatalı PIN normal giriş gibi kilit sayacına işler.
+- Devir **hash zincirli** ayrı kayda yazılır, denetim kaydına `HANDOVER_SIGNED` düşer; merkezi sunucu modunda tüm
+  istasyonlar görür.
+- **PDF tutanak**: belge numaralı, A4, devir bilgileri, not, işler, her özet bölümü tablo halinde, imza alanları.
+- **Devir geçmişi** sekmesi: personel kendi rolünün, yönetici tüm rollerin devirlerini görür; ayrıntı görünümü
+  ve tutanağı yeniden açma. Genel bakışa ve güvenlik merkezine *Son vardiya devri* göstergesi.
+- Devir tamamlanınca devredenin oturumunu kapatma önerisi.
+
+### Diğer
+- VS Code'a *Merkezi Sunucu* ve *İstasyon / Sunucu Bağlantı Ayarı* çalıştırma ayarları.
+- Genel bakış olay akışına vardiya devri ve istasyon ayarı olayları.
+- Yeni testler: sunucu (anahtar reddi, belge çakışması, sunucu tarafı zincir, istasyonlar arası ortak hesap,
+  çevrimdışı kuyruk ve gönderim, yerel veriyi aktarma) ve vardiya devri (rol kapsamı, PIN onayı, görünürlük, PDF).
+  Toplam **95 test**.
+
+---
+
+## 4.2 — Rol tabanlı modüller, kayıt ve güvenlik merkezleri (18.12.2026)
+
+### Rol tabanlı çalışma alanı
+- Girişten sonra üst şerit + sol gezinme çubuğu + modüller. Sistem Yöneticisi haritaya değil **Genel bakış**
+  sayfasına düşer; diğer roller kendi ana modülleriyle açılır (kontrolör ve kaptan konsol, siber güvenlik
+  güvenlik merkezi, teknik ekip teknik modül, yer hizmetleri yer hizmetleri modülü).
+- Herkes yalnızca sicil numarasına tanımlı rolün izin verdiği modülleri görür. Modüller arası Ctrl+1…9.
+- **Genel bakış**: role göre göstergeler, erişilebilir modül kartları, son olaylar, önceki giriş bilgisi ve arada
+  yapılan başarısız denemeler.
+
+### Kayıt merkezi
+- **Personel girişleri** (başarılı / başarısız, kilitlenme, çıkış, uzaktan sonlandırma, ekran kilidi; istasyon ve
+  gerekçesiyle), **acil durum kayıtları** (acil bildirim, divert, TCAS RA, ayrım kaybı, MINIMUM / MAYDAY FUEL,
+  acil görüşmeler), **görüşme kayıtları**, **operasyon kaydı**, **asistan sorguları**, **denetim kaydı**.
+- **Görüşme kaydı**: telsiz, telefon, dahili hat, yüz yüze, e-posta, datalink; kanal, yön, karşı taraf, uçuş, konu,
+  özet, öncelik. Ayrı hash zincirli dosya; personel kendi kayıtlarını, yönetici herkesinkini görür. Ctrl+G.
+- Dönem, olay türü ve metin filtresi; CSV dışa aktarım (her dışa aktarım denetime yazılır).
+
+### Güvenlik operasyon merkezi (siber güvenlik rolü + yönetici)
+- **Durum** ve **tehdit analizi**: kaba kuvvet, sicil taraması, hesap kilitlenmesi, yetkisiz istasyon, mesai dışı
+  giriş, yeni istasyon, köprü erişim reddi, yetki yükseltme, yapılandırma değişikliği, kayıt ve program bütünlüğü.
+- **Oturumlar ve hesaplar**: tüm açık oturumlar, gerekçeli uzaktan sonlandırma, kilit kaldırma, hesabı askıya alma.
+- **Köprü güvenlik duvarı**: IP izin listesi, uç nokta aç / kapat, dakikalık istek sınırı, acil kilit, token
+  yenileme (parmak iziyle), reddedilen istekler.
+- **Erişim politikası**: hatalı deneme sınırı, kilit süresi, PIN geçerlilik süresi, ekran kilidi süresi, azami
+  oturum süresi, mesai dışı saatler, oturum açılabilecek istasyonlar.
+- **Program bütünlüğü**: dosyaların SHA-256 taban çizgisi; değişen / eklenen / silinen dosya tespiti.
+- **Yetki matrisi** görünümü. Siber güvenlik rolü personel açamaz, rol / PIN atayamaz, operasyon verisini göremez.
+
+### Oturum güvenliği
+- Her oturum istasyon adıyla kaydedilir, 15 sn'de bir doğrulanır; uzaktan sonlandırılan veya süresi dolan oturum
+  kapanır. İşlem yapılmazsa **ekran kilidi** (Ctrl+L ile elle), kilitliyken pencereler gizlenir, izleme sürer.
+- Yöneticinin verdiği geçici PIN ilk girişte değiştirilmeden oturum açılamaz; PIN ömrü dolunca değişiklik zorunlu.
+- Rol değiştiğinde personelin açık oturumları kapatılır. **Personel ve erişim** modülü ana uygulamaya gömüldü.
+- 18 yeni test (toplam 84).
+
+---
+
+## 4.1 — Arayüz baştan tasarlandı (18.12.2026)
+
+- "Yapay zekâ ile yapılmış" görüntüsü kaldırıldı: giriş / tanıtım kartları, dil düğmeleri, radar süpürmesi,
+  emojiler ve renkli dekorlar çıkarıldı; tüm pencereler ortak koyu gri, sade bir temayla yeniden yazıldı.
+- **ATC tarzı harita**: çevrimdışı Natural Earth vektör haritası (internet gerekmez), enlem / boylam ızgarası,
+  gerçek yönünde pistler, ICAO kodları, dikey limitli kısıtlı sahalar, kuş göç koridorları; kare iz sembolü,
+  2 dk hız vektörü, iz geçmişi, çakışmayan üç satırlı veri blokları; TA / RA / yakıt / saha etiketleri.
+- **Konsol düzeni**: menü çubuğu, klavye kısayolları, kategori filtresi, UTC saat, trafik listesi, seçili uçuş
+  paneli, aktif uyarılar, operasyon kaydı, durum çubuğu; sağ tık işlem menüsü.
+- Kod `gokvatan/` paketine bölündü (`config`, `models`, `ops`, `reporting`, `passenger`, `mapdata`, `sound`,
+  `ui/`); `main.py` ince giriş noktası oldu. Arayüzsüz, test edilebilir `OpsEngine`.
+- Haritaya yetkisi olmayan roller için çalışma alanları: motor izleme, SHY-YOLCU yolcu hakları hesaplayıcısı,
+  denetim kaydı.
+- Belge numaralı, sayfa numaralı, Türkçe karakterli **PDF uçuş operasyon raporu**.
+- Personel sicil numarası ile ilk yönetici kurulumu ve personel ekleme akışı netleştirildi. 66 test.
+
+---
+
+## 4.0 — Havacılık çekirdeği ve güvenli erişim (18.12.2026)
+
+### `avionics/` — arayüzden bağımsız, test edilmiş hesap çekirdeği
+- **Çarpışma önleme**: STCA + TCAS-II mantığı (CPA, *tau*, irtifaya göre TA / RA eşikleri, koordineli TIRMAN /
+  ALÇAL tavsiyesi, pilot tepkisi ve "clear of conflict" sonrası seviyeye dönüş).
+- **Yakıt**: ICAO Annex 6 yakıt planı (taksi, trip, %5 contingency, alternatif, final rezerv) ve uçuş içi
+  MINIMUM FUEL / MAYDAY FUEL izleme.
+- **Rota**: OSRM'nin kara yolu profili yerine A* havacılık rotalayıcısı (NOTAM sahalarından tamponlu kaçınma,
+  kuş koridoru cezası, seyir seviyesi rüzgarı).
+- **Hava sahası**: bacak (segment) bazlı ihlal kontrolü, alt / üst limit ve aktiflik saatleri, erken uyarı.
+- **Acil durum divert danışmanı**: pist uzunluğu, yakıt, METAR, yan rüzgar ve acil durum türüne göre puanlama.
+- **METAR çözümleme**: uçuş kategorisi, pist bazında karşı / yan rüzgar, yoğunluk irtifası, oraj / buzlanma.
+- **Kuş çarpması riski**, **EASA FTL** ekip görev süresi, **motor trend izleme**, **kinematik uçuş simülasyonu**.
+
+### `cockpit_ai/` — eksik olan paket yazıldı
+- Sicil no + PIN (PBKDF2-SHA256), hatalı denemede kilit, rol tabanlı yetki (RBAC).
+- Hash zincirli, kurcalanmaya dayanıklı denetim kaydı.
+- Rol farkındalıklı operasyon asistanı (sayısal sonuçlar `avionics` ile deterministik), personel yönetim paneli
+  (arayüz + komut satırı), token korumalı localhost köprüsü (EFB / tablet API'si).
+
+### v3.3 hataları
+- Sol paneldeki dil düğmelerinin tıklama alanı 30 px kayıktı; CockpitAI düğmesi kartlarla üst üste biniyordu;
+  asistandaki `CLOSED_ZONES` hatası; GV-217 uçuşunda Balıkesir yerine Batman (`BAL`) kodu.
+
+### Proje
+- VS Code projesi: çalıştırma / hata ayıklama ayarları, görevler, test gezgini, önerilen eklentiler;
+  `requirements.txt`, `pyproject.toml`, README, 52 test.

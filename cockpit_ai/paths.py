@@ -91,3 +91,27 @@ def write_json_atomic(path: Path, data) -> None:
         os.chmod(path, 0o600)
     except OSError:
         pass
+
+
+def oplog_file() -> Path:
+    return log_dir() / "operasyon_kayitlari.jsonl"
+
+
+def handover_file() -> Path:
+    return log_dir() / "vardiya_devirleri.jsonl"
+
+
+def station_file() -> Path:
+    return config_dir() / "station.json"
+
+
+def station_cache_dir() -> Path:
+    p = data_root() / "istasyon_onbellek"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def server_dir() -> Path:
+    p = data_root() / "sunucu"
+    p.mkdir(parents=True, exist_ok=True)
+    return p

@@ -20,6 +20,26 @@
       "env": { "PYTHONUTF8": "1" }
     },
     {
+      "name": "Merkezi Sunucu (gokvatan_server.py)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/gokvatan_server.py",
+      "args": ["--host", "127.0.0.1"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONUTF8": "1" }
+    },
+    {
+      "name": "İstasyon / Sunucu Bağlantı Ayarı",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["--istasyon"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONUTF8": "1" }
+    },
+    {
       "name": "Localhost Köprüsü (cockpit_bridge.py)",
       "type": "debugpy",
       "request": "launch",

@@ -30,7 +30,7 @@ from ..models import Flight, describe_record
 from ..ops import OpsEngine
 from ..reporting import FlightReport, PrintDispatcher, open_file
 from ..sound import AlertTone
-from . import dialogs, safety
+from . import dialogs, safety, station
 from . import theme as T
 from .scope import Scope
 
@@ -61,6 +61,8 @@ MODULES = [
     Module("records", "KAYIT VE GÖZETİM", "Kayıt merkezi",
            "Personel girişleri, acil durum, görüşme, operasyon ve denetim kayıtları.",
            ("comms.log", "records.logins", "records.emergency", "records.ops", "records.ai", "audit.view")),
+    Module("handover", "KAYIT VE GÖZETİM", "Vardiya devri",
+           "Durum özeti, devreden notu ve devam eden işlerle PIN onaylı vardiya devir teslimi.", ("shift.handover",)),
     Module("security", "KAYIT VE GÖZETİM", "Güvenlik operasyon merkezi",
            "Tehdit analizi, oturumlar, köprü güvenlik duvarı, erişim politikası, bütünlük.", ("security.view",)),
     Module("personnel", "YÖNETİM", "Personel ve erişim",
@@ -144,7 +146,7 @@ class MainWindow:
         self.scope: Optional[Scope] = None
         self.selected: Optional[str] = None
         self.tv = self.det = self.alerts_tv = self.log_tv = self.sb = self.nb = None
-        self.lbl_utc = self.lbl_lt = None
+        self.lbl_utc = self.lbl_lt = self.lbl_link = None
         self.modules: list[Module] = []
         self.pages: dict[str, tk.Widget] = {}
         self.nav: dict[str, NavItem] = {}
@@ -276,6 +278,9 @@ class MainWindow:
         tk.Label(user, text=f"{a.staff_id}  ·  {a.role_label}", bg=T.PANEL, fg=T.MUTED, font=T.FONTS["small"],
                  anchor="e").pack(anchor="e")
         tk.Frame(head, bg=T.BORDER, width=1).pack(side="right", fill="y", pady=8, padx=12)
+        self.lbl_link = tk.Label(head, text="", bg=T.PANEL, fg=T.MUTED, font=T.FONTS["small"])
+        self.lbl_link.pack(side="right")
+        tk.Frame(head, bg=T.BORDER, width=1).pack(side="right", fill="y", pady=8, padx=12)
         self.lbl_lt = ttk.Label(head, text="", style="PanelMuted.TLabel", font=T.FONTS["mono"])
         self.lbl_lt.pack(side="right", padx=(10, 0))
         self.lbl_utc = ttk.Label(head, text="", style="Clock.TLabel")
@@ -355,6 +360,11 @@ class MainWindow:
             inner = RecordsCenter(page, self)
             inner.pack(fill="both", expand=True)
             page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "handover":
+            from .handover import HandoverCenter
+            inner = HandoverCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
         elif mod.key == "security":
             from .security import SecurityCenter
             inner = SecurityCenter(page, self)
@@ -392,6 +402,9 @@ class MainWindow:
             m.add_command(label="Rapor klasörünü aç", command=lambda: open_file(dirs().reports))
             m.add_command(label="Kurum bilgileri…", command=lambda: dialogs.CompanyDialog(self),
                           state="normal" if manage else "disabled")
+            m.add_separator()
+        if a.can("admin.users") or a.can("security.manage"):
+            m.add_command(label="İstasyon ve sunucu bağlantısı…", command=self._station_settings)
             m.add_separator()
         m.add_command(label="PIN değiştir…", command=lambda: PinChangeDialog(self.root, self.store, a.staff_id))
         m.add_command(label="Ekranı kilitle", accelerator="Ctrl+L", command=lambda: self.lock_screen("manual"))
@@ -808,6 +821,7 @@ class MainWindow:
                 self._refresh_alerts()
                 self._refresh_status()
             self._badges()
+            self._link_status()
             if now - self._last_snapshot >= 2.0:
                 self._last_snapshot = now
                 self.ops.write_snapshot()
@@ -841,6 +855,23 @@ class MainWindow:
             if state == "unknown":
                 self.session_id = self.sessions.open(self.actor)
         return False
+
+    def _link_status(self) -> None:
+        if self.lbl_link is not None and self.lbl_link.winfo_exists():
+            text, color = station.status_text(self.store.store)
+            if self.lbl_link.cget("text") != text:
+                self.lbl_link.configure(text=text, fg=color)
+
+    def _station_settings(self) -> None:
+        def saved():
+            mb.showinfo("İstasyon ayarı", "Ayar kaydedildi. Yeni bağlantının kullanılması için uygulama kapatılacak; "
+                                          "lütfen yeniden başlatın.", parent=self.root)
+            if self.session_id:
+                self.sessions.close(self.session_id, "app_close")
+                self.session_id = None
+            self.root.destroy()
+
+        station.StationDialog(self.root, self.actor_id, on_saved=saved)
 
     def _badges(self) -> None:
         item = self.nav.get("console")
