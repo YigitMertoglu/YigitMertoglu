@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.3 | geliştiriliyor | Sertifikasyona hazırlık: mimari belgesi, tehdit modeli, izlenebilirlik, test kapsamı |
 | 5.2 | 28.12.2026 | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
@@ -17,6 +18,25 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 5.3 — Sertifikasyona hazırlık (geliştiriliyor)
+
+Yol haritasının 4. aşaması: denetçinin isteyeceği belgeler ve ölçümler. Sertifikasyonun kendisi (kurum /
+otorite denetimi) bu projenin dışındadır.
+
+### Belgeler
+- `docs/MIMARI.md`: bileşenler, veri modeli ve sunucu şeması, ana akışlar (oturum açma, kayıt ekleme, çevrimdışı,
+  dört göz, bildirim), güven sınırları, yapılandırma, kurulum görünümleri, dış bağımlılıklar.
+
+### Güvenlik düzeltmesi
+- **Oturuma bağlanmamış sunucu jetonunun süresi dolmuyordu.** Girişte alınan jeton, istemci oturum açmadan
+  (`/v2/session/open`) kullanılırsa azami oturum süresi denetimine girmiyordu; ele geçirilen böyle bir jeton
+  çıkış yapılana kadar geçerli kalıyordu. Jeton artık oluşturulmasından itibaren politikadaki azami oturum
+  süresi (`session_max_hours`, varsayılan 12 saat) dolunca reddedilir (`session:expired`). Normal kullanımda
+  istemci girişten hemen sonra oturum açtığı için davranış değişmez. Tehdit modeli çalışmasında bulundu; yeni
+  test: `test_token_expires_even_without_session`.
 
 ---
 

@@ -95,7 +95,12 @@ def _bearer(authorization: str) -> str:
     return ""
 
 
-def _session_state(db: ServerDB, sid: str) -> str:
+def _policy(db: ServerDB) -> SecurityPolicy:
+    with use_store(ServerStore(db)):
+        return SecurityPolicy.load()
+
+
+def _session_state(db: ServerDB, sid: str, pol: Optional[SecurityPolicy] = None) -> str:
     """'ok' | 'revoked' | 'expired' | 'unknown'"""
     data, _ = db.get_doc("sessions")
     s = (data or {}).get(sid)
@@ -103,9 +108,7 @@ def _session_state(db: ServerDB, sid: str) -> str:
         return "unknown"
     if s.get("revoked"):
         return "revoked"
-    with use_store(ServerStore(db)):
-        pol = SecurityPolicy.load()
-    import time
+    pol = pol or _policy(db)
     if time.time() - s.get("started", time.time()) > pol.session_max_hours * 3600:
         return "expired"
     return "ok"
@@ -140,7 +143,12 @@ def make_who(db: ServerDB, key: str, authorization: str, allow_dead: bool = Fals
     if not acc.get("active", True):
         dead("disabled")
     actor = Actor(acc["staff_id"], acc.get("full_name", ""), acc.get("role", ""))
-    state = _session_state(db, row["sid"]) if row["sid"] else "ok"
+    pol = _policy(db)
+    state = _session_state(db, row["sid"], pol) if row["sid"] else "ok"
+    # Jetonun kendi azami ömrü: oturuma hiç bağlanmamış (session/open çağrılmamış) jeton da politikadaki azami
+    # oturum süresinden sonra geçersizdir. Bu sınır olmasaydı ele geçirilen bağsız jeton süresiz kullanılabilirdi.
+    if state == "ok" and time.time() - float(row["created"] or 0) > pol.session_max_hours * 3600:
+        state = "expired"
     if row["closed"] is not None and not allow_dead:
         dead(row.get("reason") if row.get("reason") in ("revoked", "expired") else "closed")
     if state in ("revoked", "expired") and not allow_dead:

@@ -6,6 +6,7 @@ Varsayılan veritabanı SQLite'tır. GOKVATAN_TEST_PG ortam değişkeni bir Post
 import json
 import os
 import threading
+import time
 
 import pytest
 
@@ -191,6 +192,24 @@ def test_token_bound_to_station(server, tmp_path):
     with pytest.raises(SessionLost) as ei:
         thief.call("GET", "/v2/accounts")
     assert ei.value.reason == "station"
+
+
+def test_token_expires_even_without_session(server, tmp_path):
+    """Oturuma bağlanmamış jeton da azami oturum süresinden sonra reddedilir (tehdit modeli G2-S3)."""
+    from sqlalchemy import update
+    from cockpit_ai.server.db import t_tokens
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)      # giriş yapıldı, session/open çağrılmadı
+    assert trs.call("GET", "/v2/accounts")
+    hours = SecurityPolicy().session_max_hours
+    with db.engine.begin() as c:                          # jeton azami süreden 1 dk daha eski
+        c.execute(update(t_tokens).values(created=time.time() - hours * 3600 - 60))
+    with pytest.raises(SessionLost) as ei:
+        trs.call("GET", "/v2/accounts")
+    assert ei.value.reason == "expired"
+    fresh, _ = _login(tmp_path, db, url, "TWR-02", ATC)    # yeni giriş etkilenmez
+    assert fresh.call("GET", "/v2/accounts")
 
 
 def test_station_only_and_login_required(server, tmp_path):
