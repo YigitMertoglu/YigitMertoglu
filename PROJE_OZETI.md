@@ -20,7 +20,7 @@ Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir
 **Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
 Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 
-**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **4.6.1**.
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.0**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
 
 ## 2. Nereden nereye geldi?
 
@@ -41,15 +41,19 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   brifingine ve vardiya devrine yansır) ve **otomatik yazdırma** (her PDF önce ağ, yoksa USB yazıcıya; ikisi de
   yoksa kaydedilir ve uygulama içinde bildirilir).
 - **v4.6.1**: Quinta Software açılış animasyonu (tıklama / tuşla geçilir, yönetici kapatabilir) ve logo.
+- **v5.0**: Merkezi sunucu yeniden yazıldı (FastAPI + PostgreSQL). PIN doğrulama, oturum, yetki ve kaydın kimin
+  adına yazıldığı sunucuda denetlenir; istemciye PIN özeti gitmez; çevrimdışı giriş istasyona ve süreye bağlı.
 
 ## 3. Teknoloji
 
 - **Python 3.11+**, arayüz **Tkinter / ttk** (clam teması üzerine kendi koyu gri temamız, `gokvatan/ui/theme.py`).
 - PDF için **reportlab** (DejaVu Sans ile Türkçe karakter), görüntü için **pillow**; ses opsiyonel.
-- Merkezi sunucu yalnızca standart kütüphane: `http.server` (ThreadingHTTPServer) + **SQLite** (WAL) + `ssl`.
+- Merkezi sunucu: **FastAPI** + **Uvicorn** + **SQLAlchemy Core**; veritabanı **PostgreSQL** (psycopg 3) veya
+  SQLite (WAL). Sunucu paketleri yalnızca sunucu bilgisayarında gerekir (`requirements-server.txt`); istemci
+  sunucuyla standart kütüphane (`urllib`) üzerinden konuşur.
 - E-posta bildirimi standart kütüphane `smtplib` ile kurumun kendi e-posta sunucusu üzerinden gönderilir.
 - `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
-- Testler **pytest** (135 test). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+- Testler **pytest** (150 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
   Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
 
 ## 4. Klasör yapısı
@@ -69,7 +73,8 @@ avionics/               Havacılık hesap çekirdeği
   birdstrike.py, fatigue.py (EASA FTL), health.py (motor trend), sim.py (kinematik simülasyon), airports.py, geo.py
 cockpit_ai/             Erişim, güvenlik ve veri katmanı
   store.py              Veri deposu: LocalStore (dosya) / RemoteStore (sunucu, çevrimdışı kuyruk)
-  server.py             Merkezi sunucu (ServerDB, HTTP API, istasyon anahtarları, CLI)
+  server/               Merkezi sunucu: db (ServerDB, ServerStore), app (FastAPI v2 uçları),
+                        rules (yetki kuralları), cli (komut satırı), ServerThread (testler için)
   notify.py             E-posta olay bildirimi: kurallar, SMTP, tekrar engelleme, onay, üst kademeye iletme
   permissions.py        İzinler (PERMISSIONS) ve roller (ROLES)
   accounts.py           Hesaplar, PBKDF2 PIN, kilitlenme, PIN ömrü, çevrimdışı doğrulama
@@ -154,12 +159,24 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
 **Yerel mod** (varsayılan): `LocalStore`, veriler `~/GOKVATAN` (Windows: `Belgeler\GOKVATAN`) altında JSON / JSONL.
 `GOKVATAN_HOME` ortam değişkeni veri klasörünü değiştirir (testler bunu kullanır).
 
-**Sunucu modu**: `config/station.json` içinde `{"mode": "server", "url", "key", "ca"}` varsa `RemoteStore`
-kullanılır. Sunucu API'si: `GET /v1/health`, `GET|PUT /v1/doc/<ad>`, `GET|POST /v1/log/<ad>?after=N`;
-`X-Station-Key` başlığı zorunlu. Hash zincirini sunucu hesaplar ve kayda `station` ekler. Bağlantı yoksa belgeler
-istasyondaki önbellekten okunur (sürüm `"cevrimdisi"`, yazma engellenir), kayıtlar `gonderilecek.jsonl`
-kuyruğuna yazılır; arka plan iş parçacığı sunucuyu 10 sn'de bir yoklar ve kuyruğu gönderir. Anahtar reddedilirse
-(`denied`) giriş engellenir.
+**Sunucu modu (v5.0, API v2)**: `config/station.json` içinde `{"mode": "server", "url", "key", "ca"}` varsa
+`RemoteStore` kullanılır. İki kimlik: `X-Station-Key` (istasyon) ve girişte alınan `Authorization: Bearer` jetonu
+(personel; istasyona ve oturuma bağlı). Güvenlik kararlarının hepsi sunucudadır:
+- `cockpit_ai/server/app.py` uçları: `/v2/auth/login|verify|logout`, `/v2/session/open|heartbeat|close`,
+  `/v2/sessions[/{sid}/revoke]`, `/v2/accounts/...` (oluştur, PIN, rol, aktif, kilit, e-posta, sil), `/v2/doc/{ad}`,
+  `/v2/log/{ad}` (+ `/verify`), `/v2/bootstrap` (yalnızca hiç hesap yokken), `/v2/status`, `/v2/health`.
+- Sunucu mevcut alan kodunu (`AccountStore`, `SessionRegistry`, `SecurityPolicy`) **değiştirmeden** kullanır:
+  `store.use_store(ServerStore)` ve `policy.station_context(ad)` bağlam değişkenleriyle istek süresince depo ve
+  istasyon adı sunucununkine çevrilir.
+- Yetki kuralları `cockpit_ai/server/rules.py`: kayıt okuma kapsamı (tümü / yalnızca kendi / hiç), yazma izni,
+  istasyona özel aktörler (`system`, `bridge`), anonim kayıtlar (`sms`, `notify`), belge okuma / yazma.
+- Sunucu her kayda `by` (doğrulanmış personel) ve `station` ekler; istemcinin gönderdiği `prev/hash/by/station`
+  yok sayılır. Hesap belgesi istemciye PIN özeti olmadan gider.
+- İstemci tarafında `accounts.py` ve `sessions.py` sunucu modunda (`store.api >= 2`) ilgili uçları çağırır.
+- Çevrimdışı: belgeler önbellekten (sürüm `"cevrimdisi"`, yazma engellenir), kayıtlar `gonderilecek.jsonl`
+  kuyruğuna (`X-Spool-User` / `X-Spool-Session` ile gönderilir; sunucu `offline`, gerekirse `unverified` işaretler).
+  Çevrimdışı giriş için `cache/cevrimdisi_giris.json` doğrulayıcısı (politika `offline_login_hours`).
+- Kurulum belgesi: `docs/SUNUCU_KURULUM.md`.
 
 ## 7. Çalıştırma
 
@@ -168,8 +185,10 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -r requirements-dev.txt
 python main.py                                          # ilk açılışta Sistem Yöneticisi kurulumu
 python -m pytest -q                                     # testler
+pip install -r requirements-server.txt                  # yalnızca sunucu bilgisayarında
 python gokvatan_server.py --add-station OPS-01          # sunucu: istasyon anahtarı
-python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key
+python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"
+python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key   # ayrıntı: docs/SUNUCU_KURULUM.md
 python main.py --istasyon                               # istasyonu sunucuya bağla
 ```
 
@@ -195,7 +214,7 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
 1. **Windows kurulum paketi**: PyInstaller ile tek `.exe` / kurulum sihirbazı (Python kurmadan çalıştırma).
 2. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
 3. **İkinci onay (dört göz ilkesi)**: rol değişikliği, güvenlik politikası, uçuş planı silme gibi kritik
-   işlemlerde ikinci yetkilinin PIN onayı.
+   işlemlerde ikinci yetkilinin PIN onayı (yol haritası 2. aşama).
 4. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
 5. **Kapı ve apron planlama**: park pozisyonu atama, çakışma kontrolü, yer hizmetleri ile koordinasyon.
 6. SMS bildirimi (kurum bir SMS sağlayıcısıyla anlaşırsa `notify.py` içine ikinci kanal olarak eklenir).

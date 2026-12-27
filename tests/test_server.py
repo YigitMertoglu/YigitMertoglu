@@ -401,3 +401,46 @@ def test_server_context_does_not_leak(server, tmp_path):
     _setup(tmp_path, db, url)
     assert isinstance(st.get_store(), LocalStore)      # sunucunun istek deposu test iş parçacığına sızmaz
     assert SecurityPolicy.load().max_failed == 5
+
+
+def test_import_from_v4_server(tmp_path):
+    import hashlib
+    import sqlite3
+    old = tmp_path / "eski.db"
+    con = sqlite3.connect(old)
+    con.execute("CREATE TABLE docs (name TEXT PRIMARY KEY, data TEXT NOT NULL, version INTEGER NOT NULL)")
+    con.execute("CREATE TABLE logs (log TEXT NOT NULL, seq INTEGER NOT NULL, rec TEXT NOT NULL, PRIMARY KEY (log, seq))")
+    con.execute("CREATE TABLE stations (name TEXT PRIMARY KEY, key_hash TEXT NOT NULL, created TEXT NOT NULL, last_seen TEXT)")
+    acc = {"accounts": [{"staff_id": "1001", "full_name": "A", "role": "admin", "salt": "aa", "pin_hash": "bb",
+                         "iterations": 1}]}
+    con.execute("INSERT INTO docs VALUES ('accounts', ?, 3)", (json.dumps(acc),))
+    con.execute("INSERT INTO docs VALUES ('sessions', '{\"sessions\": []}', 9)")
+    r1 = st.chain(st.GENESIS, {"event": "E1", "station": "OPS-01"})
+    r2 = st.chain(r1["hash"], {"event": "E2", "station": "OPS-01"})
+    con.execute("INSERT INTO logs VALUES ('audit', 1, ?)", (json.dumps(r1),))
+    con.execute("INSERT INTO logs VALUES ('audit', 2, ?)", (json.dumps(r2),))
+    con.execute("INSERT INTO stations VALUES ('OPS-01', ?, '2026-12-01T10:00:00', NULL)",
+                (hashlib.sha256(b"eski-anahtar").hexdigest(),))
+    con.commit()
+    con.close()
+    db = ServerDB(old)                                 # 4.x ile aynı dosya: yeni tablolar yanına kurulur
+    assert db.has_v4_data()
+    res = db.import_v4(old)
+    assert res["accounts"] == "aktarıldı" and res["audit"] == "2 kayıt" and res["istasyonlar"] == "OPS-01"
+    assert "sessions" not in res and not db.has_v4_data()
+    assert db.station_for("eski-anahtar") == "OPS-01"  # istasyonlarda anahtar değiştirmek gerekmez
+    assert [r["event"] for r in db.all_rows("audit")] == ["E1", "E2"] and db.verify("audit")[0]
+    assert db.get_doc("accounts")[0]["accounts"][0]["pin_hash"] == "bb"   # PIN'ler korunur (sunucuda kalır)
+    assert db.import_v4(old) == {}
+    with pytest.raises(ValueError):
+        db.import_v4(_not_v4(tmp_path))
+    with pytest.raises(FileNotFoundError):
+        db.import_v4(tmp_path / "yok.db")
+    db.close()
+
+
+def _not_v4(tmp_path):
+    import sqlite3
+    p = tmp_path / "baska.db"
+    sqlite3.connect(p).execute("CREATE TABLE x (a)").connection.close()
+    return p

@@ -10,6 +10,7 @@ Kullanım:
   python gokvatan_server.py --list-stations
   python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"   # ilk sistem yöneticisi (PIN sorulur)
   python gokvatan_server.py --import-local               # bu bilgisayardaki yerel verileri aktarır
+  python gokvatan_server.py --import-v4 eski/gokvatan.db # 4.x sunucusunun verilerini aktarır
   python gokvatan_server.py --verify                     # tüm kayıt zincirlerini doğrular
 
 Veritabanı adresi GOKVATAN_DB_URL ortam değişkeniyle de verilebilir (parola komut satırında görünmesin).
@@ -57,6 +58,7 @@ def main(argv=None) -> None:
     ap.add_argument("--create-admin", metavar="SICIL", help="İlk sistem yöneticisini tanımla")
     ap.add_argument("--name", default="", help="--create-admin için ad soyad")
     ap.add_argument("--import-local", action="store_true", help="Bu bilgisayardaki yerel verileri sunucuya aktar")
+    ap.add_argument("--import-v4", metavar="YOL", help="4.x sunucusunun SQLite veritabanını aktar")
     ap.add_argument("--verify", action="store_true", help="Tüm kayıt zincirlerini doğrula")
     a = ap.parse_args(argv)
     db = open_db(a.db)
@@ -100,6 +102,13 @@ def main(argv=None) -> None:
         res = db.import_local()
         print("\n".join(f"{k}: {v}" for k, v in res.items()) or "Aktarılacak veri yok (sunucu dolu veya yerel veri yok).")
         return
+    if a.import_v4:
+        try:
+            res = db.import_v4(a.import_v4)
+        except (OSError, ValueError) as ex:
+            sys.exit(str(ex))
+        print("\n".join(f"{k}: {v}" for k, v in res.items()) or "Aktarılacak veri yok (sunucu dolu veya kaynak boş).")
+        return
     if a.verify:
         bad = 0
         for log in LOGS:
@@ -109,6 +118,9 @@ def main(argv=None) -> None:
         sys.exit(1 if bad else 0)
 
     print(f"GÖKVATAN sunucusu   veritabanı: {db.describe()}   istasyon: {len(db.stations())}")
+    if db.has_v4_data():
+        print("BİLGİ: Bu veritabanı dosyasında 4.x sunucusunun verileri var. Aktarmak için sunucuyu durdurup\n"
+              f"      python gokvatan_server.py --db \"{db.url.split('///', 1)[-1]}\" --import-v4 \"{db.url.split('///', 1)[-1]}\"")
     if not a.cert:
         print("UYARI: TLS kapalı. Üretimde --cert ve --key ile çalıştırın (PIN'ler ağda şifresiz gider).")
     run(db, a.host, a.port, a.cert, a.key, a.api_docs)

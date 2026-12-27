@@ -1,4 +1,4 @@
-# GÖKVATAN v4.6.1 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.0 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
@@ -8,7 +8,9 @@ ve **güvenli erişim / yapay zekâ katmanı (`cockpit_ai/`)** eklenmiştir.
 v4.3 ile birden fazla istasyonun aynı hesapları, oturumları ve kayıtları paylaştığı **merkezi sunucu** ve
 PIN onaylı **vardiya devir teslimi**, v4.4 ile kritik olaylarda **e-posta bildirimi**, v4.5 ile ICAO Annex 19'a
 dayalı **Emniyet Yönetim Sistemi** (olay bildirimi, risk matrisi, düzeltici faaliyet, emniyet göstergeleri),
-v4.6 ile **NOTAM içe aktarma** ve **otomatik yazdırma** (ağ → USB → kaydet) eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
+v4.6 ile **NOTAM içe aktarma** ve **otomatik yazdırma** (ağ → USB → kaydet) eklenmiştir. v5.0 ile merkezi sunucu
+yeniden yazılmıştır: PIN doğrulama, oturum, yetki ve kayıt sahipliği artık **sunucuda** denetlenir
+(FastAPI + PostgreSQL). Sürümler arası değişiklikler için `CHANGELOG.md`,
 projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
@@ -216,31 +218,36 @@ personelin önceki giriş zamanını, istasyonunu ve arada yapılan başarısız
 
 Varsayılan **yerel modda** her bilgisayar kendi verisini tutar. Birden fazla operasyon konsolu (kule, harekât,
 yer hizmetleri, güvenlik birimi) aynı personel hesaplarını, açık oturumları, güvenlik politikasını ve kayıtları
-paylaşacaksa havalimanı iç ağında bir bilgisayarda **merkezi sunucu** çalıştırılır:
+paylaşacaksa havalimanı iç ağında bir bilgisayarda **merkezi sunucu** çalıştırılır. Kurulum, PostgreSQL, HTTPS,
+yedekleme ve yetki kurallarının ayrıntısı: **`docs/SUNUCU_KURULUM.md`**.
 
 ```bash
-python gokvatan_server.py --add-station OPS-01      # istasyon anahtarı üretir (yalnızca bir kez gösterilir)
-python gokvatan_server.py --import-local            # (isteğe bağlı) bu bilgisayardaki yerel verileri aktarır
+pip install -r requirements-server.txt                 # FastAPI, Uvicorn, SQLAlchemy, psycopg
+export GOKVATAN_DB_URL='postgresql://gokvatan:<parola>@db-sunucu:5432/gokvatan'   # verilmezse SQLite
+python gokvatan_server.py --add-station OPS-01         # istasyon anahtarı üretir (yalnızca bir kez gösterilir)
+python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"   # ilk sistem yöneticisi (PIN sorulur)
 python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key
-python gokvatan_server.py --list-stations           # istasyonlar ve son bağlantı zamanları
-python gokvatan_server.py --remove-station OPS-01   # çalınan / emekli istasyonun anahtarını iptal eder
+python gokvatan_server.py --list-stations | --remove-station OPS-01 | --verify | --import-local
+python gokvatan_server.py --import-v4 eski/gokvatan.db   # 4.x sunucusundan geçiş (anahtarlar ve PIN'ler korunur)
 ```
 
 Her istasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (Sistem Yöneticisi veya güvenlik yetkisi) ya da
 oturum açmadan `python main.py --istasyon` ile sunucu adresi, istasyon anahtarı ve gerekirse kök sertifika
 girilir; *Bağlantıyı sına* ile anahtar doğrulanır, uygulama yeniden başlatılır.
 
-- **Ortak veri**: hesaplar, açık oturumlar ve erişim politikası sürüm kontrollü belgelerdir; iki istasyon aynı
-  anda değiştirirse işlem son sürüm üzerinden yeniden denenir (kayıp güncelleme olmaz). Bir istasyondan
-  uzaktan sonlandırılan oturum diğer istasyonda 15 sn içinde kapanır.
-- **Kayıtlar** (denetim, görüşme, operasyon, vardiya devri) sunucuda tutulur; hash zincirini sunucu hesaplar ve
-  her kayda gönderen istasyonun adını ekler.
-- **Güvenlik**: her istasyonun ayrı anahtarı vardır (sunucuda yalnızca SHA-256 özeti tutulur); TLS 1.2+ ile
-  çalışır; istek boyutu sınırlıdır; istasyon ayarı değişikliği denetim kaydına ve tehdit analizine düşer.
-- **Bağlantı kesilirse** uygulama donmaz: girişler son bilinen hesap kopyasıyla doğrulanır (`OFFLINE_AUTH`),
-  yeni kayıtlar istasyonda kuyruğa alınır ve bağlantı gelince sırasıyla gönderilir. Hesap ve politika
-  değişiklikleri bağlantı gelene kadar yapılamaz. Üst şeritte *Yerel mod / Sunucu: bağlı / Sunucu: çevrimdışı —
-  N kayıt bekliyor* göstergesi bulunur. İstasyon anahtarı iptal edilmişse oturum açılamaz.
+- **Güvenlik kararları sunucuda**: PIN doğrulama, hatalı deneme / kilitleme, oturum açma ve sonlandırma, yetki
+  kontrolü ve kaydın kimin adına yazıldığı sunucuda belirlenir. İstemciye PIN özeti gönderilmez. İstasyon anahtarı
+  ele geçirilse bile yönetici hesabı oluşturulamaz, başkası adına kayıt yazılamaz.
+- **İki katmanlı kimlik**: istasyon anahtarı bilgisayarı, girişte verilen jeton personeli tanıtır. Jeton o istasyona
+  ve oturuma bağlıdır; oturum sonlandırılınca, hesap askıya alınınca anında geçersiz olur. Rol değişikliği yeniden
+  giriş gerektirmeden uygulanır.
+- **Kayıtlar** (denetim, görüşme, operasyon, vardiya devri, EYS, NOTAM, bildirim) sunucuda tutulur; hash zincirini ve
+  doğrulamasını sunucu yapar, her kayda doğrulanmış personeli (`by`) ve istasyonu ekler. Yetkisi olmayan personel
+  denetim ve görüşme kayıtlarında yalnızca kendi kayıtlarını görür. Anonim emniyet bildirimi anonim kalır.
+- **Bağlantı kesilirse** uygulama donmaz: yeni kayıtlar istasyonda kuyruğa alınır ve bağlantı gelince
+  `offline` işaretiyle gönderilir. Çevrimdışı giriş yalnızca **bu istasyonda** son 12 saatte (politikadan
+  ayarlanır, 0 = kapalı) çevrimiçi giriş yapmış personel için mümkündür. Hesap ve politika değişiklikleri bağlantı
+  gelene kadar yapılamaz. Üst şeritte bağlantı ve oturum durumu gösterilir.
 
 ## Operasyon konsolu
 
@@ -314,12 +321,15 @@ gokvatan/            Uygulama paketi
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)
-cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı kuyruk), merkezi sunucu (server),
+cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı kuyruk),
+                     merkezi sunucu (server/: db = veritabanı katmanı, app = FastAPI uçları,
+                     rules = yetki kuralları, cli = komut satırı),
                      e-posta olay bildirimi (notify),
                      erişim, roller (permissions), hesaplar, güvenlik politikası (policy), oturumlar (sessions),
                      görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
                      tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli
-tests/               pytest birim + entegrasyon testleri
+tests/               pytest birim + entegrasyon testleri (sunucu testleri GOKVATAN_TEST_PG ile PostgreSQL'de de)
+docs/                SUNUCU_KURULUM.md (sunucu kurulumu), YOL_HARITASI.md (geliştirme yol haritası)
 .vscode/             Çalıştır/hata ayıkla, görevler, test ve eklenti ayarları
 bridge.http          Köprü API'si için hazır istekler
 ```

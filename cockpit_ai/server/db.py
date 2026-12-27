@@ -134,6 +134,14 @@ class ServerDB:
         for log in LOGS:
             self._ensure_head(log)
 
+    def has_v4_data(self) -> bool:
+        """Aynı SQLite dosyasında aktarılmamış 4.x sunucu tabloları var mı?"""
+        if self.backend != "sqlite":
+            return False
+        from sqlalchemy import inspect
+        names = set(inspect(self.engine).get_table_names())
+        return {"docs", "logs", "stations"} <= names and self.get_doc("accounts")[0] is None
+
     def describe(self) -> str:
         return describe_url(self.url)
 
@@ -357,6 +365,55 @@ class ServerDB:
                 self.append(log, body)
             out[log] = f"{len(rows)} kayıt" + ("" if ok else f" (özgün zincir {bad}. kayıtta bozuk)")
         return out
+
+    def import_v4(self, path: Union[str, Path]) -> dict:
+        """4.x sunucusundan geçiş: belgeler, kayıtlar ve istasyonlar (anahtarlar değişmez; özetleri aynıdır).
+        Yalnızca boş belge / kayıt / istasyon adı aktarılır; açık oturumlar aktarılmaz."""
+        src = _V4Reader(path)
+        try:
+            out = self.import_local(src)                     # type: ignore[arg-type]
+            have = {s[0] for s in self.stations()}
+            moved = []
+            with self._wlock, self.engine.begin() as c:
+                for name, key_hash, created in src.stations():
+                    if name in have:
+                        continue
+                    c.execute(insert(t_stations).values(name=name, key_hash=key_hash, created=created,
+                                                        note="4.x sunucusundan aktarıldı"))
+                    moved.append(name)
+            if moved:
+                out["istasyonlar"] = ", ".join(moved)
+        finally:
+            src.close()
+        return out
+
+
+class _V4Reader:
+    """4.x sunucusunun SQLite veritabanını (docs / logs / stations tabloları) yalnızca okur."""
+
+    def __init__(self, path: Union[str, Path]):
+        import sqlite3
+        path = Path(path)
+        if not path.is_file():
+            raise FileNotFoundError(f"Dosya bulunamadı: {path}")
+        self.con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        names = {r[0] for r in self.con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"docs", "logs", "stations"} <= names:
+            self.con.close()
+            raise ValueError("Bu dosya bir 4.x GÖKVATAN sunucu veritabanı değil.")
+
+    def get(self, name: str):
+        row = self.con.execute("SELECT data, version FROM docs WHERE name=?", (name,)).fetchone()
+        return (json.loads(row[0]), str(row[1])) if row else (None, "0")
+
+    def read(self, log: str) -> list[dict]:
+        return [json.loads(r[0]) for r in self.con.execute("SELECT rec FROM logs WHERE log=? ORDER BY seq", (log,))]
+
+    def stations(self) -> list[tuple[str, str, str]]:
+        return [tuple(r) for r in self.con.execute("SELECT name, key_hash, created FROM stations ORDER BY name")]
+
+    def close(self) -> None:
+        self.con.close()
 
 
 class ServerStore(_Base):

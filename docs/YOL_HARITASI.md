@@ -10,8 +10,9 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**1.5 — Belgeler ve sürüm 5.0** — `docs/SUNUCU_KURULUM.md`, README, CHANGELOG, PROJE_OZETI,
-sürüm numarası, zip.
+**1. aşama tamamlandı (sürüm 5.0).** Sıradaki: **2. aşama — Güvenlik**. Başlamadan önce kullanıcıyla
+öncelik sırası konuşulur (önerilen sıra: giriş hız sınırı → e-postanın sunucuya taşınması ve personel
+e-postalarının istemciden gizlenmesi → dört göz ilkesi → yedekleme / geri yükleme → istemci koruması).
 
 ---
 
@@ -48,7 +49,7 @@ Adımlar:
       hesap bilgisinin temizlenmesi (PIN özeti istemciye gitmez), çevrimdışı kuyruk ve giriş
 - [x] 1.4 Arayüz: istasyon ayarları, ilk kurulum (sunucu modunda), hata mesajları,
       iki istasyonla uçtan uca ekran testi
-- [ ] 1.5 Belgeler (SUNUCU_KURULUM.md, README, CHANGELOG, PROJE_OZETI), sürüm 5.0, zip
+- [x] 1.5 Belgeler (SUNUCU_KURULUM.md, README, CHANGELOG, PROJE_OZETI), sürüm 5.0, zip
 
 ## 2. aşama — Güvenlik (sonra)
 - Kritik işlemlerde dört göz ilkesi (rol değişikliği, politika, uçuş planı silme)
@@ -82,3 +83,7 @@ Adımlar:
   kaydı ve geri gelince gönderim (`offline: true`, `by`, `station` sunucuda), zincir bütün. Yönetim
   paneli sunucu modunda açılıyor. HTTPS: kendi imzalı sertifika ile kök sertifikasız bağlantı
   reddediliyor, kök sertifikayla giriş çalışıyor. Yerel mod ekran testi (v4.6) hatasız.
+- 28.12.2026 — 1.5 tamam: `docs/SUNUCU_KURULUM.md`, README, CHANGELOG, PROJE_OZETI güncellendi; sürüm 5.0.0.
+  4.x sunucusundan geçiş eklendi (`--import-v4`; gerçek 4.6.1 sunucu koduyla oluşturulan veritabanıyla
+  denendi: eski istasyon anahtarı ve eski PIN ile giriş, eski kayıtlar zincir bütün). 150 test
+  (PostgreSQL ile 171). Zip: `GOKVATAN_v5.0.zip` (depoya eklenmedi).

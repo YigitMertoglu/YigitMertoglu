@@ -1,0 +1,220 @@
+# GÖKVATAN merkezi sunucusu — kurulum ve işletim
+
+Bu belge, birden fazla istasyonun (kule, harekât, yer hizmetleri, güvenlik birimi) aynı personel hesaplarını,
+oturumları, politikayı ve kayıtları paylaştığı **merkezi sunucu** kurulumunu anlatır. Tek bilgisayarda çalışan
+kurulumlarda sunucu gerekmez; program varsayılan olarak yerel modda çalışır.
+
+---
+
+## 1. Mimari
+
+```
+ İstasyon (main.py)  ──HTTPS──┐
+ İstasyon (main.py)  ──HTTPS──┼──>  gokvatan_server.py (FastAPI)  ──>  PostgreSQL
+ Yönetim paneli      ──HTTPS──┘          (kimlik, yetki, kayıt)        (veya SQLite)
+```
+
+v5.0 ile bütün güvenlik kararları **sunucuda** verilir:
+
+| Konu | Nerede |
+|---|---|
+| PIN doğrulama, hatalı deneme sayacı, hesap kilitleme | Sunucu |
+| Oturum açma / yoklama / sonlandırma | Sunucu |
+| Yetki (kim hangi belgeyi, kaydı okuyup yazabilir) | Sunucu (`cockpit_ai/server/rules.py`) |
+| Kaydın kim tarafından, hangi istasyondan yazıldığı | Sunucu ekler; istemcinin söylediği kabul edilmez |
+| Kayıt zinciri (hash) ve doğrulaması | Sunucu |
+| Politika ve bildirim kuralı değişikliği kaydı | Sunucu |
+
+İstemciye PIN özeti gönderilmez. İstemcinin bilgisayarı ele geçirilse bile, istasyon anahtarıyla
+yönetici hesabı oluşturulamaz, başkası adına kayıt yazılamaz, başkalarının denetim kayıtları okunamaz.
+
+### Kimlik bilgileri
+
+- **İstasyon anahtarı** (`X-Station-Key`): bilgisayarı tanıtır. Sunucuda yalnızca SHA-256 özeti tutulur.
+  İstasyon başına ayrıdır; çalınan istasyonun anahtarı tek komutla iptal edilir.
+- **Personel jetonu** (`Authorization: Bearer`): sicil + PIN ile girişte sunucu verir. Jeton o istasyona ve
+  o oturuma bağlıdır; başka bilgisayara taşınırsa geçersizdir. Oturum sonlandırıldığında, hesap askıya
+  alındığında veya silindiğinde jeton hemen geçersiz olur. Personelin rolü her istekte sunucudan okunur;
+  rol değişikliği yeniden giriş gerektirmeden uygulanır.
+
+---
+
+## 2. Gereksinimler
+
+- Python 3.10 veya üstü
+- Sunucu paketleri: `pip install -r requirements-server.txt` (FastAPI, Uvicorn, SQLAlchemy, psycopg)
+- Üretim için **PostgreSQL 13+** önerilir. Deneme ve küçük kurulumlar için SQLite yeterlidir (ek kurulum yok).
+- HTTPS için bir sertifika (kurumun iç sertifika otoritesinden veya kendi imzalı).
+
+İstemci bilgisayarlarına sunucu paketleri gerekmez.
+
+---
+
+## 3. PostgreSQL hazırlığı
+
+```sql
+CREATE ROLE gokvatan LOGIN PASSWORD '<güçlü parola>';
+CREATE DATABASE gokvatan OWNER gokvatan;
+```
+
+Tablolar sunucu ilk açıldığında oluşturulur (`gv_docs`, `gv_logs`, `gv_log_heads`, `gv_stations`, `gv_tokens`).
+
+Veritabanı adresini parolası komut satırında görünmesin diye ortam değişkeniyle verin:
+
+```bash
+# Linux
+export GOKVATAN_DB_URL='postgresql://gokvatan:<parola>@db-sunucu:5432/gokvatan'
+# Windows (PowerShell)
+$env:GOKVATAN_DB_URL = 'postgresql://gokvatan:<parola>@db-sunucu:5432/gokvatan'
+```
+
+Adres verilmezse SQLite kullanılır: `GOKVATAN/sunucu/gokvatan.db`. `--db yol/gokvatan.db` ile başka bir
+dosya seçilebilir.
+
+---
+
+## 4. HTTPS sertifikası
+
+Üretimde sunucu **yalnızca HTTPS** ile çalıştırılmalıdır; aksi halde PIN'ler ağda şifresiz gider (sunucu
+TLS'siz açılırken uyarı verir). Kurumun iç sertifika otoritesi yoksa kendi imzalı sertifika üretilebilir:
+
+```bash
+openssl req -x509 -newkey rsa:3072 -nodes -days 825 \
+  -keyout sunucu.key -out sunucu.crt -subj "/CN=gokvatan.havalimani.local" \
+  -addext "subjectAltName=DNS:gokvatan.havalimani.local,IP:10.0.0.20"
+```
+
+`subjectAltName` istasyonların bağlanacağı adı veya IP'yi içermelidir. Kendi imzalı sertifikada
+`sunucu.crt` dosyası istasyonlara **kök sertifika** olarak verilir. Python 3.10+ en az TLS 1.2 kullanır.
+`sunucu.key` dosyasını yalnızca sunucu hesabı okuyabilmelidir.
+
+---
+
+## 5. İlk kurulum
+
+```bash
+pip install -r requirements-server.txt
+
+# 1) İstasyonları tanımla (anahtar yalnızca bir kez gösterilir)
+python gokvatan_server.py --add-station TWR-01
+python gokvatan_server.py --add-station OPS-01
+python gokvatan_server.py --add-station SOC-01
+
+# 2) İlk sistem yöneticisi — iki yoldan biri:
+#    a) Sunucuda (PIN sorulur, ekranda görünmez)
+python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"
+#    b) Ya da ilk istasyonda program açılınca "İlk kurulum — sistem yöneticisi" ekranından
+
+# 3) (İsteğe bağlı) Bu bilgisayarda yerel modda birikmiş verileri aktar
+python gokvatan_server.py --import-local
+
+# 4) Sunucuyu başlat
+python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key
+```
+
+Ayarlar ortam değişkeniyle de verilebilir: `GOKVATAN_HOST`, `GOKVATAN_PORT`, `GOKVATAN_DB_URL`,
+`GOKVATAN_TLS_CERT`, `GOKVATAN_TLS_KEY`.
+
+İlk kurulum ekranı ve `--create-admin` yalnızca sunucuda **hiç hesap yokken** çalışır; sonraki personel
+*Personel ve erişim* modülünden veya `admin_app.py` yönetim panelinden eklenir.
+
+### İstasyonu sunucuya bağlama
+
+İstasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (oturum açmadan: `python main.py --istasyon`):
+
+1. *Merkezi sunucu* seçilir.
+2. Sunucu adresi (`https://gokvatan.havalimani.local:8790`), istasyon anahtarı ve gerekiyorsa kök sertifika
+   (`sunucu.crt`) girilir.
+3. *Bağlantıyı sına*: sunucuya ulaşıldığını, anahtarın kabul edildiğini ve sunucudaki istasyon adını gösterir.
+4. Kaydedip uygulama yeniden başlatılır.
+
+### 4.x sunucusundan geçiş
+
+4.x sunucusu ile 5.0 istasyonları (ve tersi) birlikte çalışmaz; sunucu ve istasyonlar aynı bakım penceresinde
+güncellenir.
+
+```bash
+# 4.x sunucusunu durdurun, veritabanı dosyasını yedekleyin
+python gokvatan_server.py --import-v4 /yol/eski/gokvatan.db                     # varsayılan SQLite'a
+python gokvatan_server.py --db "$GOKVATAN_DB_URL" --import-v4 /yol/eski/gokvatan.db   # PostgreSQL'e
+python gokvatan_server.py --verify
+```
+
+Aktarılanlar: hesaplar (PIN'ler dahil; personel aynı PIN'le girer), politika, bildirim kuralları, tüm kayıtlar
+(sunucu zincirine `imported: true` ile yeniden bağlanır; özgün zincir aktarmadan önce denetlenir) ve istasyonlar
+(anahtar özetleri aynen taşınır; istasyonlarda anahtar değiştirmek gerekmez). Açık oturumlar aktarılmaz.
+Yalnızca boş belge, boş kayıt türü ve tanımsız istasyon adı aktarılır; komut tekrar çalıştırılırsa bir şey
+değişmez. 5.0 sunucusu 4.x ile aynı varsayılan dosyayı açarsa eski verinin aktarılmadığını açılışta bildirir.
+
+---
+
+## 6. Günlük işletim
+
+| İş | Komut |
+|---|---|
+| İstasyonları ve son bağlantı zamanlarını listele | `python gokvatan_server.py --list-stations` |
+| Çalınan / emekli istasyonun anahtarını iptal et (açık oturumları da kapanır) | `python gokvatan_server.py --remove-station TWR-01` |
+| İstasyon anahtarını yenile | `python gokvatan_server.py --add-station TWR-01` |
+| Tüm kayıt zincirlerini doğrula (bozuksa çıkış kodu 1) | `python gokvatan_server.py --verify` |
+| API belgesini aç (yalnızca test ortamında) | `--api-docs` → `/v2/docs` |
+
+Sunucu açılış ve kapanışı denetim kaydına `SERVER_START` / `SERVER_STOP` olarak yazılır (`station: SUNUCU`).
+
+### Yedekleme
+
+- PostgreSQL: `pg_dump -Fc gokvatan > gokvatan_$(date +%F).dump` (zamanlanmış görev olarak günlük önerilir).
+- SQLite: sunucu kapalıyken `gokvatan.db` dosyasının kopyası veya `sqlite3 gokvatan.db ".backup yedek.db"`.
+
+Geri yükleme sonrasında `--verify` ile zincir bütünlüğü denetlenir.
+
+---
+
+## 7. Bağlantı kesildiğinde
+
+İstasyon sunucuya ulaşamadığında operasyon durmaz:
+
+- **Belgeler** (hesap listesi, politika) son bilinen kopyadan okunur; değişiklik yapılamaz.
+- **Kayıtlar** istasyonda `gonderilecek.jsonl` kuyruğuna yazılır ve bağlantı gelince sırasıyla gönderilir.
+  Sunucu bu kayıtları `offline: true` işaretiyle kabul eder. Kayıt, sunucunun bu istasyonda bu personel için
+  açtığı bir oturum sırasında (en çok 7 gün önce) yazıldıysa personel `by` alanına yazılır; yoksa kayıt kaybolmaz ama `claimed_by` ve
+  `unverified: true` işaretiyle saklanır. Sunucunun kalıcı olarak reddettiği kayıtlar
+  `gonderilemedi.jsonl` dosyasına ayrılır.
+- **Çevrimdışı giriş**: yalnızca **bu istasyonda** son N saat içinde çevrimiçi giriş yapmış personel girebilir
+  (erişim politikasında *çevrimdışı giriş* satırı, varsayılan 12 saat, 0 = kapalı). İstasyonda PIN özeti değil, yalnızca bu
+  amaçla üretilmiş ayrı bir doğrulayıcı tutulur (`cache/cevrimdisi_giris.json`); hatalı denemede yerel
+  kilitleme uygulanır. Çevrimdışı giriş ve başarısız denemeler bağlantı gelince denetim kaydına düşer
+  (`OFFLINE_AUTH`, doğrulanmamış).
+- Üst şeritte durum: *Sunucu: bağlı*, *Sunucu: çevrimdışı — N kayıt bekliyor*, *Sunucu: çevrimdışı oturum*,
+  *Sunucu: oturum sonlandırıldı*, *Sunucu: anahtar reddedildi*.
+
+---
+
+## 8. Yetki kuralları (özet)
+
+| Kayıt | Tümünü okuyan | Diğerleri | Yazabilen |
+|---|---|---|---|
+| Denetim (`audit`) | denetim, kayıt, güvenlik yetkileri | yalnızca kendi kayıtları | oturumdaki personel kendi adına; istasyon `system` / `bridge` |
+| Görüşme (`comms`) | `records.comms` | kendi kayıtları | `comms.log` |
+| Operasyon (`oplog`) | tüm personel | — | radar, uçuş, emniyet yetkileri |
+| Vardiya devri | tüm personel | — | `shift.handover` |
+| EYS bildirimi (`sms`) | tüm personel | — | `sms.report`, `sms.manage`; anonim bildirim |
+| NOTAM | NOTAM, radar, emniyet yetkileri | okuyamaz | `notam.manage` |
+
+| Belge | Okuma | Yazma |
+|---|---|---|
+| Hesaplar | oturumdaki personel (PIN özeti olmadan) | yalnızca hesap uçları (`/v2/accounts/...`) |
+| Oturumlar | kendi oturumu; `session.revoke` / `admin.users` tümünü | yalnızca oturum uçları |
+| Politika | istasyon (giriş ekranı için) | `security.manage` |
+| Bildirim kuralları | oturumdaki personel | `notify.manage` |
+
+Ayrıntı: `cockpit_ai/server/rules.py`.
+
+---
+
+## 9. Bilinen sınırlar (2. aşamada ele alınacak)
+
+- E-posta bildirimleri hâlâ istasyonların e-posta ayarıyla gönderilir; sunucuya taşınacak.
+- Personel e-posta adresleri oturumdaki personele görünür (bildirim alıcıları için); sınırlandırılacak.
+- Kritik işlemler için dört göz ilkesi, veritabanı şifreleme, giriş hız sınırı (IP başına) henüz yok.
+- Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
+  hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.

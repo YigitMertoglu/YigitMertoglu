@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
 | 4.5 | 27.12.2026 | Emniyet Yönetim Sistemi: olay bildirimi, risk matrisi, düzeltici faaliyet, göstergeler |
@@ -14,6 +15,58 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 5.0 — Merkezi sunucu: güvenlik kararları sunucuda (28.12.2026)
+
+v4.3–4.6 sunucusu yalnızca bir veri deposuydu: PIN doğrulaması, yetki kontrolü ve kaydın kimin adına yazıldığı
+istemcide belirleniyordu. İstasyon anahtarını ele geçiren biri kendini yönetici yapan bir hesap belgesi yazabilir
+veya başkası adına kayıt düşebilirdi. 5.0 ile bu kararların tamamı sunucuya taşındı.
+
+### Sunucu
+- Yeni sunucu: **FastAPI + SQLAlchemy**, üretimde **PostgreSQL**, deneme / küçük kurulumda SQLite. API sürümü 2
+  (`/v2/...`). 4.x sunucusu ve 4.x istasyonları 5.0 ile birlikte çalışmaz; sunucu ve istasyonlar birlikte
+  güncellenir. 4.x sunucusunun verileri `--import-v4` ile aktarılır: hesaplar (PIN'ler dahil), politika,
+  bildirim kuralları, tüm kayıtlar ve istasyonlar; istasyon anahtarları değişmez.
+- **Kimlik doğrulama sunucuda**: giriş, PIN doğrulama (kilit açma, PIN değiştirme, vardiya devri), hatalı deneme
+  sayacı ve hesap kilitleme. Kilit tüm istasyonlarda geçerlidir.
+- **Personel jetonu**: girişte verilir, yalnızca özeti saklanır, o istasyona ve oturuma bağlıdır. Oturum
+  sonlandırma, hesap askıya alma, silme veya istasyon anahtarı iptali jetonu anında geçersiz kılar. Personelin
+  rolü her istekte sunucudan okunur.
+- **Yetki sunucuda** (`cockpit_ai/server/rules.py`): her belge ve kayıt türü için okuma / yazma kuralları. Yetkisi
+  olmayan personel denetim ve görüşme kayıtlarında yalnızca kendi kayıtlarını görür; NOTAM yetkisi olmayan
+  NOTAM kaydı okuyamaz. Hesap ve oturum belgeleri yalnızca kendi uçlarından değiştirilebilir.
+- **Kayıt sahipliği**: sunucu her kayda doğrulanmış personeli (`by`) ve istasyonu ekler; başkası adına kayıt,
+  sahte zincir alanları ve oturumsuz personel kaydı reddedilir. İstisnalar: istasyonun `system` / `bridge`
+  kayıtları, anonim emniyet bildirimi (istasyon da eklenmez).
+- **PIN özeti istemciye gönderilmez**; eski sürümden kalan önbellek ilk açılışta temizlenir.
+- Politika ve bildirim kuralı değişikliği denetim kaydını sunucu yazar (değişen alanlarla).
+- Kayıt zinciri sunucuda satır kilidiyle hesaplanır; zincir başı ayrıca tutulur, sondan kayıt silinmesi de
+  doğrulamada yakalanır. Zincir doğrulaması sunucuda yapılır (istemci yalnızca görebildiği kayıtları alır).
+- Komut satırı: `--import-v4` (4.x sunucusundan geçiş; aynı veritabanı dosyasında eski veri varsa sunucu
+  açılışta bunu bildirir), `--create-admin` (ilk yönetici, PIN ekranda görünmez), `--verify` (tüm zincirler; bozuksa çıkış
+  kodu 1), `--remove-station` açık oturumları da kapatır. Sunucu açılış / kapanışı denetim kaydına yazılır.
+- Güvenlik başlıkları (`Cache-Control: no-store`, `nosniff`), 2 MB istek sınırı, tek tip hata yanıtları.
+
+### Çevrimdışı çalışma
+- Kuyruktan gelen kayıtlar `offline: true` ile kabul edilir. Kayıt, sunucunun açtığı bir oturum sırasında
+  yazıldıysa personel `by` alanına yazılır; değilse `claimed_by` + `unverified: true` ile saklanır.
+  Sunucunun kalıcı olarak reddettiği kayıtlar `gonderilemedi.jsonl` dosyasına ayrılır.
+- **Çevrimdışı giriş** yalnızca bu istasyonda son N saatte çevrimiçi giriş yapmış personel için (yeni politika
+  ayarı `offline_login_hours`, varsayılan 12, 0 = kapalı). İstasyonda PIN özeti değil, ayrı bir doğrulayıcı
+  tutulur; yerel kilitleme uygulanır; giriş ve başarısız denemeler bağlantı gelince denetim kaydına düşer.
+
+### Arayüz
+- Durum şeridi: *oturum sonlandırıldı*, *çevrimdışı oturum* durumları.
+- İstasyon ayar ekranındaki *Bağlantıyı sına*, sunucudaki istasyon adını ve hesap olup olmadığını gösterir.
+- İlk kurulum ekranı sunucu modunda bunu belirtir; sol alt bilgi alanında sunucudaki istasyon adı gösterilir.
+
+### Kurulum ve test
+- `requirements-server.txt` (yalnızca sunucu bilgisayarında), `docs/SUNUCU_KURULUM.md` (PostgreSQL, HTTPS,
+  istasyon tanımlama, yedekleme, yetki tablosu), `docs/YOL_HARITASI.md`.
+- `tests/test_server.py` yeniden yazıldı: 23 test; SQLite ile, `GOKVATAN_TEST_PG` verilirse PostgreSQL ile de
+  çalışır. Toplam **150** test (PostgreSQL ile 171).
 
 ---
 
