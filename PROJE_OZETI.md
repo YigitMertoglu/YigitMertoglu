@@ -20,7 +20,7 @@ Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir
 **Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
 Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 
-**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.0**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.1**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
 
 ## 2. Nereden nereye geldi?
 
@@ -43,6 +43,11 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 - **v4.6.1**: Quinta Software açılış animasyonu (tıklama / tuşla geçilir, yönetici kapatabilir) ve logo.
 - **v5.0**: Merkezi sunucu yeniden yazıldı (FastAPI + PostgreSQL). PIN doğrulama, oturum, yetki ve kaydın kimin
   adına yazıldığı sunucuda denetlenir; istemciye PIN özeti gitmez; çevrimdışı giriş istasyona ve süreye bağlı.
+- **v5.1**: Güvenlik. Giriş hız sınırı (istasyon / ağ adresi / istasyon anahtarı başına), e-posta bildirimi
+  sunucuda (SMTP parolası yalnızca sunucuda, personel e-postaları maskeli), dört göz ilkesi (rol değişikliği,
+  hesap silme, politika değişikliği ikinci yetkilinin onayıyla), sunucu yedeği (`--backup / --restore`,
+  SQLite → PostgreSQL geçişi), istemci denetimi (en düşük sürüm, program özeti, kurcalama işaretleri; çekirdek
+  sürücüsü yok, işletim sistemi sıkılaştırma rehberi).
 
 ## 3. Teknoloji
 
@@ -53,7 +58,7 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   sunucuyla standart kütüphane (`urllib`) üzerinden konuşur.
 - E-posta bildirimi standart kütüphane `smtplib` ile kurumun kendi e-posta sunucusu üzerinden gönderilir.
 - `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
-- Testler **pytest** (150 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+- Testler **pytest** (174 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
   Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
 
 ## 4. Klasör yapısı
@@ -176,7 +181,17 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
 - Çevrimdışı: belgeler önbellekten (sürüm `"cevrimdisi"`, yazma engellenir), kayıtlar `gonderilecek.jsonl`
   kuyruğuna (`X-Spool-User` / `X-Spool-Session` ile gönderilir; sunucu `offline`, gerekirse `unverified` işaretler).
   Çevrimdışı giriş için `cache/cevrimdisi_giris.json` doğrulayıcısı (politika `offline_login_hours`).
-- Kurulum belgesi: `docs/SUNUCU_KURULUM.md`.
+- 5.1 güvenlik katmanları (sunucu):
+  - `server/limits.py`: `LoginGuard` — hatalı PIN (istasyon, ağ adresi) ve geçersiz istasyon anahtarı (ağ adresi)
+    başına sınır; HTTP 429 + `Retry-After`, `LOGIN_RATE_LIMIT` kaydı. Ortam: `GOKVATAN_LIMIT_STATION|ADDRESS|KEY`.
+  - Bildirim: istasyon yalnızca `BILDIRIM_ISTEK` / `BILDIRIM_ONAY` yazar; sunucu kurala göre işler, e-postayı
+    gönderir, 60 sn'de bir üst kademeye iletir. `/v2/notify/smtp|test`.
+  - Dört göz: politika `four_eyes`; `AccountStore.check_cosign`, `SecurityPolicy.check_change`; onaysız istek
+    HTTP 428 `cosign` → istemcide `CosignRequired` → `admin_gui.CosignDialog`.
+  - `server/backup.py`: zip (manifest + dosya özetleri + zincir başları), yalnızca boş veritabanına geri yükleme.
+  - `server/clientcheck.py` + `cockpit_ai/client_guard.py`: girişte `client` = sürüm, program özeti, işaretler;
+    `GOKVATAN_MIN_CLIENT` (426), `GOKVATAN_CLIENT_CHECK` report/enforce/off (403 `client`), `CLIENT_INTEGRITY`.
+- Kurulum belgeleri: `docs/SUNUCU_KURULUM.md`, `docs/ISTEMCI_KORUMASI.md`.
 
 ## 7. Çalıştırma
 

@@ -59,7 +59,7 @@ class ClientPolicy:
         return cls(min_version=os.environ.get("GOKVATAN_MIN_CLIENT", "").strip(), mode=mode, approved=approved)
 
     def describe(self) -> str:
-        parts = [f"istemci denetimi {self.mode}"]
+        parts = [f"kip {self.mode}"]
         if self.min_version:
             parts.append(f"en düşük sürüm {self.min_version}")
         parts.append(f"{len(self.approved)} onaylı özet")

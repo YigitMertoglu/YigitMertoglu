@@ -5,8 +5,8 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
-| 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
+| 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
+| 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
 | 4.5 | 27.12.2026 | Emniyet Yönetim Sistemi: olay bildirimi, risk matrisi, düzeltici faaliyet, göstergeler |
@@ -19,9 +19,15 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 ---
 
-## 5.1 — Güvenlik (geliştiriliyor)
+## 5.1 — Güvenlik (27.12.2026)
 
-Yol haritasının 2. aşaması. Tamamlanan adımlar:
+Yol haritasının 2. aşaması: merkezi sunucunun güvenliğini kurumsal düzeye taşıyan beş adım. Hepsi hem SQLite
+hem PostgreSQL ile test edildi (toplam 174 test; PostgreSQL ile 202).
+
+**Güncelleme notu (5.0 → 5.1)**: veritabanı şeması değişmedi; sunucu ve istemciler doğrudan güncellenir. Yeni
+politika ayarı (*dört göz ilkesi*) varsayılan olarak kapalıdır. İstemci denetimi varsayılan olarak yalnızca
+kayıt tutar (`report`); 5.0 istemcileri program özeti göndermediği için *onaysız istemci* olarak kayda geçer,
+oturum açabilir. Tüm istasyonlar güncellendikten sonra `GOKVATAN_MIN_CLIENT=5.1.0` önerilir.
 
 ### Giriş hız sınırı
 - Hesap başına kilitlemeye ek olarak sunucu **istasyon ve ağ adresi başına** hatalı PIN denemelerini ve ağ adresi
@@ -84,7 +90,7 @@ Yol haritasının 2. aşaması. Tamamlanan adımlar:
 
 ---
 
-## 5.0 — Merkezi sunucu: güvenlik kararları sunucuda (28.12.2026)
+## 5.0 — Merkezi sunucu: güvenlik kararları sunucuda (27.12.2026)
 
 v4.3–4.6 sunucusu yalnızca bir veri deposuydu: PIN doğrulaması, yetki kontrolü ve kaydın kimin adına yazıldığı
 istemcide belirleniyordu. İstasyon anahtarını ele geçiren biri kendini yönetici yapan bir hesap belgesi yazabilir

@@ -10,8 +10,9 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**2.6 — Belgeler, sürüm 5.1, zip** (CHANGELOG, PROJE_OZETI, uçtan uca ekran testi, paket).
-(2. aşama sırası kullanıcı uyurken seçildi; sabah değiştirilebilir.)
+2. aşama tamamlandı (sürüm 5.1). **Kullanıcının onayı bekleniyor**: 3. aşamaya (kurulum ve işletme:
+Docker / docker-compose, istemci kurulumu, sağlık ekranı, GitHub Actions) geçilsin mi, yoksa önce 5.1
+gözden geçirilsin mi? Onay gelmeden yeni aşamaya başlanmaz.
 
 ---
 
@@ -60,7 +61,7 @@ Adımlar:
 - [x] 2.4 Yedekleme / geri yükleme komutu ve zincir denetimi; veritabanı şifreleme rehberi
 - [x] 2.5 İstemci koruması: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi,
       kurcalama işaretleri; AppLocker / WDAC / SELinux rehberi (çekirdek sürücüsü yok)
-- [ ] 2.6 Belgeler, sürüm 5.1, zip
+- [x] 2.6 Belgeler, sürüm 5.1, zip
 
 ## 3. aşama — Kurulum ve işletme (sonra)
 - Docker / docker-compose (sunucu + PostgreSQL), Windows ve Linux istemci kurulumu
@@ -85,7 +86,7 @@ Adımlar:
   kaydı ve geri gelince gönderim (`offline: true`, `by`, `station` sunucuda), zincir bütün. Yönetim
   paneli sunucu modunda açılıyor. HTTPS: kendi imzalı sertifika ile kök sertifikasız bağlantı
   reddediliyor, kök sertifikayla giriş çalışıyor. Yerel mod ekran testi (v4.6) hatasız.
-- 28.12.2026 — 1.5 tamam: `docs/SUNUCU_KURULUM.md`, README, CHANGELOG, PROJE_OZETI güncellendi; sürüm 5.0.0.
+- 27.12.2026 — 1.5 tamam: `docs/SUNUCU_KURULUM.md`, README, CHANGELOG, PROJE_OZETI güncellendi; sürüm 5.0.0.
   4.x sunucusundan geçiş eklendi (`--import-v4`; gerçek 4.6.1 sunucu koduyla oluşturulan veritabanıyla
   denendi: eski istasyon anahtarı ve eski PIN ile giriş, eski kayıtlar zincir bütün). 150 test
   (PostgreSQL ile 171). Zip: `GOKVATAN_v5.0.zip` (depoya eklenmedi).
@@ -103,3 +104,7 @@ Adımlar:
 - 27.12.2026 — 2.5 tamam: `cockpit_ai/client_guard.py`, `cockpit_ai/server/clientcheck.py`, girişte sürüm /
   özet / işaret denetimi, `--client-digest`, *İstemci koruması* bölümü, `docs/ISTEMCI_KORUMASI.md`.
   174 test (PostgreSQL ile 202).
+- 27.12.2026 — 2.6 tamam: sürüm 5.1.0; CHANGELOG (güncelleme notuyla), PROJE_OZETI, README, kurulum belgeleri.
+  Gerçek sunucu komutuyla uçtan uca ekran testi (`enforce` kipi, en düşük sürüm 5.1.0): 0 hata; sunucu
+  çalışırken yedek + boş veritabanına geri yükleme + zincir denetimi; hız sınırı. 5.0 tarihi 27.12 olarak
+  düzeltildi. 2. aşama bitti.
