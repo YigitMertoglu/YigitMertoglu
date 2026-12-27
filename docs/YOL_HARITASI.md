@@ -10,9 +10,9 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**4.5 — Belgeler, sürüm 5.3, zip**: sürüm 5.3.0 (`gokvatan/__init__.py`, `pyproject.toml`), CHANGELOG 5.3 tarihi,
-PROJE_OZETI (sürüm, test sayıları, yeni belgeler: MIMARI, TEHDIT_MODELI, IZLENEBILIRLIK, TEST_KAPSAMI), README;
-zip'in kendi testleri; otomatik test yeşil. Bu adımla 4. aşama ve onaylanan 4 aşamalı plan tamamlanır.
+**Plan tamamlandı.** Onaylanan 4 aşamalı planın tüm adımları bitti (sürüm 5.3, 28.12.2026). Yeni iş kullanıcıyla
+konuşularak seçilir; aday işler `PROJE_OZETI.md` → *Sonraki adım fikirleri* bölümündedir. Zamanlanmış "devam et"
+mesajı gelirse yalnızca durum not edilir, yeni aşama başlatılmaz.
 (3. aşama 28.12.2026'da tamamlandı, sürüm 5.2. 4. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha
 kadar devam" talimatı uyarınca geçildi; bu aşama yalnızca belge ve ölçümdür, sertifikasyonun kendisi değildir.
 Kapsam sivil havacılıktır. Sıra sabah değiştirilebilir.)
@@ -88,7 +88,7 @@ Adımlar:
 - [x] 4.3 Gereksinim izlenebilirlik tablosu: gereksinim → kod → test; tablodaki testlerin varlığı otomatik
       testte denetlenir
 - [x] 4.4 Test kapsamı raporu: coverage ölçümü otomatik testte, paket bazında rapor, kapsanmayan kritik yollar
-- [ ] 4.5 Belgeler, sürüm 5.3, zip
+- [x] 4.5 Belgeler, sürüm 5.3, zip
 
 ---
 
@@ -165,3 +165,6 @@ Adımlar:
   sıfırlama / oturum iptali, çevrimdışı kuyrukta başka personel adına yazım, sunucu komut satırı, köprü girdi
   denetimi, tek sürüm kaynağı). Alt paketlerdeki eski `4.0.0` sürüm dizeleri kaldırıldı. Arayüz dışındaki kod
   %86, arayüz %60, tümü %75.
+- 28.12.2026 — 4.5 tamam: sürüm 5.3.0; CHANGELOG (güncelleme notuyla), PROJE_OZETI, README, MIMARI. 199 test
+  (PostgreSQL ile 234; 3'ü arayüz testi). Zip: `GOKVATAN_v5.3.zip` (depoya eklenmedi). 4. aşama ve onaylanan
+  4 aşamalı plan tamamlandı.

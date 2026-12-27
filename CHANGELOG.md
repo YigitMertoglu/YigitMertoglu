@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.3 | geliştiriliyor | Sertifikasyona hazırlık: mimari belgesi, tehdit modeli, izlenebilirlik, test kapsamı |
+| 5.3 | 28.12.2026 | Sertifikasyona hazırlık: mimari, tehdit modeli, izlenebilirlik, test kapsamı; iki güvenlik düzeltmesi |
 | 5.2 | 28.12.2026 | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
@@ -21,10 +21,18 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 ---
 
-## 5.3 — Sertifikasyona hazırlık (geliştiriliyor)
+## 5.3 — Sertifikasyona hazırlık (28.12.2026)
 
 Yol haritasının 4. aşaması: denetçinin isteyeceği belgeler ve ölçümler. Sertifikasyonun kendisi (kurum /
-otorite denetimi) bu projenin dışındadır.
+otorite denetimi) bu projenin dışındadır. 199 test (PostgreSQL ile 234; 3'ü sanal ekranda arayüz testi); her
+gönderimde kapsam ölçümü.
+
+**Güncelleme notu (5.2 → 5.3)**: veritabanı şeması ve kurulum değişmedi; sunucu ve istemciler doğrudan
+güncellenir.
+- İstemci denetimi `enforce` kipindeyse ve `GOKVATAN_MIN_CLIENT` ayarlıysa: önce sunucu güncellenir (kendi
+  özetini kendiliğinden onaylar), istasyonlar güncellenince en düşük sürüm `5.3.0` yapılabilir.
+- Davranış değişikliği (güvenlik düzeltmeleri, aşağıda): oturum açılmadan kullanılan jeton azami oturum süresi
+  dolunca reddedilir; 2 MB'tan büyük parçalı istekler 413 alır. Standart istemcinin davranışı değişmez.
 
 ### Belgeler
 - `docs/MIMARI.md`: bileşenler, veri modeli ve sunucu şeması, ana akışlar (oturum açma, kayıt ekleme, çevrimdışı,

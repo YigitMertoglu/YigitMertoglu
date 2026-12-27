@@ -1,4 +1,4 @@
-# GÖKVATAN v5.2 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.3 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
 
@@ -14,8 +14,10 @@ v4.6 ile **NOTAM içe aktarma** ve **otomatik yazdırma** (ağ → USB → kayde
 yeniden yazılmıştır: PIN doğrulama, oturum, yetki ve kayıt sahipliği artık **sunucuda** denetlenir
 (FastAPI + PostgreSQL). v5.1 ile giriş hız sınırı, dört göz ilkesi, sunucu yedeği ve istemci denetimi; v5.2 ile
 Docker, Linux / Windows hizmet ve istasyon kurulum betikleri, sunucu durumu ekranı ve her değişiklikte Linux,
-Windows ve Docker üzerinde otomatik test eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
-projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
+Windows ve Docker üzerinde otomatik test eklenmiştir. v5.3 ile sertifikasyona hazırlık belgeleri yazılmıştır:
+mimari (`docs/MIMARI.md`), tehdit modeli (`docs/TEHDIT_MODELI.md`), gereksinim izlenebilirliği
+(`docs/IZLENEBILIRLIK.md`) ve test kapsamı (`docs/TEST_KAPSAMI.md`). Sürümler arası değişiklikler için
+`CHANGELOG.md`, projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
 > sistemleri ve üretici dokümanları esas alınmalıdır. Nihai karar yetkili personelindir.
@@ -365,10 +367,12 @@ cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı 
                      erişim, roller (permissions), hesaplar, güvenlik politikası (policy), oturumlar (sessions),
                      görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
                      tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli
-tests/               pytest birim + entegrasyon testleri (sunucu testleri GOKVATAN_TEST_PG ile PostgreSQL'de de)
+tests/               pytest birim + entegrasyon testleri (sunucu testleri GOKVATAN_TEST_PG ile PostgreSQL'de de);
+                     test_gui.py arayüz duman testleri (GOKVATAN_GUI_TESTS=1, ekran, ayrı süreçte)
 deploy/              linux/ (systemd, kurulum betikleri), windows/ (istasyon ve hizmet kurulumu)
 docs/                SUNUCU_KURULUM.md (sunucu kurulumu), ISTASYON_KURULUM.md, ISTEMCI_KORUMASI.md (sıkılaştırma),
-                     YOL_HARITASI.md (geliştirme yol haritası)
+                     YOL_HARITASI.md (geliştirme yol haritası); MIMARI.md, TEHDIT_MODELI.md,
+                     IZLENEBILIRLIK.md, TEST_KAPSAMI.md (sertifikasyona hazırlık)
 .vscode/             Çalıştır/hata ayıkla, görevler, test ve eklenti ayarları
 bridge.http          Köprü API'si için hazır istekler
 ```

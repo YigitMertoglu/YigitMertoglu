@@ -9,4 +9,4 @@ Paket yapısı:
   sound      : uyarı tonları
   ui         : Tkinter operasyon konsolu
 """
-__version__ = "5.2.0"
+__version__ = "5.3.0"

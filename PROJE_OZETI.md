@@ -53,6 +53,11 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   bilgisayar geneli istasyon ayarı); güvenlik merkezinde *Sunucu durumu* sekmesi ve `--status`; GitHub Actions
   ile her gönderimde Linux, Windows ve Docker üzerinde otomatik test (kurulum betikleri gerçek makinelerde
   kurulup kaldırılır).
+- **v5.3**: Sertifikasyona hazırlık belgeleri. Mimari (`docs/MIMARI.md`), STRIDE tehdit modeli
+  (`docs/TEHDIT_MODELI.md`), gereksinim → kod → test izlenebilirlik tablosu (`docs/IZLENEBILIRLIK.md`, otomatik
+  denetimli), test kapsamı raporu (`docs/TEST_KAPSAMI.md`, her gönderimde ölçülür), arayüz duman testleri. Bu
+  çalışmada iki güvenlik hatası bulunup giderildi (oturuma bağlanmamış jetonun süresiz geçerli olması, parçalı
+  aktarımla gövde sınırının atlanması).
 
 ## 3. Teknoloji
 
@@ -63,9 +68,13 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   sunucuyla standart kütüphane (`urllib`) üzerinden konuşur.
 - E-posta bildirimi standart kütüphane `smtplib` ile kurumun kendi e-posta sunucusu üzerinden gönderilir.
 - `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
-- Testler **pytest** (182 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır, 211).
-  **GitHub Actions** (`.github/workflows/test.yml`) her gönderimde Linux (3.11 / 3.12 / 3.13 + PostgreSQL),
-  Windows (testler + kurulum betikleri), Linux systemd kurulumu ve docker compose işlerini çalıştırır. Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+- Testler **pytest** (199 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır, 234). Arayüz
+  duman testleri (`tests/test_gui.py`) ekran ister ve kendi süreçlerinde çalışır:
+  `GOKVATAN_GUI_TESTS=1 xvfb-run -a python -m pytest tests/test_gui.py`.
+  **GitHub Actions** (`.github/workflows/test.yml`) her gönderimde Linux (3.11 / 3.12 / 3.13 + PostgreSQL; 3.12'de
+  arayüz testleri ve kapsam ölçümü), Windows (testler + kurulum betikleri), Linux systemd kurulumu ve docker
+  compose işlerini çalıştırır.
+- Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
   Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
 
 ## 4. Klasör yapısı
@@ -118,14 +127,16 @@ gokvatan/               Uygulama
                         handover, station, notifications, sms, notam, printing, dialogs, safety
 tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_gokvatan, test_security,
                         test_server, test_handover, test_notify, test_sms, test_notam, test_printing,
-                        test_foureyes, test_backup, test_client_guard, test_intro)
+                        test_foureyes, test_backup, test_client_guard, test_intro, test_gui (arayüz),
+                        test_traceability (belge başvuruları))
 deploy/linux/           install-client.sh (/opt/gokvatan), install-server.sh (/opt/gokvatan-sunucu,
                         gokvatan-sunucu yönetim komutu), gokvatan-server.service (sıkılaştırılmış systemd)
 deploy/windows/         install-client.ps1 (Program Files\GOKVATAN), install-server.ps1 (NSSM hizmeti,
                         LOCAL SERVICE, gokvatan-sunucu.cmd); UTF-8 BOM + CRLF
 Dockerfile, docker-compose.yml, .env.example   Sunucu imajı ve sunucu + PostgreSQL
-.github/workflows/      test.yml (otomatik test); .github/scripts/ kurulum denetim betikleri
-docs/                   SUNUCU_KURULUM, ISTASYON_KURULUM, ISTEMCI_KORUMASI, YOL_HARITASI
+.github/workflows/      test.yml (otomatik test); .github/scripts/ kurulum denetim betikleri, kapsam_raporu.py
+docs/                   SUNUCU_KURULUM, ISTASYON_KURULUM, ISTEMCI_KORUMASI, YOL_HARITASI; sertifikasyona
+                        hazırlık: MIMARI, TEHDIT_MODELI, IZLENEBILIRLIK, TEST_KAPSAMI
 .vscode/                Çalıştırma / hata ayıklama / görev / test ayarları
 ```
 
@@ -215,6 +226,9 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
   `%ProgramData%\GOKVATAN\station.json` (`GOKVATAN_STATION_FILE` ile değişir): varsa kullanıcı ayarına üstün
   gelir, uygulamadan değiştirilemez, bozuksa program açılmaz.
 - Kurulum belgeleri: `docs/SUNUCU_KURULUM.md`, `docs/ISTASYON_KURULUM.md`, `docs/ISTEMCI_KORUMASI.md`.
+- 5.3 belgeler: `docs/MIMARI.md` (bileşenler, şema, akışlar, güven sınırları G1–G7), `docs/TEHDIT_MODELI.md`
+  (STRIDE, karşı önlem → test, kalan riskler), `docs/IZLENEBILIRLIK.md` (73 gereksinim; `tests/test_traceability.py`
+  her testin bir gereksinime bağlı ve her başvurunun geçerli olduğunu denetler), `docs/TEST_KAPSAMI.md`.
 
 ## 7. Çalıştırma
 
@@ -245,8 +259,12 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
   OK yeşil, CAUTION amber, WARNING kırmızı.
 - **Güvenlik**: her yeni işlem bir izinle korunur (`require`) ve denetim kaydına yazılır; hassas içerik (PIN,
   görüşme metni) denetim kaydına yazılmaz; en az yetki ilkesi.
-- **Test**: her yeni modül için pytest testi; arayüz değişiklikleri `xvfb-run` altında ekran görüntüsüyle
-  kontrol edilir. PBKDF2 gibi yavaş işlemler arayüzü dondurmamak için iş parçacığında yapılır.
+- **Test**: her yeni modül için pytest testi; **her yeni test `docs/IZLENEBILIRLIK.md` içinde bir gereksinime
+  bağlanır** (bağlanmazsa `test_traceability` düşer). Arayüz değişiklikleri `xvfb-run` altında ekran
+  görüntüsüyle kontrol edilir; yeni pencere / modül `tests/test_gui.py` duman testlerine eklenir. Kapsam grup
+  alt sınırlarının altına düşmemeli (`docs/TEST_KAPSAMI.md`). PBKDF2 gibi yavaş işlemler arayüzü dondurmamak
+  için iş parçacığında yapılır.
+- **Sürüm**: tek kaynak `gokvatan/__init__.py` ve `pyproject.toml` (aynı olmalı; testle denetlenir).
 - **Git**: dal `claude/modest-hopper-ca0zy5`; pull request yalnızca istenirse. Oluşturulan zip dosyaları depoya
   eklenmez.
 - **Otomatik test**: her gönderimden sonra GitHub Actions sonucu denetlenir (`gh api
@@ -255,8 +273,9 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
 
 ## 9. Sonraki adım fikirleri
 
-1. **Yol haritası 4. aşama**: sertifikasyona hazırlık belgeleri (gereksinim izlenebilirlik tablosu, mimari
-   belgesi, tehdit modeli, test kapsamı raporu) — `docs/YOL_HARITASI.md`.
+1. **Gerçek ortamda deneme**: kurumun Windows 10/11 istasyonlarında (GPO, vekil sunucu, virüs koruması) ve çok
+   bilgisayarlı ağda kurulum; tehdit modelindeki kalan risklerin kurumla değerlendirilmesi (çevrimdışı giriş
+   süresi, TLS zorunluluğu, hız sınırının tek süreçte tutulması).
 2. **Windows kurulum paketi**: Python kurmadan çalışan imzalı kurulum (MSI); WDAC / AppLocker için yayıncı kuralı.
 3. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
 4. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
