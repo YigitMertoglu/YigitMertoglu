@@ -27,6 +27,7 @@ from cockpit_ai.firewall import DENY_TEXT, ENDPOINTS, FirewallConfig, FirewallEr
 from cockpit_ai.permissions import role_label
 from cockpit_ai.policy import LIMITS, PolicyError, SecurityPolicy, this_station
 from cockpit_ai.sessions import SessionRegistry
+from cockpit_ai.store import StoreError, get_store
 
 from .. import handover
 from . import theme as T
@@ -143,6 +144,153 @@ class StatusTab(_Tab):
         else:
             t["handover"].set("—", "kayıt yok")
         self.lbl_time.configure(text=f"Son analiz {datetime.now():%H:%M:%S}")
+
+
+# ================================================================= sunucu durumu (yalnızca sunucu modunda)
+def _age_text(hours) -> str:
+    if hours is None:
+        return "zamanı okunamadı"
+    if hours < 1:
+        return f"{max(1, round(hours * 60))} dakika önce"
+    if hours < 48:
+        return f"{round(hours)} saat önce"
+    return f"{round(hours / 24)} gün önce"
+
+
+SCOPE_TEXT = {"station": "İstasyon (PIN)", "address": "Ağ adresi (PIN)", "key": "Ağ adresi (anahtar)"}
+
+
+class ServerTab(_Tab):
+    """Merkezi sunucunun durumu: /v2/admin/status. Zincir doğrulaması isteğe bağlıdır (büyük veritabanında
+    zaman alır) ve denetim kaydına yazılır."""
+
+    def __init__(self, parent, soc):
+        super().__init__(parent, soc)
+        self.busy = False
+        grid = ttk.Frame(self)
+        grid.pack(fill="x")
+        self.tiles = {}
+        spec = [("server", "Sunucu"), ("db", "Veritabanı"), ("chains", "Kayıt zincirleri"), ("sessions", "Açık oturum"),
+                ("backup", "Son yedek"), ("blocked", "Engelli kaynak"), ("client", "İstemci denetimi"),
+                ("logins", "Hatalı giriş (24 s)"), ("escal", "Üst kademeye iletme"), ("tls", "Bağlantı")]
+        for i, (key, title) in enumerate(spec):
+            t = T.Tile(grid, title, width=206)
+            t.grid(row=i // 5, column=i % 5, padx=(0, 10), pady=(0, 10), sticky="w")
+            self.tiles[key] = t
+        head = ttk.Frame(self)
+        head.pack(fill="x", pady=(4, 4))
+        self.lbl_warn = ttk.Label(head, text="", style="Caution.TLabel", wraplength=760, justify="left")
+        self.lbl_warn.pack(side="left", anchor="w")
+        self.btn_verify = ttk.Button(head, text="Zincirleri doğrula", command=lambda: self.load(verify=True))
+        self.btn_verify.pack(side="right")
+        ttk.Button(head, text="Yenile", command=self.load).pack(side="right", padx=(0, 6))
+        self.lbl_time = ttk.Label(head, text="", style="Muted.TLabel")
+        self.lbl_time.pack(side="right", padx=10)
+
+        body = ttk.Frame(self)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1, uniform="c")
+        body.columnconfigure(1, weight=1, uniform="c")
+        body.rowconfigure(1, weight=1)
+        ttk.Label(body, text="KAYITLAR", style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(4, 4))
+        ttk.Label(body, text="İSTASYONLAR", style="Section.TLabel").grid(row=0, column=1, sticky="w", padx=(12, 0),
+                                                                     pady=(4, 4))
+        self.tv_logs = T.tree(body, [("l", "Kayıt", 130, "w"), ("n", "Sayı", 70, "e"), ("t", "Son kayıt", 140, "w"),
+                                     ("c", "Zincir", 120, "w")], 8)
+        self.tv_logs.holder.grid(row=1, column=0, sticky="nsew")
+        self.tv_st = T.tree(body, [("s", "İstasyon", 110, "w"), ("seen", "Son görülme", 140, "w"),
+                                   ("o", "Açık oturum", 90, "e"), ("c", "Kayıt tarihi", 110, "w")], 8)
+        self.tv_st.holder.grid(row=1, column=1, sticky="nsew", padx=(12, 0))
+        ttk.Label(body, text="ŞU AN ENGELLİ KAYNAKLAR (GİRİŞ HIZ SINIRI)", style="Section.TLabel").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(10, 4))
+        self.tv_blk = T.tree(body, [("sc", "Kapsam", 160, "w"), ("src", "Kaynak", 300, "w"), ("s", "Kalan", 90, "e")], 4)
+        self.tv_blk.holder.grid(row=3, column=0, columnspan=2, sticky="nsew")
+        ttk.Label(self, text="Engeller sunucu belleğinde tutulur; sunucu yeniden başlatılınca sıfırlanır. Yedek uyarısı "
+                             "26 saatten eski yedekte verilir. Zincir doğrulaması tüm kayıtları baştan denetler ve "
+                             "denetim kaydına yazılır.", style="Muted.TLabel", wraplength=1000,
+                  justify="left").pack(anchor="w", pady=(6, 0))
+        self.loaded = False
+
+    def refresh(self) -> None:
+        if not self.loaded:
+            self.load()
+
+    def load(self, verify: bool = False) -> None:
+        if self.busy:
+            return
+        self.busy = True
+        self.btn_verify.state(["disabled"])
+        self.lbl_time.configure(text="Zincirler doğrulanıyor…" if verify else "Yükleniyor…")
+        store = get_store()
+
+        def work():
+            try:
+                st, err = store.call("GET", "/v2/admin/status" + ("?verify=true" if verify else ""),
+                                     timeout=300 if verify else None), ""
+            except StoreError as ex:
+                st, err = None, str(ex)
+            self.after(0, lambda: self.winfo_exists() and self._show(st, err))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show(self, st, err: str) -> None:
+        self.busy = False
+        self.loaded = True
+        self.btn_verify.state(["!disabled"])
+        if st is None:
+            self.lbl_time.configure(text="")
+            self.lbl_warn.configure(text=f"Sunucu durumu alınamadı: {err}")
+            return
+        t, srv = self.tiles, st.get("server", {})
+        t["server"].set(srv.get("version", "—"), f"{srv.get('uptime_text', '')} çalışıyor")
+        t["db"].set("ERİŞİLEBİLİR" if st["db"]["ok"] else "ERİŞİLEMİYOR",
+                    {"postgresql": "PostgreSQL", "sqlite": "SQLite"}.get(st["db"]["backend"], st["db"]["backend"]),
+                    T.OK if st["db"]["ok"] else T.WARNING)
+        total = sum(x["count"] for x in st["logs"])
+        if st.get("verified"):
+            bad = [x for x in st["logs"] if not x.get("ok", True)]
+            t["chains"].set("BÜTÜN" if not bad else f"{len(bad)} BOZUK", f"{total} kayıt, doğrulandı",
+                            T.OK if not bad else T.WARNING)
+        else:
+            t["chains"].set("—", f"{total} kayıt, doğrulanmadı")
+        t["sessions"].set(str(st["sessions"]["open"]), f"{st['sessions']['staff']} personel")
+        b = st.get("backup")
+        if b:
+            t["backup"].set(b["ts"][11:16] + "  " + b["ts"][8:10] + "." + b["ts"][5:7],
+                            _age_text(b.get("age_hours")), T.CAUTION if b.get("stale") else T.OK)
+        else:
+            t["backup"].set("YOK", "hiç alınmamış", T.WARNING)
+        blk = st.get("blocked", [])
+        t["blocked"].set(str(len(blk)), "giriş hız sınırı", T.CAUTION if blk else T.TEXT)
+        mode = srv.get("client_check", "")
+        t["client"].set({"enforce": "ZORUNLU", "report": "RAPOR", "off": "KAPALI"}.get(mode, mode.upper()),
+                        f"en düşük sürüm {srv.get('min_client') or '—'}", T.OK if mode == "enforce" else T.TEXT)
+        sec = st["security"]
+        t["logins"].set(str(sec["failed_logins"]), f"{sec['rate_limit_blocks']} hız sınırı, {sec['locked_accounts']} kilit",
+                        T.CAUTION if sec["failed_logins"] else T.TEXT)
+        if srv.get("escalation_error"):
+            t["escal"].set("HATA", srv["escalation_error"][:40], T.WARNING)
+        elif srv.get("escalation_interval"):
+            t["escal"].set("ETKİN", f"son denetim {srv.get('escalation_last', '')[11:16] or '—'}", T.OK)
+        else:
+            t["escal"].set("KAPALI", "bu sunucuda çalışmıyor")
+        tls = srv.get("tls", True)
+        t["tls"].set("TLS" if tls else "ŞİFRESİZ", "sunucu sertifikası" if tls else "yalnızca kapalı test ağı",
+                     T.OK if tls else T.WARNING)
+        self.tv_logs.delete(*self.tv_logs.get_children())
+        for x in st["logs"]:
+            chain = "—" if not st.get("verified") else ("Bütün" if x["ok"] else f"Bozuk (#{x['first_bad']})")
+            self.tv_logs.insert("", "end", values=(x["label"], x["count"], x["last"].replace("T", " ") or "—", chain),
+                                tags=(() if x.get("ok", True) else ("RA",)))
+        self.tv_st.delete(*self.tv_st.get_children())
+        for s in st["stations"]:
+            self.tv_st.insert("", "end", values=(s["name"], s["last_seen"].replace("T", " ") or "hiç bağlanmadı",
+                                                 s["sessions"], s["created"][:10]))
+        self.tv_blk.delete(*self.tv_blk.get_children())
+        for x in blk:
+            self.tv_blk.insert("", "end", values=(SCOPE_TEXT.get(x["scope"], x["scope"]), x["source"],
+                                                  f"{max(1, (x['seconds'] + 59) // 60)} dk"))
+        self.lbl_warn.configure(text="  ".join(st.get("warnings", [])) or "Uyarı yok.")
+        self.lbl_time.configure(text=f"{'Doğrulama' if st.get('verified') else 'Durum'} {datetime.now():%H:%M:%S}")
 
 
 def _epoch(r: dict) -> float:
@@ -633,6 +781,10 @@ class SecurityCenter(ttk.Frame):
             t = cls(self.nb, self)
             self.nb.add(t, text=title)
             self.tabs[key] = t
+        if get_store().mode == "server":
+            t = ServerTab(self.nb, self)
+            self.nb.insert(1, t, text="Sunucu durumu")
+            self.tabs["server"] = t
         mx = ttk.Frame(self.nb, padding=12)
         PermissionMatrix(mx).pack(fill="both", expand=True)
         self.nb.add(mx, text="Yetki matrisi")

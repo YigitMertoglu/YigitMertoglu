@@ -209,6 +209,10 @@ zincirli kayda yazılır (değiştirilemez), denetim kaydına `HANDOVER_SIGNED` 
 - **Erişim politikası**: hatalı deneme sınırı, kilit süresi, PIN geçerlilik süresi, işlem yapılmadığında ekran
   kilidi, azami oturum süresi, mesai dışı saatler, oturum açılabilecek istasyonlar.
 - **Program bütünlüğü**: program dosyalarının SHA-256 taban çizgisi; değişen / eklenen / silinen dosyaların tespiti.
+- **Sunucu durumu** (yalnızca merkezi sunucu modunda): sunucu sürümü ve çalışma süresi, veritabanı erişimi, kayıt
+  sayıları ve zincir doğrulaması, istasyonların son görülme zamanı ve açık oturumları, son yedek, istemci denetimi
+  kipi, son 24 saatin hatalı giriş / hız sınırı olayları, **şu an engelli kaynaklar**, TLS ve üst kademeye iletme
+  döngüsünün durumu; dikkat isteyen durumlar için uyarılar.
 - Tüm değişiklikler eski → yeni değerleriyle denetim kaydına yazılır.
 
 ### Dört göz ilkesi

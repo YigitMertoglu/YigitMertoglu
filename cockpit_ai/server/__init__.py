@@ -41,6 +41,7 @@ class ServerThread:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind((host, port))
         self.port = self.sock.getsockname()[1]
+        app_kw.setdefault("tls", bool(cert))
         cfg = uvicorn.Config(create_app(db, **app_kw), log_level="warning", ssl_certfile=cert or None, ssl_keyfile=key or None,
                              server_header=False)
         self.server = uvicorn.Server(cfg)

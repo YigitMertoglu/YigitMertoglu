@@ -283,7 +283,8 @@ class RemoteStore(_Base):
         return (self.user or {}).get("staff_id", "")
 
     # ------------------------------------------------------------ http
-    def _req(self, method: str, path: str, body=None, user: bool = True, headers: Optional[dict] = None):
+    def _req(self, method: str, path: str, body=None, user: bool = True, headers: Optional[dict] = None,
+             timeout: Optional[float] = None):
         if time.time() < self._offline_until:
             raise Offline(self.last_error or "Sunucu çevrimdışı")
         data = json.dumps(body, ensure_ascii=False, default=str).encode("utf-8") if body is not None else None
@@ -293,7 +294,7 @@ class RemoteStore(_Base):
         hdr.update(headers or {})
         req = urllib.request.Request(self.url + path, data=data, method=method, headers=hdr)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=self._ctx) as r:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout, context=self._ctx) as r:
                 out = json.loads(r.read().decode("utf-8") or "null")
         except urllib.error.HTTPError as ex:
             try:
@@ -334,9 +335,10 @@ class RemoteStore(_Base):
         self.denied = False
         return out
 
-    def call(self, method: str, path: str, body=None, user: bool = True):
-        """Alan işlemleri (giriş, oturum, hesap) için doğrudan API çağrısı."""
-        return self._req(method, path, body, user=user)
+    def call(self, method: str, path: str, body=None, user: bool = True, timeout: Optional[float] = None):
+        """Alan işlemleri (giriş, oturum, hesap) için doğrudan API çağrısı. timeout: uzun süren yönetim
+        işlemleri (ör. tüm zincirlerin doğrulanması) için."""
+        return self._req(method, path, body, user=user, timeout=timeout)
 
     @property
     def online(self) -> bool:

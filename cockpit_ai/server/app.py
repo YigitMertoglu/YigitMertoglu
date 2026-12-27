@@ -261,9 +261,13 @@ def escalation_tick(db: ServerDB, now: Optional[datetime] = None) -> list[str]:
 
 
 def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = None,
-               escalation_interval: float = 0, clients: Optional[ClientPolicy] = None) -> FastAPI:
+               escalation_interval: float = 0, clients: Optional[ClientPolicy] = None,
+               tls: Optional[bool] = None) -> FastAPI:
     """escalation_interval > 0 ise sunucu bu aralıkla (sn) onaylanmayan bildirimleri üst kademeye iletir.
     clients: istemci denetimi (en düşük sürüm, program özeti); verilmezse ortam değişkenlerinden."""
+
+    runtime = {"started": time.time(), "started_at": datetime.now().isoformat(timespec="seconds"),
+               "escalation_last": "", "escalation_error": ""}
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -273,7 +277,10 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
                 while not stop.wait(escalation_interval):
                     try:
                         escalation_tick(db)
-                    except Exception:      # pragma: no cover - döngü hiçbir hatada durmamalı
+                        runtime["escalation_last"], runtime["escalation_error"] = \
+                            datetime.now().isoformat(timespec="seconds"), ""
+                    except Exception as ex:      # pragma: no cover - döngü hiçbir hatada durmamalı
+                        runtime["escalation_error"] = str(ex)[:200]
                         log.exception("Üst kademeye iletme denetimi")
             threading.Thread(target=loop, daemon=True, name="gv-escalation").start()
         yield
@@ -404,6 +411,25 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
                 "version": VERSION, "time": datetime.now().isoformat(timespec="seconds"),
                 "user": actor_json(w.actor) if w.actor else None,
                 "client": {"min_version": cpol.min_version, "mode": cpol.mode}}
+
+    @app.get("/v2/admin/status")
+    def admin_status(verify: bool = False, w: Who = Depends(who)):
+        """Sunucu durumu (güvenlik merkezi). verify=true: tüm kayıt zincirleri baştan doğrulanır."""
+        w.need("security.manage")
+        from . import status as server_status
+        st = server_status.collect(db, verify=verify)
+        up = time.time() - runtime["started"]
+        st["server"] = {"version": VERSION, "api": API, "started": runtime["started_at"], "uptime_s": int(up),
+                        "uptime_text": server_status.uptime_text(up), "tls": tls if tls is not None else True,
+                        "tls_known": tls is not None, "client_check": cpol.mode, "min_client": cpol.min_version,
+                        "approved_digests": len(cpol.approved), "escalation_interval": escalation_interval,
+                        "escalation_last": runtime["escalation_last"], "escalation_error": runtime["escalation_error"]}
+        st["blocked"] = guard.blocked()
+        st["warnings"] = server_status.warnings(st)
+        if verify:
+            system_event(db, "SERVER_VERIFY", {"by": w.staff, "station": w.station,
+                                               "ok": all(x["ok"] for x in st["logs"])})
+        return st
 
     @app.post("/v2/bootstrap")
     def bootstrap(body: BootstrapIn, w: Who = Depends(who)):

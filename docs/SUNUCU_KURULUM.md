@@ -239,9 +239,17 @@ değişmez. 5.0 sunucusu 4.x ile aynı varsayılan dosyayı açarsa eski verinin
 | Çalınan / emekli istasyonun anahtarını iptal et (açık oturumları da kapanır) | `python gokvatan_server.py --remove-station TWR-01` |
 | İstasyon anahtarını yenile | `python gokvatan_server.py --add-station TWR-01` |
 | Tüm kayıt zincirlerini doğrula (bozuksa çıkış kodu 1) | `python gokvatan_server.py --verify` |
+| Sunucu durumu (kayıtlar, zincirler, istasyonlar, oturumlar, son yedek, son 24 saatin güvenlik olayları) | `python gokvatan_server.py --status` |
 | API belgesini aç (yalnızca test ortamında) | `--api-docs` → `/v2/docs` |
 
 Sunucu açılış ve kapanışı denetim kaydına `SERVER_START` / `SERVER_STOP` olarak yazılır (`station: SUNUCU`).
+
+Aynı durum, `security.manage` izinli personele *Güvenlik operasyon merkezi → Sunucu durumu* sekmesinde gösterilir
+(`GET /v2/admin/status`). Sekme ayrıca çalışan sunucuya ait bilgileri verir: çalışma süresi, TLS, istemci denetimi
+kipi, şu an hız sınırıyla engelli kaynaklar ve üst kademeye iletme döngüsünün son çalışması. *Zincirleri doğrula*
+tüm kayıtları baştan denetler ve denetim kaydına `SERVER_VERIFY` yazar. Uyarı verilen durumlar: veritabanına
+ulaşılamıyor, bozuk zincir, yedek hiç alınmamış ya da 26 saatten eski, son 24 saatte hız sınırı engeli veya
+değiştirilmiş istemci bildirimi, TLS kapalı.
 
 ### Yedekleme ve geri yükleme
 

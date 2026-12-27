@@ -96,6 +96,12 @@ class FailureLimiter:
                 return True
             return False
 
+    def blocked(self) -> list[tuple[str, int]]:
+        """Şu an engelli anahtarlar ve kalan saniye (durum ekranı için)."""
+        now = self.clock()
+        with self._lock:
+            return sorted(((k, int(u - now) + 1) for k, u in self._until.items() if u > now), key=lambda x: -x[1])
+
     def _gc(self, now: float) -> None:
         for k in [k for k, q in self._fails.items() if not q or q[-1] <= now - self.rule.window]:
             del self._fails[k]
@@ -131,6 +137,12 @@ class LoginGuard:
         if self.address.fail(address):
             out.append("address")
         return out
+
+
+    def blocked(self) -> list[dict]:
+        return [{"scope": scope, "source": k, "seconds": s}
+                for scope, lim in (("station", self.station), ("address", self.address), ("key", self.key))
+                for k, s in lim.blocked()]
 
 
 def wait_text(seconds: int) -> str:

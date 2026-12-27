@@ -48,7 +48,7 @@ def run(db: ServerDB, host: str, port: int, cert: str = "", key: str = "", api_d
         clients = ClientPolicy.from_env()
     except ValueError as ex:
         sys.exit(f"HATA: {ex}")
-    app = create_app(db, api_docs=api_docs, escalation_interval=60, clients=clients)
+    app = create_app(db, api_docs=api_docs, escalation_interval=60, clients=clients, tls=bool(cert))
     print(f"İstemci denetimi: {clients.describe()}")
     system_event(db, "SERVER_START", {"db": db.backend, "tls": bool(cert), "port": port,
                                       "client_check": clients.mode, "min_client": clients.min_version})
@@ -134,6 +134,8 @@ def main(argv=None) -> None:
     ap.add_argument("--backup", metavar="DOSYA", help="Yedek al (zip)")
     ap.add_argument("--check-backup", metavar="DOSYA", help="Yedeği geri yüklemeden denetle")
     ap.add_argument("--restore", metavar="DOSYA", help="Yedeği boş veritabanına geri yükle")
+    ap.add_argument("--status", action="store_true",
+                    help="Sunucu durumu: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, güvenlik olayları")
     ap.add_argument("--healthcheck", action="store_true",
                     help="Bu bilgisayarda çalışan sunucuyu yokla (konteyner / hizmet sağlık denetimi; çıkış kodu 0 = sağlıklı)")
     a = ap.parse_args(argv)
@@ -187,6 +189,11 @@ def main(argv=None) -> None:
             sys.exit(str(ex))
         print("\n".join(f"{k}: {v}" for k, v in res.items()) or "Aktarılacak veri yok (sunucu dolu veya kaynak boş).")
         return
+    if a.status:
+        from .status import collect, render
+        st = collect(db, verify=True)
+        print(render(st))
+        sys.exit(1 if st["warnings"] and not st["db"]["ok"] else 0)
     if a.backup or a.check_backup or a.restore:
         from .backup import BackupError, check_file, create_backup, describe, restore_backup
         try:

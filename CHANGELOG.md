@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri (diğer adımlar sürüyor) |
+| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu (diğer adımlar sürüyor) |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
@@ -55,6 +55,15 @@ Yol haritasının 3. aşaması. Tamamlanan adımlar:
 - Linux betikleri temiz Ubuntu 24.04 konteynerinde gerçek kurulumla, systemd birimi `systemd-analyze verify`
   ile denendi; Windows betikleri PowerShell ayrıştırıcısıyla denetlendi.
 - 3 yeni test.
+
+### Sunucu durumu
+- Güvenlik operasyon merkezinde yeni **Sunucu durumu** sekmesi (yalnızca sunucu modunda, `security.manage`):
+  sunucu sürümü ve çalışma süresi, veritabanı, kayıt sayıları ve isteğe bağlı zincir doğrulaması, istasyonlar
+  (son görülme, açık oturum), son yedek ve yaşı, istemci denetimi kipi, son 24 saatin hatalı giriş / hız sınırı /
+  istemci bütünlüğü olayları, şu an engelli kaynaklar, TLS, üst kademeye iletme döngüsü; uyarı satırı.
+- `GET /v2/admin/status` (`?verify=true` ile tüm zincirler; denetim kaydına `SERVER_VERIFY`).
+- Komut satırında `--status` (zincir doğrulamasıyla birlikte).
+- 2 yeni test.
 
 ---
 

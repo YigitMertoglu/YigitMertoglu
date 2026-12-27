@@ -10,8 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**3.3 — Sunucu durumu ekranı**: veritabanı, kayıt zincirleri, istasyonlar (son görülme), açık oturumlar, son yedek,
-hız sınırı engelleri; güvenlik merkezinde (sunucu modunda) ve `--status` komutunda.
+**3.4 — Otomatik test (GitHub Actions)**: Linux'ta Python 3.11 / 3.12 / 3.13 ve PostgreSQL hizmetiyle tüm testler,
+Windows'ta Python 3.12 ile testler ve kurulum betiklerinin denenmesi, pyflakes, Docker imajının derlenmesi.
 (3. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha kadar devam" talimatı uyarınca 2. aşamanın
 hemen ardından geçildi; sıra sabah değiştirilebilir.)
 
@@ -69,7 +69,7 @@ Adımlar:
 Adımlar:
 - [x] 3.1 Docker imajı ve docker-compose (sunucu + PostgreSQL), sağlık denetimi, kurulum belgesi
 - [x] 3.2 Hizmet ve istemci kurulumu: systemd, Windows hizmeti, Linux / Windows istemci kurulum betikleri
-- [ ] 3.3 Sunucu durumu ekranı: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, hız sınırı
+- [x] 3.3 Sunucu durumu ekranı: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, hız sınırı
 - [ ] 3.4 GitHub Actions ile otomatik test (Linux + PostgreSQL, Windows), Docker derleme denetimi
 - [ ] 3.5 Belgeler, sürüm 5.2, zip
 - Kayıt arşivleme (eski kayıtların zincir kanıtıyla dışa aktarılması) bu aşamanın dışında bırakıldı: kayıt
@@ -127,3 +127,6 @@ Adımlar:
   `--env-file`, `docs/ISTASYON_KURULUM.md`. Ubuntu 24.04 konteynerinde gerçek kurulum (istemci + sunucu, TLS,
   istasyon / yönetici, sağlık denetimi, özet eşitliği), `systemd-analyze verify` temiz, PowerShell ayrıştırıcısı
   temiz. Windows'ta çalıştırma 3.4'te CI ile. 178 test (PostgreSQL ile 207).
+- 27.12.2026 — 3.3 tamam: `server/status.py` (collect / render / warnings), `/v2/admin/status`, `--status`,
+  güvenlik merkezinde *Sunucu durumu* sekmesi (yalnızca sunucu modunda), hız sınırı engellerinin listesi,
+  `RemoteStore.call(timeout=…)`. Ekran testi: gerçek sunucuya bağlı istemcide 0 hata. 180 test (PostgreSQL ile 210).

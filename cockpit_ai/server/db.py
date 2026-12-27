@@ -171,6 +171,7 @@ class ServerDB:
         with self.engine.begin() as c:
             for t in (t_logs, t_heads, t_docs, t_stations, t_tokens):
                 c.execute(delete(t))
+            c.execute(delete(t_meta).where(t_meta.c.key != "schema"))
         for log in LOGS:
             self._ensure_head(log)
 

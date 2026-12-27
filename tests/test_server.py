@@ -475,6 +475,30 @@ def limited(tmp_path):
     db.close()
 
 
+def test_admin_status_shows_blocks_and_requires_permission(limited, tmp_path):
+    db, url = limited
+    rs, _acc = _setup(tmp_path, db, url, ATC, CYBER)
+    bad = AccountStore(store=_station(tmp_path, db, url, "TWR-01"))
+    for sicil in ("9001", "9002", "9003"):
+        with pytest.raises(AccountError):
+            bad.authenticate(sicil, "482915")
+    st_ = rs.call("GET", "/v2/admin/status")
+    assert {"scope": "station", "source": "TWR-01"}.items() <= st_["blocked"][0].items()
+    assert st_["security"]["rate_limit_blocks"] == 1 and st_["security"]["failed_logins"] >= 3
+    assert any("hız sınırı" in w for w in st_["warnings"])
+    assert st_["server"]["tls"] is False and any("TLS" in w for w in st_["warnings"])
+    atc, _ = _login(tmp_path, db, url, "TWR-02", ATC)
+    with pytest.raises(Forbidden):
+        atc.call("GET", "/v2/admin/status")             # yalnızca security.manage
+    soc, sacc = _login(tmp_path, db, url, "SOC-01", CYBER)
+    reg = SessionRegistry()
+    reg.store, reg.audit = soc, AuditLog(store=soc)
+    reg.open(sacc.accounts[CYBER[0]].actor())
+    after = soc.call("GET", "/v2/admin/status")
+    assert after["sessions"] == {"open": 1, "staff": 1}
+    assert next(x for x in after["stations"] if x["name"] == "SOC-01")["sessions"] == 1
+
+
 def test_station_login_rate_limit(limited, tmp_path):
     db, url = limited
     _setup(tmp_path, db, url, ATC)
@@ -701,3 +725,33 @@ def test_health_reports_database_and_cli_healthcheck(server, monkeypatch):
     assert not rs.ping()                               # veritabanı yoksa sunucu sağlıksız bildirir (503)
     assert healthcheck(port, False) == 1
     assert healthcheck(1, False) == 1                  # çalışmayan sunucu
+
+
+def test_admin_status_and_cli_status(server, tmp_path, capsys):
+    from cockpit_ai.server.backup import create_backup
+    from cockpit_ai.server.cli import main as cli_main
+    from cockpit_ai.server.status import collect, render
+    db, url = server
+    rs, acc = _setup(tmp_path, db, url, ATC)
+    st_ = rs.call("GET", "/v2/admin/status")
+    assert st_["db"]["ok"] and not st_["verified"] and st_["backup"] is None
+    assert any("yedeği hiç" in w for w in st_["warnings"])
+    assert {s["name"] for s in st_["stations"]} == {"OPS-01"} and st_["stations"][0]["last_seen"]
+    audit = next(x for x in st_["logs"] if x["name"] == "audit")
+    assert audit["count"] <= db.count("audit") and "ok" not in audit
+    assert st_["server"]["version"] and st_["server"]["uptime_s"] >= 0 and st_["blocked"] == []
+    # doğrulama: tüm zincirler, denetim kaydına yazılır
+    v = rs.call("GET", "/v2/admin/status?verify=true", timeout=60)
+    assert v["verified"] and all(x["ok"] for x in v["logs"])
+    assert [r for r in db.all_rows("audit") if r["event"] == "SERVER_VERIFY"][-1]["details"]["ok"] is True
+    # yedekten sonra uyarı kalkar
+    create_backup(db, tmp_path / "y.zip")
+    after = collect(db)
+    assert after["backup"] and after["backup"]["age_hours"] < 1 and not after["backup"]["stale"]
+    assert not any("yedek" in w.lower() for w in after["warnings"])
+    text = render(collect(db, verify=True))
+    assert "BÜTÜN" in text and "OPS-01" in text and "Son yedek" in text
+    if db.backend == "sqlite":                          # komut satırı: --status
+        with pytest.raises(SystemExit) as ex:
+            cli_main(["--db", str(db.engine.url.database), "--status"])
+        assert ex.value.code == 0 and "GÖKVATAN sunucu durumu" in capsys.readouterr().out
