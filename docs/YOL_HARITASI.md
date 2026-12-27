@@ -10,9 +10,10 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-2. aşama tamamlandı (sürüm 5.1). **Kullanıcının onayı bekleniyor**: 3. aşamaya (kurulum ve işletme:
-Docker / docker-compose, istemci kurulumu, sağlık ekranı, GitHub Actions) geçilsin mi, yoksa önce 5.1
-gözden geçirilsin mi? Onay gelmeden yeni aşamaya başlanmaz.
+**3.2 — Hizmet ve istemci kurulumu**: Linux systemd birimi, Windows hizmeti (NSSM), istemci kurulum betikleri
+(Linux `/opt/gokvatan`, Windows `Program Files`; salt okunur kurulum, masaüstü kısayolu).
+(3. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha kadar devam" talimatı uyarınca 2. aşamanın
+hemen ardından geçildi; sıra sabah değiştirilebilir.)
 
 ---
 
@@ -63,9 +64,16 @@ Adımlar:
       kurcalama işaretleri; AppLocker / WDAC / SELinux rehberi (çekirdek sürücüsü yok)
 - [x] 2.6 Belgeler, sürüm 5.1, zip
 
-## 3. aşama — Kurulum ve işletme (sonra)
-- Docker / docker-compose (sunucu + PostgreSQL), Windows ve Linux istemci kurulumu
-- Sağlık / izleme ekranı, kayıt arşivleme, GitHub Actions ile otomatik test
+## 3. aşama — Kurulum ve işletme (hedef sürüm 5.2)
+
+Adımlar:
+- [x] 3.1 Docker imajı ve docker-compose (sunucu + PostgreSQL), sağlık denetimi, kurulum belgesi
+- [ ] 3.2 Hizmet ve istemci kurulumu: systemd, Windows hizmeti, Linux / Windows istemci kurulum betikleri
+- [ ] 3.3 Sunucu durumu ekranı: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, hız sınırı
+- [ ] 3.4 GitHub Actions ile otomatik test (Linux + PostgreSQL, Windows), Docker derleme denetimi
+- [ ] 3.5 Belgeler, sürüm 5.2, zip
+- Kayıt arşivleme (eski kayıtların zincir kanıtıyla dışa aktarılması) bu aşamanın dışında bırakıldı: kayıt
+  silmek zincir doğrulamasını değiştirir, ayrı tasarım gerektirir.
 
 ## 4. aşama — Sertifikasyona hazırlık belgeleri (sonra)
 - Gereksinim izlenebilirlik tablosu, mimari belgesi, tehdit modeli, test kapsamı raporu
@@ -108,3 +116,9 @@ Adımlar:
   Gerçek sunucu komutuyla uçtan uca ekran testi (`enforce` kipi, en düşük sürüm 5.1.0): 0 hata; sunucu
   çalışırken yedek + boş veritabanına geri yükleme + zincir denetimi; hız sınırı. 5.0 tarihi 27.12 olarak
   düzeltildi. 2. aşama bitti.
+- 27.12.2026 — 3. aşamaya geçildi. 3.1 tamam: `Dockerfile` (python:3.12-slim, uid 10001, salt okunur program,
+  kurumsal kök sertifika için derleme gizlisi), `docker-compose.yml` (PostgreSQL 16, sağlık bağımlılığı, salt okunur
+  kök dosya sistemi, yetkiler kaldırıldı), `.env.example`; `/v2/health` veritabanını yokluyor (503),
+  `--healthcheck`. Gerçek Docker ile denendi: derleme, iki konteyner sağlıklı, konteynerden istasyon + yönetici,
+  istemciden giriş (`enforce` kipinde), hesap, kayıt zinciri, yedek + dışarıda denetim, HTTPS, yeniden oluşturma
+  sonrası veriler kalıcı. 175 test (PostgreSQL ile 204).

@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker (sunucu + PostgreSQL) (diğer adımlar sürüyor) |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
@@ -16,6 +17,25 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 5.2 — Kurulum ve işletme (geliştiriliyor)
+
+Yol haritasının 3. aşaması. Tamamlanan adımlar:
+
+### Docker ile kurulum
+- `Dockerfile`: python:3.12-slim tabanlı sunucu imajı; yetkisiz kullanıcı (uid 10001), salt okunur program
+  dosyaları, yerleşik sağlık denetimi. İmaj istemcilerle aynı program dosyalarını içerir; istemci denetimi bu
+  sürümü kendiliğinden onaylar. Kurumsal TLS denetim vekil sunucusu için kök sertifika derlemeye gizli olarak
+  verilebilir (imaja yazılmaz).
+- `docker-compose.yml`: sunucu + PostgreSQL 16; veritabanı sağlıklı olmadan sunucu başlamaz, veritabanı dışarıya
+  açılmaz, sunucu konteynerinde kök dosya sistemi salt okunur ve tüm Linux yetkileri kaldırılmış. Veriler
+  adlandırılmış birimlerde. `.env.example` ayar şablonu (parola ve sertifikalar depoya girmez).
+- `/v2/health` veritabanı bağlantısını da yoklar; ulaşılamazsa HTTP 503. Yeni `--healthcheck` komutu.
+- Yedek alındığında zamanı sunucuda tutulur (durum ekranı için).
+- Komut satırı çıktısı erken kapanan boruya gittiğinde (`--verify | head`) hata yazdırılmaz.
+- Kurulum belgesine *Docker ile kurulum* bölümü.
 
 ---
 

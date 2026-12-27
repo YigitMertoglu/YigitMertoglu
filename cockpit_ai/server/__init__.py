@@ -17,8 +17,15 @@ from .db import ServerDB, ServerStore
 
 
 def main(argv=None) -> None:
+    import os
+    import sys
+
     from .cli import main as _main
-    _main(argv)
+    try:
+        _main(argv)
+    except BrokenPipeError:            # çıktı erken kapanan bir boruya gidiyor (ör. `--verify | head`)
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)
 
 
 class ServerThread:

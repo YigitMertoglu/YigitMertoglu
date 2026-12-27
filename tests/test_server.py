@@ -688,3 +688,16 @@ def test_four_eyes_enforced_on_server(server, tmp_path):
         SecurityPolicy(**dict(data, max_failed=4)).save(CYBER[0], cosign={"staff_id": ADMIN[0], "pin": ADMIN[3]})
     ch = [r for r in db.all_rows("audit") if r["event"] == "POLICY_CHANGE"][-1]
     assert ch["by"] == CYBER[0] and ch["details"]["approved_by"] == ADMIN[0]
+
+
+# ================================================================= işletme
+def test_health_reports_database_and_cli_healthcheck(server, monkeypatch):
+    from cockpit_ai.server.cli import healthcheck
+    db, url = server
+    port = int(url.rsplit(":", 1)[1])
+    assert healthcheck(port, False) == 0
+    monkeypatch.setattr(db, "ping", lambda: False)
+    rs = RemoteStore(url, "x", cache_dir=None)
+    assert not rs.ping()                               # veritabanı yoksa sunucu sağlıksız bildirir (503)
+    assert healthcheck(port, False) == 1
+    assert healthcheck(1, False) == 1                  # çalışmayan sunucu

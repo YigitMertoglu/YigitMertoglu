@@ -1,0 +1,14 @@
+.git
+.github
+.vscode
+.venv
+venv
+**/__pycache__
+**/*.pyc
+tests
+docs
+*.zip
+*.db
+.env
+tls
+yedek

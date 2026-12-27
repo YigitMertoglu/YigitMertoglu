@@ -92,6 +92,8 @@ def create_backup(db: ServerDB, target: Union[str, Path]) -> dict:
     except OSError:
         pass
     tmp.replace(target)
+    db.set_meta("last_backup", json.dumps({"ts": manifest["created"], "file": target.name,
+                                            "records": sum(counts.values())}, ensure_ascii=False))
     return manifest
 
 

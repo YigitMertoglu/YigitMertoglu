@@ -243,6 +243,9 @@ python gokvatan_server.py --import-v4 eski/gokvatan.db   # 4.x sunucusundan geç
 python gokvatan_server.py --backup yedek.zip | --check-backup yedek.zip | --restore yedek.zip
 ```
 
+Docker ile (sunucu + PostgreSQL): `cp .env.example .env` (parolayı değiştirin), `docker compose up -d --build`;
+ayrıntı *Docker ile kurulum* bölümünde.
+
 Her istasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (Sistem Yöneticisi veya güvenlik yetkisi) ya da
 oturum açmadan `python main.py --istasyon` ile sunucu adresi, istasyon anahtarı ve gerekirse kök sertifika
 girilir; *Bağlantıyı sına* ile anahtar doğrulanır, uygulama yeniden başlatılır.

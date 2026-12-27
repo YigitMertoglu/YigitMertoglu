@@ -391,6 +391,10 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
     # ------------------------------------------------------------ genel
     @app.get("/v2/health")
     def health():
+        """Kimlik gerektirmez (yük dengeleyici, konteyner sağlık denetimi, istemci bağlantı yoklaması)."""
+        if not db.ping():
+            return JSONResponse({"ok": False, "api": API, "error": "Veritabanına ulaşılamıyor.", "code": "db"},
+                                status_code=503)
         return {"ok": True, "api": API, "version": VERSION, "time": datetime.now().isoformat(timespec="seconds")}
 
     @app.get("/v2/status")

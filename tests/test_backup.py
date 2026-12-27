@@ -26,7 +26,9 @@ def _fill(db):
 def test_backup_and_restore_roundtrip(tmp_path):
     src = ServerDB(tmp_path / "a.db")
     key = _fill(src)
+    assert src.get_meta("last_backup") is None
     man = create_backup(src, tmp_path / "yedek.zip")
+    assert json.loads(src.get_meta("last_backup"))["file"] == "yedek.zip"
     assert man["counts"]["audit"] == 5 and man["counts"]["comms"] == 1 and "sessions" not in man["docs"]
     assert "Yedek" in check_file(tmp_path / "yedek.zip")
     dst = ServerDB(tmp_path / "b.db")

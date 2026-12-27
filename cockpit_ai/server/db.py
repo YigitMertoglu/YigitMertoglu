@@ -145,6 +145,24 @@ class ServerDB:
     def describe(self) -> str:
         return describe_url(self.url)
 
+    def ping(self) -> bool:
+        """Veritabanı yanıt veriyor mu (sağlık denetimi)."""
+        try:
+            with self.engine.connect() as c:
+                c.execute(select(1)).scalar()
+            return True
+        except Exception:
+            return False
+
+    def get_meta(self, key: str) -> Optional[str]:
+        with self.engine.connect() as c:
+            return c.execute(select(t_meta.c.value).where(t_meta.c.key == key)).scalar()
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._wlock, self.engine.begin() as c:
+            if c.execute(update(t_meta).where(t_meta.c.key == key).values(value=value)).rowcount == 0:
+                c.execute(insert(t_meta).values(key=key, value=value))
+
     def close(self) -> None:
         self.engine.dispose()
 

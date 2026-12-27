@@ -120,6 +120,43 @@ Ayarlar ortam değişkeniyle de verilebilir: `GOKVATAN_HOST`, `GOKVATAN_PORT`, `
 İlk kurulum ekranı ve `--create-admin` yalnızca sunucuda **hiç hesap yokken** çalışır; sonraki personel
 *Personel ve erişim* modülünden veya `admin_app.py` yönetim panelinden eklenir.
 
+### Docker ile kurulum
+
+Depodaki `Dockerfile` ve `docker-compose.yml`, sunucuyu PostgreSQL 16 ile birlikte konteynerde çalıştırır.
+Gereken: Docker Engine 23+ ve Docker Compose v2.
+
+```bash
+cp .env.example .env                 # POSTGRES_PASSWORD'ü uzun, rastgele bir parolayla değiştirin
+mkdir tls && cp sunucu.crt sunucu.key tls/
+sudo chown 10001 tls/sunucu.key && chmod 600 tls/sunucu.key   # konteyner kullanıcısı (uid 10001) okuyabilsin
+# .env içinde: GOKVATAN_TLS_CERT=/tls/sunucu.crt ve GOKVATAN_TLS_KEY=/tls/sunucu.key
+docker compose up -d --build
+docker compose ps                    # db ve server "healthy" olmalı
+
+docker compose exec server python gokvatan_server.py --add-station OPS-01
+docker compose exec -it server python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"
+```
+
+- **Güvenlik**: sunucu yetkisiz kullanıcıyla (uid 10001) çalışır; kök dosya sistemi salt okunurdur, program
+  dosyaları değiştirilemez, tüm Linux yetkileri (capability) kaldırılmıştır, yetki yükseltme kapalıdır.
+  PostgreSQL dışarıya açılmaz; yalnızca sunucu konteyneri erişir.
+- **Veriler** adlandırılmış birimlerde kalır: `gokvatan-db` (PostgreSQL), `gokvatan-data` (`/data`: e-posta
+  sunucusu ayarı, yedekler). Konteynerler silinip yeniden oluşturulsa da veriler korunur;
+  `docker compose down -v` birimleri de siler, **kullanmayın**.
+- **Sağlık denetimi**: `python gokvatan_server.py --healthcheck` sunucuyu ve veritabanı bağlantısını yoklar;
+  `docker compose ps` sonucu bunu gösterir. `/v2/health` veritabanına ulaşılamazsa HTTP 503 döner.
+- **Yedek**: `docker compose exec server python gokvatan_server.py --backup /data/yedek/gokvatan_$(date +%F).zip`,
+  sonra `docker compose cp server:/data/yedek ./yedek` ile sunucu bilgisayarına alınır.
+- **Güncelleme**: yeni sürümü indirip önce yedek alın, sonra `docker compose up -d --build`. Şema değişikliği
+  olan sürümlerde CHANGELOG'daki güncelleme notunu izleyin.
+- **Kurumsal TLS denetim vekil sunucusu**: derleme sırasında PyPI'ye erişim kurumun kök sertifikasını
+  gerektiriyorsa, sertifika imaja yazılmadan gizli olarak verilir:
+  `docker build --secret id=kurum_ca,src=kurum-kok.crt -t gokvatan-sunucu .` ve ardından
+  `docker compose up -d` (derlenmiş imaj kullanılır).
+- **Hız sınırı ve ağ adresi**: Docker'ın port yayınlama yöntemine göre sunucu istemcinin gerçek IP adresini
+  görmeyebilir (tüm istasyonlar tek adresten geliyor görünür). Bu durumda adres başına sınır tüm istasyonları
+  birlikte sayar; `GOKVATAN_LIMIT_ADDRESS` yükseltilmeli veya konteyner `network_mode: host` ile çalıştırılmalıdır.
+
 ### İstasyonu sunucuya bağlama
 
 İstasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (oturum açmadan: `python main.py --istasyon`):
@@ -311,7 +348,7 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 - Veritabanı içeriği uygulama düzeyinde şifrelenmez; disk ve yedek şifrelemesi işletim sistemi araçlarıyla
   yapılır (bkz. *Veri şifreleme*).
-- Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
-  hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.
+- Windows hizmeti ve istemci kurulum betikleri henüz yok (3. aşamada); Docker dışında sunucu komut satırından
+  veya işletim sisteminin hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.
 - İstemci denetimi istemcinin kendi bildirimine dayanır; asıl koruma sunucu yetkisi ve istasyonun işletim
   sistemi sıkılaştırmasıdır (bkz. `docs/ISTEMCI_KORUMASI.md`).

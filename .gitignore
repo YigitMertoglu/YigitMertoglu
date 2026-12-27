@@ -12,3 +12,8 @@ config/
 raporlar/
 loglar/
 tile_cache/
+
+# Docker kurulumu: parolalar ve sertifikalar depoya girmez
+.env
+tls/
+yedek/

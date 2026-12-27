@@ -1,0 +1,64 @@
+# GÖKVATAN merkezi sunucusu: sunucu + PostgreSQL
+#
+# İlk kurulum (ayrıntı: docs/SUNUCU_KURULUM.md, "Docker ile kurulum"):
+#   cp .env.example .env            # POSTGRES_PASSWORD'ü değiştirin
+#   mkdir tls && cp sunucu.crt sunucu.key tls/    # HTTPS sertifikası (önerilir)
+#   docker compose up -d
+#   docker compose exec server python gokvatan_server.py --add-station OPS-01
+#   docker compose exec -it server python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"
+#
+# Veriler adlandırılmış birimlerde tutulur (gokvatan-db: PostgreSQL, gokvatan-data: SMTP ayarı ve yedekler).
+
+name: gokvatan
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gokvatan
+      POSTGRES_USER: gokvatan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlanmalı}
+    volumes:
+      - gokvatan-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gokvatan -d gokvatan"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Veritabanı dışarıya açılmaz; yalnızca sunucu konteyneri erişir.
+
+  server:
+    build: .
+    image: gokvatan-sunucu:${GOKVATAN_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOKVATAN_DB_URL: postgresql://gokvatan:${POSTGRES_PASSWORD}@db:5432/gokvatan
+      GOKVATAN_TLS_CERT: ${GOKVATAN_TLS_CERT:-}
+      GOKVATAN_TLS_KEY: ${GOKVATAN_TLS_KEY:-}
+      GOKVATAN_MIN_CLIENT: ${GOKVATAN_MIN_CLIENT:-}
+      GOKVATAN_CLIENT_CHECK: ${GOKVATAN_CLIENT_CHECK:-report}
+      GOKVATAN_CLIENT_DIGESTS: ${GOKVATAN_CLIENT_DIGESTS:-}
+      GOKVATAN_LIMIT_STATION: ${GOKVATAN_LIMIT_STATION:-}
+      GOKVATAN_LIMIT_ADDRESS: ${GOKVATAN_LIMIT_ADDRESS:-}
+      GOKVATAN_LIMIT_KEY: ${GOKVATAN_LIMIT_KEY:-}
+      TZ: ${TZ:-Europe/Istanbul}
+    ports:
+      - "${GOKVATAN_PUBLISH:-8790}:8790"
+    volumes:
+      - gokvatan-data:/data
+      - ./tls:/tls:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  gokvatan-db:
+  gokvatan-data:

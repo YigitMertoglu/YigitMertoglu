@@ -59,6 +59,28 @@ def run(db: ServerDB, host: str, port: int, cert: str = "", key: str = "", api_d
         system_event(db, "SERVER_STOP", {})
 
 
+def healthcheck(port: int, tls: bool) -> int:
+    """Yalnızca 127.0.0.1 üzerindeki kendi sunucusunu yoklar. Sertifika sunucu adına düzenlendiği için bu yerel
+    yoklamada ad / zincir doğrulaması yapılmaz; dış istemciler her zaman doğrulamalı bağlanır."""
+    import json
+    import ssl
+    import urllib.request
+    url = f"{'https' if tls else 'http'}://127.0.0.1:{port}/v2/health"
+    ctx = None
+    if tls:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    try:
+        with urllib.request.urlopen(url, timeout=5, context=ctx) as r:
+            ok = bool(json.loads(r.read().decode("utf-8")).get("ok"))
+    except Exception as ex:
+        print(f"Sağlıksız: {ex}")
+        return 1
+    print("Sağlıklı" if ok else "Sağlıksız")
+    return 0 if ok else 1
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="GÖKVATAN merkezi sunucusu")
     ap.add_argument("--host", default=os.environ.get("GOKVATAN_HOST", "0.0.0.0"))
@@ -78,7 +100,11 @@ def main(argv=None) -> None:
     ap.add_argument("--backup", metavar="DOSYA", help="Yedek al (zip)")
     ap.add_argument("--check-backup", metavar="DOSYA", help="Yedeği geri yüklemeden denetle")
     ap.add_argument("--restore", metavar="DOSYA", help="Yedeği boş veritabanına geri yükle")
+    ap.add_argument("--healthcheck", action="store_true",
+                    help="Bu bilgisayarda çalışan sunucuyu yokla (konteyner / hizmet sağlık denetimi; çıkış kodu 0 = sağlıklı)")
     a = ap.parse_args(argv)
+    if a.healthcheck:
+        sys.exit(healthcheck(a.port, bool(a.cert)))
     db = open_db(a.db)
 
     if a.add_station:
