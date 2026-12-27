@@ -10,9 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**1.4 — Arayüz ve uçtan uca test** — istasyon ayarları, sunucu modunda ilk kurulum, oturum
-sonlandırma / çevrimdışı oturum mesajları, iki istasyon + gerçek sunucu ile ekran testi.
-Sonra 1.5 (belgeler, sürüm 5.0).
+**1.5 — Belgeler ve sürüm 5.0** — `docs/SUNUCU_KURULUM.md`, README, CHANGELOG, PROJE_OZETI,
+sürüm numarası, zip.
 
 ---
 
@@ -47,7 +46,7 @@ Adımlar:
       yokla / sonlandır, hesap işlemleri uçları; istemci tarafı uyarlaması
 - [x] 1.3 Sunucu tarafı yetki: belge ve kayıt okuma / yazma kuralları, kayıt sahipliği,
       hesap bilgisinin temizlenmesi (PIN özeti istemciye gitmez), çevrimdışı kuyruk ve giriş
-- [ ] 1.4 Arayüz: istasyon ayarları, ilk kurulum (sunucu modunda), hata mesajları,
+- [x] 1.4 Arayüz: istasyon ayarları, ilk kurulum (sunucu modunda), hata mesajları,
       iki istasyonla uçtan uca ekran testi
 - [ ] 1.5 Belgeler (SUNUCU_KURULUM.md, README, CHANGELOG, PROJE_OZETI), sürüm 5.0, zip
 
@@ -76,3 +75,10 @@ Adımlar:
   hesap / oturum deposunun sunucu modu, çevrimdışı giriş doğrulayıcısı. `tests/test_server.py`
   22 test × (SQLite, PostgreSQL). Tüm takım 149 test geçiyor. PostgreSQL testleri için:
   `GOKVATAN_TEST_PG=postgresql://kullanici:parola@127.0.0.1:5432/veritabani`.
+- 27.12.2026 — 1.4 tamam: istasyon ayarı v2 durum ucunu kullanıyor, durum şeridi oturum sonlandırma ve
+  çevrimdışı oturumu gösteriyor, sol alt bilgi sunucudaki istasyon adını gösteriyor. Komut satırından
+  başlatılmış gerçek sunucu + iki istasyonla ekran testi: ilk kurulum, personel ekleme, güvenlik merkezi,
+  kilit / kilit açma, başka istasyondan oturum sonlandırma (uyarı + giriş ekranı), çevrimdışı görüşme
+  kaydı ve geri gelince gönderim (`offline: true`, `by`, `station` sunucuda), zincir bütün. Yönetim
+  paneli sunucu modunda açılıyor. HTTPS: kendi imzalı sertifika ile kök sertifikasız bağlantı
+  reddediliyor, kök sertifikayla giriş çalışıyor. Yerel mod ekran testi (v4.6) hatasız.

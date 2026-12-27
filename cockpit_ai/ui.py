@@ -162,7 +162,8 @@ class CockpitLogin(tk.Toplevel):
     # ---------------------------------------------------------------- ilk kurulum
     def _build_setup(self) -> None:
         ttk.Label(self.body, text="İlk kurulum — sistem yöneticisi", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(self.body, text="Kayıtlı personel bulunmuyor. Sistem yöneticisi hesabını tanımlayın; diğer "
+        where = "Merkezi sunucuda kayıtlı" if getattr(self.store, "remote", False) else "Kayıtlı"
+        ttk.Label(self.body, text=f"{where} personel bulunmuyor. Sistem yöneticisi hesabını tanımlayın; diğer "
                                   "personel 'Personel ve erişim' modülünden sicil numarası ve rolüyle eklenir.", style="Muted.TLabel",
                   wraplength=340, justify="left").pack(anchor="w", pady=(2, 12))
         self.s = {"id": _field(self.body, "Sicil numarası"), "name": _field(self.body, "Ad soyad"),

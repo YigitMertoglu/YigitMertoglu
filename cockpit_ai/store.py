@@ -245,6 +245,7 @@ class RemoteStore(_Base):
         self.user: Optional[dict] = None
         self.sid = ""
         self.session_lost = ""      # sunucu oturumu sonlandırdıysa nedeni
+        self.station_name = ""      # sunucuda tanımlı istasyon adı (girişte öğrenilir)
 
     def _sanitize_cache(self) -> None:
         """v4.x önbelleğinde hesapların PIN özetleri vardı; istemcide tutulmaz, temizlenir."""
@@ -344,6 +345,7 @@ class RemoteStore(_Base):
     def login(self, staff_id: str, pin: str) -> dict:
         out = self._req("POST", "/v2/auth/login", {"staff_id": staff_id, "pin": pin}, user=False)
         self.set_session(out["token"], out.get("actor"))
+        self.station_name = str(out.get("station", ""))
         return out
 
     def logout(self, reason: str = "logout") -> None:

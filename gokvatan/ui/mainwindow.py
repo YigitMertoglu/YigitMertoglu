@@ -348,7 +348,9 @@ class MainWindow:
                                     anchor="w", cursor="hand2")
         self.lbl_printer.pack(fill="x", pady=(0, 6))
         self.lbl_printer.bind("<Button-1>", lambda _e: uprint.PrinterDialog(self))
-        for txt in (f"İstasyon   {self.station}", f"Oturum     {self.session_id}",
+        srv_name = getattr(self.store.store, "station_name", "")
+        st_text = f"{srv_name} ({self.station})" if srv_name and srv_name != self.station else self.station
+        for txt in (f"İstasyon   {st_text}", f"Oturum     {self.session_id}",
                     f"Başlangıç  {datetime.now():%H:%M}", f"Sürüm      {__version__}"):
             tk.Label(foot, text=txt, bg=T.PANEL, fg=T.DIM, font=T.FONTS["mono_s"], anchor="w").pack(fill="x")
         tk.Frame(nav, bg=T.BORDER, height=1).pack(side="bottom", fill="x")
