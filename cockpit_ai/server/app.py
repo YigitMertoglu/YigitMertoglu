@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -49,6 +49,41 @@ class ApiError(Exception):
     def __init__(self, status: int, message: str, code: str = "", headers: Optional[dict] = None):
         super().__init__(message)
         self.status, self.message, self.code, self.headers = status, message, code, headers
+
+
+class BodyTooLarge(HTTPException):
+    """Gövde, akış sırasında sınırı aştı. FastAPI'nin HTTPException türünden olması gerekir: FastAPI gövde
+    okurken çıkan diğer hataları 400'e çevirir, kendi HTTPException'ını olduğu gibi geçirir."""
+
+    def __init__(self):
+        super().__init__(413, "İstek çok büyük.")
+
+
+class BodyLimit:
+    """Saf ASGI ara katmanı: istek gövdesini okunurken sayar ve sınırı aşınca keser.
+
+    Content-Length başlığına bakmak yetmez: parçalı aktarımda (Transfer-Encoding: chunked) başlık yoktur ve
+    gövdenin tamamı belleğe okunurdu. Kimliği doğrulanmamış bir istemci bununla sunucunun belleğini doldurabilirdi.
+    """
+
+    def __init__(self, app, limit: int = MAX_BODY):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        total = 0
+
+        async def limited():
+            nonlocal total
+            msg = await receive()
+            if msg["type"] == "http.request":
+                total += len(msg.get("body", b""))
+                if total > self.limit:
+                    raise BodyTooLarge()
+            return msg
+
+        await self.app(scope, limited, send)
 
 
 # ================================================================= istek bağlamı
@@ -361,6 +396,11 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             rate_event(scope, w.station, address)
 
     # ------------------------------------------------------------ ara katmanlar
+    # Gövde sınırı: Content-Length varsa aşağıdaki ara katman hemen reddeder; yoksa (parçalı aktarım) BodyLimit
+    # okunurken sayar. BodyLimit, uç noktaya en yakın katman olmalı (önce eklenen içte kalır): böylece sınır
+    # hatası doğrudan FastAPI'nin gövde okumasında çıkar ve 413 olarak döner.
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
+
     @app.middleware("http")
     async def limits_and_headers(request: Request, call_next):
         n = request.headers.get("content-length")
@@ -370,6 +410,10 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         return resp
+
+    @app.exception_handler(BodyTooLarge)
+    async def _too_large(_req, _ex):
+        return JSONResponse({"error": "İstek çok büyük.", "code": "too_large"}, status_code=413)
 
     @app.exception_handler(ApiError)
     async def _api_error(_req, ex: ApiError):

@@ -212,6 +212,34 @@ def test_token_expires_even_without_session(server, tmp_path):
     assert fresh.call("GET", "/v2/accounts")
 
 
+def test_chunked_body_is_limited(server):
+    """Parçalı aktarımda (Content-Length yok) gövde de 2 MB ile sınırlı (tehdit modeli G2-D2)."""
+    import http.client
+    from urllib.parse import urlparse
+    _db, url = server
+    u = urlparse(url)
+
+    def post(total: int) -> tuple[int, dict]:
+        def gen():
+            yield b'{"staff_id": "1", "pin": "1", "x": "'
+            for _ in range(total // 65536):
+                yield b"a" * 65536
+            yield b'"}'
+        c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
+        try:
+            c.request("POST", "/v2/auth/login", body=gen(), encode_chunked=True,
+                      headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            return r.status, json.loads(r.read() or b"{}")
+        finally:
+            c.close()
+
+    status, body = post(3 * 1024 * 1024)
+    assert status == 413 and body["code"] == "too_large"
+    status, body = post(64 * 1024)                       # sınırın altındaki parçalı istek işlenir
+    assert status == 401 and body["code"] == "station"
+
+
 def test_station_only_and_login_required(server, tmp_path):
     db, url = server
     _setup(tmp_path, db, url)

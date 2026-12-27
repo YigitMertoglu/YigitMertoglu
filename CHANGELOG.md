@@ -37,6 +37,11 @@ otorite denetimi) bu projenin dışındadır.
   süresi (`session_max_hours`, varsayılan 12 saat) dolunca reddedilir (`session:expired`). Normal kullanımda
   istemci girişten hemen sonra oturum açtığı için davranış değişmez. Tehdit modeli çalışmasında bulundu; yeni
   test: `test_token_expires_even_without_session`.
+- **Parçalı aktarımda gövde sınırı atlanıyordu.** 2 MB sınırı yalnızca `Content-Length` başlığına bakıyordu;
+  başlıksız parçalı istek (`Transfer-Encoding: chunked`) gövdesi sınırsız belleğe okunuyordu. Kimliği
+  doğrulanmamış bir istemci bununla sunucunun belleğini doldurabilirdi (hizmet dışı bırakma). Gövde artık
+  okunurken sayılır, sınır aşılınca okuma kesilir ve HTTP 413 döner (`cockpit_ai/server/app.py`, `BodyLimit`).
+  Yeni test: `test_chunked_body_is_limited`.
 
 ---
 
