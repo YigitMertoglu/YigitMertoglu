@@ -31,6 +31,8 @@ LOG_RULES: dict[str, dict] = {
 # Oturum açılmadan (yalnızca istasyon anahtarıyla) yazılabilen kayıtlar ve actor değerleri:
 # arka plan servisleri (köprü) ve uygulama açılış olayları.
 STATION_ONLY_APPEND = {"audit": {"system", "bridge"}, "notify": {"system"}}
+# Bildirim kaydına istasyonlar yalnızca istek ve onay yazar; bildirim, gönderim ve yükseltme kayıtlarını sunucu yazar.
+NOTIFY_CLIENT_EVENTS = {"BILDIRIM_ISTEK", "BILDIRIM_ONAY"}
 
 # Belge → okuma / yazma.
 DOC_READ_STATION_ONLY = {"policy"}            # giriş ekranı politikayı oturum açmadan okuyabilir
@@ -62,11 +64,17 @@ def log_read_scope(actor: Optional[Actor], log: str) -> str:
     return "own" if rule["own"] else "none"
 
 
-def sanitize_accounts(data: Optional[dict]) -> dict:
-    """İstemciye giden hesap listesi: PIN özeti, tuz ve iterasyon gönderilmez."""
+def sanitize_accounts(data: Optional[dict], viewer: Optional[Actor] = None) -> dict:
+    """İstemciye giden hesap listesi: PIN özeti, tuz ve iterasyon gönderilmez. E-posta adresi kişisel veridir:
+    personel yönetimi yetkisi olmayan personel başkalarının adresini maskeli görür (a***@kurum.gov.tr)."""
+    from ..accounts import mask_email
+    full = viewer is not None and viewer.can("admin.users")
     out = []
     for a in (data or {}).get("accounts", []):
-        out.append({k: v for k, v in a.items() if k not in SECRET_ACCOUNT_FIELDS})
+        a = {k: v for k, v in a.items() if k not in SECRET_ACCOUNT_FIELDS}
+        if a.get("email") and not full and (viewer is None or a.get("staff_id") != viewer.staff_id):
+            a["email"] = mask_email(a["email"])
+        out.append(a)
     return {"accounts": out}
 
 

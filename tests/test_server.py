@@ -334,13 +334,10 @@ def test_anonymous_safety_report(server, tmp_path):
     _setup(tmp_path, db, url, ATC)
     trs, _ = _login(tmp_path, db, url, "APRON-01", ATC)
     trs.append("sms", {"actor": "anonim", "event": "EYS_BILDIRIM", "details": {"id": "EYS-1"}})
-    trs.append("notify", {"actor": "anonim", "event": "BILDIRIM", "details": {"id": "N1"}})
     trs.append("sms", {"actor": ATC[0], "event": "EYS_BILDIRIM", "details": {"id": "EYS-2"}})
     rows = db.all_rows("sms")
     assert "station" not in rows[0] and "by" not in rows[0]
     assert rows[1]["station"] == "APRON-01" and rows[1]["by"] == ATC[0]
-    n = db.all_rows("notify")[-1]
-    assert "station" not in n and "by" not in n
 
 
 def test_concurrent_appends_keep_chain(server):
@@ -515,3 +512,144 @@ def test_address_and_station_key_rate_limit(limited, tmp_path):
         bad.call("GET", "/v2/status")
     scopes = [r["details"]["scope"] for r in db.all_rows("audit") if r["event"] == "LOGIN_RATE_LIMIT"]
     assert scopes == ["address", "key"]
+
+
+# ================================================================= e-posta bildirimi sunucuda
+@pytest.fixture
+def mails(monkeypatch):
+    from cockpit_ai import notify
+    sent = []
+    monkeypatch.setattr(notify, "send_mail", lambda cfg, to, subject, body, timeout=15: sent.append(
+        {"host": cfg.get("host"), "password": cfg.get("password"), "to": sorted(to), "subject": subject}))
+    return sent
+
+
+SMTP = {"enabled": True, "host": "smtp.kurum.gov.tr", "port": 587, "security": "starttls", "user": "gokvatan",
+        "password": "gizli-parola", "sender": "gokvatan@kurum.gov.tr", "sender_name": "GÖKVATAN"}
+
+
+def test_notifications_are_sent_by_server(server, tmp_path, mails):
+    from cockpit_ai import notify
+    db, url = server
+    ars, adm = _setup(tmp_path, db, url, ATC, CYBER)
+    adm.set_email(ATC[0], "mert.kaya@kurum.gov.tr", by=ADMIN[0])
+    adm.set_email(CYBER[0], "deniz.ak@kurum.gov.tr", by=ADMIN[0])
+    admin = adm.accounts[ADMIN[0]].actor()
+    with st.use_store(ars):
+        cfg = notify.save_smtp(SMTP, admin)
+        assert cfg["server"] and cfg["password_set"] and "password" not in cfg
+        assert notify.load_smtp()["password"] == ""              # parola istasyona geri gelmez
+        notify.save_smtp(dict(SMTP, password=""), admin)         # boş parola: kayıtlı parola korunur
+    ch = [r for r in db.all_rows("audit") if r["event"] == "SMTP_CONFIG"]
+    assert ch and ch[-1]["by"] == ADMIN[0] and "gizli" not in json.dumps(ch)
+    trs, tacc = _login(tmp_path, db, url, "TWR-01", ATC)
+    with st.use_store(trs):
+        assert notify.emit("traffic", "TK1:RA", "TK1 TCAS RA", "Ayrım kaybı") is None
+        notify.wait_idle()
+    n = [r for r in db.all_rows("notify") if r["event"] == notify.EVENT][-1]
+    assert n["station"] == "TWR-01" and n["by"] == ATC[0] and n["details"]["requested_by"] == ATC[0]
+    assert n["details"]["staff"] == [ATC[0]] and n["details"]["host"] == "TWR-01"
+    assert mails[-1]["to"] == ["mert.kaya@kurum.gov.tr"] and mails[-1]["password"] == "gizli-parola"
+    sent = [r for r in db.all_rows("notify") if r["event"] == notify.EV_SENT][-1]
+    assert sent["details"]["ok"] is True and sent["station"] == "TWR-01"
+    with st.use_store(trs):                                      # aynı olay tekrar gönderilmez (sunucuda)
+        notify.emit("traffic", "TK1:RA", "TK1 TCAS RA", "Ayrım kaybı")
+        notify.wait_idle()
+    assert len(mails) == 1
+    with pytest.raises(Forbidden):                               # sahte bildirim / gönderim kaydı
+        trs.append("notify", {"actor": "system", "event": notify.EVENT, "details": {"id": "X"}})
+    with st.use_store(trs):
+        viewer = tacc.accounts[ATC[0]].actor()
+        nid = notify.unacknowledged(viewer)[0]["id"]
+        notify.acknowledge(viewer, nid)
+        assert notify.notifications(viewer)[0]["acks"][0]["staff_id"] == ATC[0]
+        with pytest.raises(PermissionError):
+            notify.save_smtp(SMTP, viewer)
+
+
+def test_offline_notification_request_and_escalation(server, tmp_path, mails):
+    from datetime import datetime, timedelta
+    from cockpit_ai import notify
+    from cockpit_ai.server.app import escalation_tick
+    db, url = server
+    ars, adm = _setup(tmp_path, db, url, ATC)
+    adm.set_email(ATC[0], "mert.kaya@kurum.gov.tr", by=ADMIN[0])
+    adm.set_email(ADMIN[0], "ayse.yilmaz@kurum.gov.tr", by=ADMIN[0])
+    with st.use_store(ars):
+        notify.save_smtp(SMTP, adm.accounts[ADMIN[0]].actor())
+    trs, tacc = _login(tmp_path, db, url, "TWR-01", ATC)
+    reg = SessionRegistry()
+    reg.store, reg.audit = trs, AuditLog(store=trs)
+    reg.open(tacc.accounts[ATC[0]].actor())
+    good, trs.url = trs.url, "http://127.0.0.1:1"
+    with st.use_store(trs):
+        notify.emit("fuel", "TK9", "TK9 MAYDAY FUEL", "Yakıt kritik")
+        assert notify.escalate_due() == []                       # istasyon üst kademeye iletmez; sunucu iletir
+    assert trs.status()["pending"] == 1 and not mails
+    trs.url = good
+    assert trs.ping() and trs.flush() == 1
+    notify.wait_idle()
+    n = [r for r in db.all_rows("notify") if r["event"] == notify.EVENT][-1]
+    assert n["details"]["offline"] is True and n["by"] == ATC[0] and mails[-1]["to"] == ["mert.kaya@kurum.gov.tr"]
+    later = datetime.now() + timedelta(minutes=10)
+    assert escalation_tick(db, now=later) == [n["details"]["id"]]
+    notify.wait_idle()
+    assert mails[-1]["to"] == ["ayse.yilmaz@kurum.gov.tr"] and "ONAYLANMADI" in mails[-1]["subject"]
+    esc = [r for r in db.all_rows("notify") if r["event"] == notify.EV_ESC][-1]
+    assert esc["station"] == "SUNUCU" and escalation_tick(db, now=later) == []
+
+
+def test_anonymous_safety_notification_stays_anonymous(server, tmp_path, mails):
+    from cockpit_ai import notify
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    trs, _ = _login(tmp_path, db, url, "APRON-01", ATC)
+    with st.use_store(trs):
+        notify.emit("sms", "EYS-7", "Emniyet olay bildirimi EYS-7", "", actor="anonim")
+        notify.wait_idle()
+    n = [r for r in db.all_rows("notify") if r["event"] == notify.EVENT][-1]
+    assert n["actor"] == "anonim" and "by" not in n and "station" not in n
+    assert n["details"]["host"] == "" and "requested_by" not in n["details"]
+
+
+def test_staff_emails_masked_for_non_admins(server, tmp_path):
+    db, url = server
+    _, adm = _setup(tmp_path, db, url, ATC, CYBER)
+    adm.set_email(ATC[0], "mert.kaya@kurum.gov.tr", by=ADMIN[0])
+    adm.set_email(CYBER[0], "deniz.ak@kurum.gov.tr", by=ADMIN[0])
+    _, tacc = _login(tmp_path, db, url, "TWR-01", ATC)
+    assert tacc.accounts[ATC[0]].email == "mert.kaya@kurum.gov.tr"          # kendi adresi
+    assert tacc.accounts[CYBER[0]].email == "d***@kurum.gov.tr"              # başkasınınki maskeli
+    _, a2 = _login(tmp_path, db, url, "OPS-02", ADMIN)
+    assert a2.accounts[CYBER[0]].email == "deniz.ak@kurum.gov.tr"           # personel yönetimi yetkisi
+
+
+def test_server_never_calls_itself_through_station_config(server, tmp_path):
+    """Sunucu bilgisayarı aynı zamanda istasyon olarak sunucuya bağlıysa uçlar kendine istek atmamalı."""
+    from cockpit_ai import notify
+    db, url = server
+    ars, adm = _setup(tmp_path, db, url)
+    st.save_station_config({"mode": "server", "url": url, "key": db.add_station("SRV-KONSOL")})
+    try:
+        with st.use_store(ars):
+            notify.save_smtp(SMTP, adm.accounts[ADMIN[0]].actor())
+            assert notify.load_smtp()["host"] == "smtp.kurum.gov.tr"
+    finally:
+        st.save_station_config({"mode": "local"})
+
+
+def test_process_store_fallback(tmp_path):
+    from cockpit_ai.policy import set_process_station, this_station
+    from cockpit_ai.server.db import ServerStore
+    db = ServerDB(tmp_path / "p.db")
+    st.set_process_store(ServerStore(db, "SUNUCU"))
+    set_process_station("SUNUCU")
+    try:
+        assert isinstance(st.get_store(), ServerStore) and this_station() == "SUNUCU"
+        with st.use_store(LocalStore()):
+            assert isinstance(st.get_store(), LocalStore)        # istek bağlamı önceliklidir
+    finally:
+        st.set_process_store(None)
+        set_process_station("")
+    assert isinstance(st.get_store(), LocalStore)
+    db.close()

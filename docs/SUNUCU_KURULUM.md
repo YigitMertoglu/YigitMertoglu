@@ -24,6 +24,7 @@ v5.0 ile bütün güvenlik kararları **sunucuda** verilir:
 | Kaydın kim tarafından, hangi istasyondan yazıldığı | Sunucu ekler; istemcinin söylediği kabul edilmez |
 | Kayıt zinciri (hash) ve doğrulaması | Sunucu |
 | Politika ve bildirim kuralı değişikliği kaydı | Sunucu |
+| E-posta bildirimi: alıcılar, gönderim, üst kademeye iletme | Sunucu (SMTP ayarı ve parolası yalnızca sunucuda) |
 
 İstemciye PIN özeti gönderilmez. İstemcinin bilgisayarı ele geçirilse bile, istasyon anahtarıyla
 yönetici hesabı oluşturulamaz, başkası adına kayıt yazılamaz, başkalarının denetim kayıtları okunamaz.
@@ -187,6 +188,29 @@ Sayaçlar sunucu sürecinin belleğindedir; sunucu yeniden başlatılınca sıf�
 vekil (reverse proxy) üzerinden bağlanıyorsa tüm istasyonlar aynı adresten geliyor görünür; bu durumda adres
 sınırı yüksek tutulmalı veya vekil sunucuda ayrıca sınır uygulanmalıdır.
 
+### E-posta bildirimi
+
+Merkezi sunucu modunda olay bildirimlerini (acil durum, TCAS RA, hesap kilitlenmesi, EYS bildirimi …) **sunucu**
+gönderir:
+
+- İstasyon yalnızca bir *bildirim isteği* (`BILDIRIM_ISTEK`: olay türü, konu, açıklama) gönderir. Alıcıları
+  sunucu, bildirim kurallarına ve kendi hesap listesine göre belirler; `BILDIRIM` ve `BILDIRIM_GONDERIM`
+  kayıtlarını sunucu yazar. İstasyonlar bu kayıtları yazamaz (yalnızca okuma onayı `BILDIRIM_ONAY` yazabilir),
+  böylece sahte bildirim veya sahte "gönderildi" kaydı düşülemez.
+- Aynı olayın tekrarı tüm istasyonlar için sunucuda engellenir.
+- Onaylanmayan ACİL bildirimleri sunucu dakikada bir denetler ve üst kademe rollerine iletir (istasyon açık
+  olmasa bile).
+- Bağlantı yokken oluşan bildirim isteği istasyonda kuyruğa alınır; bağlantı gelince gönderilir ve kayıtta
+  `offline: true`, `requested_at` ile işaretlenir.
+- E-posta sunucusu ayarı *Bildirimler → E-posta sunucusu* sekmesinden (bildirim yönetimi yetkisi) girilir ve
+  sunucu bilgisayarındaki `GOKVATAN/config/eposta_sunucusu.json` dosyasına (yalnızca sahibine okunur) yazılır.
+  Parola sunucudan istasyonlara geri gönderilmez; deneme iletisini de sunucu gönderir.
+- Personel e-posta adresleri kişisel veridir: personel yönetimi yetkisi olmayan personel başkalarının adresini
+  maskeli görür (`a***@kurum.gov.tr`), kendi adresini tam görür.
+
+Sunucu bilgisayarı aynı zamanda istasyon olarak kullanılıyorsa sorun yoktur: sunucu süreci istasyon ayarını
+hiçbir zaman kullanmaz, kendi veritabanıyla çalışır.
+
 ---
 
 ## 7. Bağlantı kesildiğinde
@@ -233,8 +257,6 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 ## 9. Bilinen sınırlar (2. aşamada ele alınacak)
 
-- E-posta bildirimleri hâlâ istasyonların e-posta ayarıyla gönderilir; sunucuya taşınacak.
-- Personel e-posta adresleri oturumdaki personele görünür (bildirim alıcıları için); sınırlandırılacak.
 - Kritik işlemler için dört göz ilkesi ve veritabanı şifreleme henüz yok.
 - Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
   hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.

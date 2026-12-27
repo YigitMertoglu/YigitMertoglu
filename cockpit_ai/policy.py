@@ -39,6 +39,13 @@ LIMITS: dict[str, tuple[int, int, str]] = {
 
 
 _ctx_station: contextvars.ContextVar = contextvars.ContextVar("gv_station", default="")
+_process_station = ""
+
+
+def set_process_station(name: str) -> None:
+    """Merkezi sunucu süreci: istek bağlamı dışındaki kayıtlarda istasyon adı (ör. SUNUCU)."""
+    global _process_station
+    _process_station = name
 
 
 @contextlib.contextmanager
@@ -52,7 +59,7 @@ def station_context(name: str):
 
 
 def this_station() -> str:
-    ctx = _ctx_station.get()
+    ctx = _ctx_station.get() or _process_station
     if ctx:
         return ctx
     try:

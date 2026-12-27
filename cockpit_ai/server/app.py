@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
 from datetime import datetime
 from typing import Optional
 
@@ -32,6 +33,7 @@ from .db import DocConflict, ServerDB, ServerStore
 from .limits import Limits, LoginGuard, wait_text
 
 API = 2
+SERVER_STATION = "SUNUCU"            # sunucunun kendi kayıtlarındaki istasyon adı
 MAX_BODY = 2 * 1024 * 1024
 log = logging.getLogger("gokvatan.server")
 
@@ -199,6 +201,21 @@ class EmailIn(BaseModel):
     email: str = Field(default="", max_length=120)
 
 
+class SmtpIn(BaseModel):
+    enabled: bool = False
+    host: str = Field(default="", max_length=200)
+    port: int = 587
+    security: str = Field(default="starttls", max_length=20)
+    user: str = Field(default="", max_length=200)
+    password: str = Field(default="", max_length=200)
+    sender: str = Field(default="", max_length=200)
+    sender_name: str = Field(default="GÖKVATAN Bildirim", max_length=100)
+
+
+class MailTestIn(BaseModel):
+    to: str = Field(max_length=200)
+
+
 class DocIn(BaseModel):
     data: dict
     version: str | int = 0
@@ -216,8 +233,31 @@ def _address(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = None) -> FastAPI:
-    app = FastAPI(title="GÖKVATAN merkezi sunucusu", version=VERSION,
+def escalation_tick(db: ServerDB, now: Optional[datetime] = None) -> list[str]:
+    """Onaylanmayan ACİL bildirimleri üst kademe rollerine iletir (sunucunun kendi döngüsü)."""
+    with use_store(ServerStore(db, SERVER_STATION)), station_context(SERVER_STATION):
+        return notify_mod.escalate_due(now=now)
+
+
+def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = None,
+               escalation_interval: float = 0) -> FastAPI:
+    """escalation_interval > 0 ise sunucu bu aralıkla (sn) onaylanmayan bildirimleri üst kademeye iletir."""
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app):
+        stop = threading.Event()
+        if escalation_interval > 0:
+            def loop():
+                while not stop.wait(escalation_interval):
+                    try:
+                        escalation_tick(db)
+                    except Exception:      # pragma: no cover - döngü hiçbir hatada durmamalı
+                        log.exception("Üst kademeye iletme denetimi")
+            threading.Thread(target=loop, daemon=True, name="gv-escalation").start()
+        yield
+        stop.set()
+
+    app = FastAPI(title="GÖKVATAN merkezi sunucusu", version=VERSION, lifespan=lifespan,
                   docs_url="/v2/docs" if api_docs else None, redoc_url=None,
                   openapi_url="/v2/openapi.json" if api_docs else None)
     app.state.db = db
@@ -411,7 +451,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
     def accounts(w: Who = Depends(who)):
         w.need()
         data, ver = db.get_doc("accounts")
-        return {"data": rules.sanitize_accounts(data), "version": ver}
+        return {"data": rules.sanitize_accounts(data, w.actor), "version": ver}
 
     @app.post("/v2/accounts")
     def account_create(body: AccountIn, w: Who = Depends(who)):
@@ -484,7 +524,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             w.need()
         data, ver = db.get_doc(name)
         if name == "accounts":
-            data = rules.sanitize_accounts(data)
+            data = rules.sanitize_accounts(data, w.actor)
         elif name == "sessions":
             data = rules.filter_sessions(data, w.actor)
         return {"data": data, "version": ver}
@@ -516,6 +556,52 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             raise ApiError(409, "Belge başka bir istasyonda değiştirildi.", "conflict") from None
         _doc_audit(w, name, old or {}, data)
         return {"version": ver}
+
+    # ------------------------------------------------------------ e-posta bildirimi
+    @app.get("/v2/notify/smtp")
+    def smtp_get(w: Who = Depends(who)):
+        w.need("notify.manage")
+        with w.domain():
+            cfg = notify_mod.load_smtp()
+        return dict({k: v for k, v in cfg.items() if k != "password"}, password_set=bool(cfg.get("password")))
+
+    @app.put("/v2/notify/smtp")
+    def smtp_put(body: SmtpIn, w: Who = Depends(who)):
+        me = w.need("notify.manage")
+        with w.domain():
+            cfg = notify_mod.save_smtp(body.model_dump(), me)
+        return dict({k: v for k, v in cfg.items() if k != "password"}, password_set=bool(cfg.get("password")))
+
+    @app.post("/v2/notify/test")
+    def smtp_test(body: MailTestIn, w: Who = Depends(who)):
+        me = w.need("notify.manage")
+        with w.domain():
+            notify_mod.send_test(me, body.to.strip())
+        return {"ok": True}
+
+    def _notify_request(station: str, user: str, body: dict, offline: bool) -> Optional[dict]:
+        """İstasyonun bildirim kaydı isteği. Onay olduğu gibi yazılır (None döner); bildirim isteği sunucuda
+        kurala göre işlenir: alıcılar belirlenir, BILDIRIM kaydı yazılır, e-posta sunucudan gönderilir."""
+        ev = body.get("event")
+        if ev not in rules.NOTIFY_CLIENT_EVENTS:
+            raise ApiError(403, "Bildirim kayıtlarını sunucu yazar; istasyon yalnızca istek ve onay gönderebilir.",
+                           "forbidden")
+        if ev != notify_mod.EV_REQUEST:
+            return None
+        d = body.get("details") if isinstance(body.get("details"), dict) else {}
+        cat = d.get("category")
+        if cat not in notify_mod.CATEGORIES:
+            raise ApiError(400, "Bilinmeyen olay türü.", "invalid")
+        actor = str(body.get("actor") or user or "system")[:16]
+        extra = {}
+        if user and actor != "anonim":
+            extra["requested_by"] = user
+        if offline:
+            extra.update(offline=True, requested_at=str(body.get("ts", ""))[:19])
+        with use_store(ServerStore(db, station, user)), station_context(station):
+            notify_mod.post(cat, str(d.get("key", ""))[:200], str(d.get("subject", ""))[:160],
+                            str(d.get("body", ""))[:3000], str(d.get("ref", ""))[:80], actor, extra)
+        return {"queued": True, "event": ev}
 
     def _doc_audit(w: Who, name: str, old: dict, new: dict) -> None:
         """Politika ve bildirim kuralı değişikliği sunucuda kayda geçer (istemci bu kaydı atlayamaz)."""
@@ -582,8 +668,13 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             if actor_field not in (None, spool_user) and actor_field not in rule["actors"]:
                 raise ApiError(403, "Kayıt başka bir personel adına yazılamaz.", "actor")
             body["offline"] = True
+            verified = db.session_known(spool_sid, spool_user, w.station)
+            if name == "notify":
+                res = _notify_request(w.station, spool_user if verified else "", body, True)
+                if res is not None:
+                    return res
             if not anonymous:
-                if db.session_known(spool_sid, spool_user, w.station):
+                if verified:
                     body["by"] = spool_user
                 else:
                     body.update(claimed_by=spool_user[:16], unverified=True)
@@ -594,6 +685,10 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             allowed = rules.STATION_ONLY_APPEND.get(name, set())
             if actor_field not in allowed:
                 raise ApiError(401, "Bu kayıt için oturum açılmalıdır.", "login_required")
+            if name == "notify":
+                res = _notify_request(w.station, "", body, False)
+                if res is not None:
+                    return res
             body["station"] = w.station
             return db.append(name, body)
         me = w.actor
@@ -601,6 +696,10 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             raise ApiError(403, f"'{me.role_label}' rolü bu kayda yazamaz.", "forbidden")
         if actor_field not in (None, me.staff_id) and actor_field not in rule["actors"]:
             raise ApiError(403, "Kayıt başka bir personel adına yazılamaz.", "actor")
+        if name == "notify":
+            res = _notify_request(w.station, me.staff_id, body, False)
+            if res is not None:
+                return res
         if not anonymous:
             body["by"] = me.staff_id
             body["station"] = w.station
@@ -613,7 +712,7 @@ def system_event(db: ServerDB, event: str, details: dict) -> None:
     """Sunucunun kendi olayları (başlatma vb.) denetim kaydına 'system' olarak yazılır."""
     try:
         db.append("audit", {"ts": datetime.now().isoformat(timespec="seconds"), "actor": "system", "event": event,
-                            "details": details, "station": "SUNUCU"})
+                            "details": details, "station": SERVER_STATION})
     except Exception:          # pragma: no cover
         log.exception("Sunucu olayı yazılamadı")
 

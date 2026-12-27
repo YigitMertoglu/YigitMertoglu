@@ -184,7 +184,10 @@ e-posta sunucusu kullanılır; ek ücret veya anlaşma gerekmez.
   iletisi gönderilir (Microsoft 365: `smtp.office365.com:587` STARTTLS; Google: `smtp.gmail.com:587` STARTTLS +
   uygulama parolası). *Bildirim kuralları* sekmesinde olay türü × rol seçilir. Personelin e-posta adresi
   *Personel ve erişim → E-posta adresi…* ile girilir.
-- Parola yalnızca o istasyonda saklanır; merkezi sunucu modunda bildirim gönderecek her istasyonda ayrıca girilir.
+- Yerel modda parola yalnızca o istasyonda saklanır. **Merkezi sunucu modunda** ayar ve parola yalnızca sunucuda
+  saklanır; alıcıları belirleyen, e-postayı gönderen ve onaylanmayan bildirimi üst kademeye ileten sunucudur.
+  İstasyonlar yalnızca bildirim isteği gönderir (bağlantı yoksa kuyruğa alınır). Personel e-posta adresleri
+  personel yönetimi yetkisi olmayanlara maskeli gider (`a***@kurum.gov.tr`).
 
 ### Vardiya devri
 Vardiyayı bırakan personel **Vardiya devri** modülünde rolünün yetkili olduğu kaynaklardan otomatik derlenen

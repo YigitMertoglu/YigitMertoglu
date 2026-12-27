@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı (diğer adımlar sürüyor) |
+| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda (diğer adımlar sürüyor) |
 | 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
@@ -32,6 +32,19 @@ Yol haritasının 2. aşaması. Tamamlanan adımlar:
 - Varsayılanlar: istasyon 5 dk'da 10 hata → 5 dk; adres 5 dk'da 20 hata → 10 dk; anahtar 5 dk'da 20 hata → 15 dk.
   `GOKVATAN_LIMIT_STATION|ADDRESS|KEY` ortam değişkenleriyle ayarlanır.
 - 3 yeni test.
+
+### E-posta bildirimi sunucuda
+- Merkezi sunucu modunda istasyonlar yalnızca bildirim isteği gönderir; alıcıları belirleyen, `BILDIRIM` ve
+  gönderim kayıtlarını yazan, e-postayı gönderen sunucudur. İstasyonlar bildirim ve gönderim kaydı yazamaz
+  (yalnızca okuma onayı), sahte bildirim kaydı düşülemez.
+- E-posta sunucusu ayarı ve parolası yalnızca sunucuda saklanır; *Bildirimler → E-posta sunucusu* sekmesi sunucu
+  modunda ayarı sunucuya yazar, parola istasyona geri gelmez. Deneme iletisini sunucu gönderir.
+- Onaylanmayan ACİL bildirimleri sunucu dakikada bir denetleyip üst kademeye iletir (istasyonlar kapalı olsa da).
+- Bağlantı yokken oluşan bildirim isteği kuyruğa alınır; sonradan `offline` işaretiyle işlenir.
+- Personel e-posta adresleri personel yönetimi yetkisi olmayanlara maskeli gönderilir.
+- Sunucu süreci istasyon ayarını hiçbir zaman kullanmaz (sunucu bilgisayarı aynı zamanda istasyon olduğunda
+  kendine bağlanma hatası giderildi).
+- 6 yeni test (toplam 159; PostgreSQL ile 185).
 
 ---
 

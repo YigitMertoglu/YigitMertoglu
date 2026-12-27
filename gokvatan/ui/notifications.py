@@ -287,8 +287,7 @@ class SmtpTab(ttk.Frame):
         for w in (self.e_host, self.e_user, self.e_pw, self.e_sender, self.e_name, self.sec):
             w.grid_configure(sticky="w")
         self.e_port.grid_configure(sticky="w")
-        self.lbl_pw = ttk.Label(b, text="Parola kayıtlı; değiştirmek için yazın." if cfg["password"] else
-                                "Sunucu kimlik doğrulama istiyorsa girin.", style="Muted.TLabel")
+        self.lbl_pw = ttk.Label(b, text=self._pw_text(cfg), style="Muted.TLabel")
         self.lbl_pw.grid(row=5, column=2, sticky="w", padx=(10, 0))
 
         bar = ttk.Frame(self)
@@ -314,10 +313,17 @@ class SmtpTab(ttk.Frame):
                              "kurum içi SMTP); ek ücret veya anlaşma gerekmez. Bildirimler için ayrı bir hesap "
                              "(ör. gokvatan@kurum.gov.tr) açılması önerilir. Microsoft 365 için smtp.office365.com:587 "
                              "STARTTLS, Google için smtp.gmail.com:587 STARTTLS ve uygulama parolası kullanılır.\n\n"
-                             "Bu ayar parola içerdiği için yalnızca bu istasyonda saklanır (dosya yalnızca sahibine "
-                             "okunur) ve merkezi sunucuya gönderilmez; bildirim gönderecek her istasyonda ayrıca girilir. "
-                             "Parola denetim kaydına yazılmaz.",
+                             + ("Merkezi sunucu modu: bu ayar sunucuda saklanır ve bildirimleri sunucu gönderir. Parola "
+                                "sunucudan istasyonlara geri gönderilmez, istasyonda tutulmaz ve denetim kaydına "
+                                "yazılmaz." if cfg.get("server") else
+                                "Bu ayar parola içerdiği için yalnızca bu istasyonda saklanır (dosya yalnızca sahibine "
+                                "okunur). Parola denetim kaydına yazılmaz."),
                   style="Muted.TLabel", wraplength=1000, justify="left").pack(anchor="w", pady=(18, 0))
+
+    @staticmethod
+    def _pw_text(cfg: dict) -> str:
+        return ("Parola kayıtlı; değiştirmek için yazın." if cfg.get("password") or cfg.get("password_set") else
+                "Sunucu kimlik doğrulama istiyorsa girin.")
 
     def _sec_changed(self, _e=None) -> None:
         mode = list(N.SECURITY_MODES)[self.sec.current()]
@@ -338,13 +344,12 @@ class SmtpTab(ttk.Frame):
                                      "taşınır. Yalnızca kapalı iç ağ testinde kullanın. Devam edilsin mi?", parent=self):
             return False
         try:
-            N.save_smtp(cfg, self.app.actor)
+            saved = N.save_smtp(cfg, self.app.actor)
         except (N.NotifyError, PermissionError) as ex:
             self.msg.configure(text=str(ex), foreground=T.WARNING)
             return False
         self.e_pw.delete(0, "end")
-        self.lbl_pw.configure(text="Parola kayıtlı; değiştirmek için yazın." if N.load_smtp()["password"] else
-                              "Sunucu kimlik doğrulama istiyorsa girin.")
+        self.lbl_pw.configure(text=self._pw_text(saved))
         self.msg.configure(text=f"Kaydedildi ({datetime.now():%H:%M:%S}).", foreground=T.OK)
         return True
 

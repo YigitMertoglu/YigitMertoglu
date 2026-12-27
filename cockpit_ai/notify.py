@@ -10,7 +10,10 @@ adreslere kurumun kendi e-posta sunucusu (SMTP) üzerinden ileti gönderilir.
   * Aynı olay belirli süre içinde tekrar gönderilmez (tüm istasyonlar ortak kayda bakar).
   * Onaylanmayan ACİL bildirim, belirlenen süre sonunda üst kademe rollerine iletilir.
   * Bildirim kuralları ortak belgedir (merkezi sunucu modunda tüm istasyonlar paylaşır).
-    E-posta sunucusu ayarı parola içerdiği için yalnızca bu istasyonda tutulur.
+  * Yerel modda e-posta sunucusu ayarı (parola içerir) bu istasyonda tutulur ve iletiyi istasyon gönderir.
+    Merkezi sunucu modunda istasyon yalnızca bildirim isteği (BILDIRIM_ISTEK) gönderir; alıcıları
+    belirleyen, kaydı yazan, e-postayı gönderen ve üst kademeye ileten sunucudur. E-posta sunucusu
+    ayarı ve parolası yalnızca sunucuda tutulur, personel e-posta adresleri istasyonlara gitmez.
   * E-posta adresleri kişisel veridir: kayıtlara maskeli yazılır.
 
 Çağıranlar `post(...)` kullanır; iş arka plandaki tek iş parçacığında yapılır,
@@ -41,6 +44,8 @@ EVENT = "BILDIRIM"
 EV_SENT = "BILDIRIM_GONDERIM"
 EV_ACK = "BILDIRIM_ONAY"
 EV_ESC = "BILDIRIM_YUKSELTME"
+EV_REQUEST = "BILDIRIM_ISTEK"            # merkezi sunucu modunda istasyonun bildirim isteği
+CLIENT_EVENTS = {EV_REQUEST, EV_ACK}     # sunucu modunda istasyonların yazabildiği bildirim olayları
 
 LEVELS = ("ACİL", "UYARI", "BİLGİ")
 
@@ -98,6 +103,26 @@ def _ts(r: dict) -> datetime:
 
 
 # ================================================================= kurallar
+def _remote():
+    """Merkezi sunucu (API v2) deposu ise o depo, değilse None."""
+    s = get_store()
+    return s if getattr(s, "api", 0) >= 2 else None
+
+
+def _remote_call(method: str, path: str, body: Optional[dict] = None) -> dict:
+    from .store import CredentialsError, Forbidden, LoginRequired, Offline, Rejected
+    try:
+        return _remote().call(method, path, body)
+    except Forbidden as ex:
+        raise PermissionError(str(ex)) from None
+    except Rejected as ex:
+        raise NotifyError(str(ex)) from None
+    except (Offline, LoginRequired, CredentialsError) as ex:
+        raise NotifyError(f"Merkezi sunucuya ulaşılamıyor: {ex}") from None
+    except StoreError as ex:
+        raise NotifyError(str(ex)) from None
+
+
 def load_rules() -> dict:
     rules = copy.deepcopy(DEFAULT_RULES)
     try:
@@ -159,8 +184,16 @@ def save_rules(rules: dict, actor: Actor) -> dict:
 
 # ================================================================= e-posta sunucusu
 def load_smtp() -> dict:
+    """Merkezi sunucu modunda ayar sunucudan okunur; parola gelmez ("password_set" bildirir)."""
     import json
     cfg = dict(DEFAULT_SMTP)
+    if _remote() is not None:
+        try:
+            raw = _remote_call("GET", "/v2/notify/smtp")
+        except (NotifyError, PermissionError):
+            return dict(cfg, server=True, password_set=False)
+        cfg.update({k: raw[k] for k in DEFAULT_SMTP if k in raw and k != "password"})
+        return dict(cfg, server=True, password_set=bool(raw.get("password_set")))
     try:
         raw = json.loads(paths.smtp_file().read_text("utf-8"))
         if isinstance(raw, dict):
@@ -174,6 +207,9 @@ def save_smtp(cfg: dict, actor: Actor) -> dict:
     """Parola boş bırakılırsa kayıtlı parola korunur."""
     from .accounts import valid_email
     require(actor, "notify.manage")
+    if _remote() is not None:
+        out = _remote_call("PUT", "/v2/notify/smtp", {k: cfg[k] for k in DEFAULT_SMTP if k in cfg})
+        return dict(out, server=True)
     old = load_smtp()
     new = dict(DEFAULT_SMTP)
     new.update({k: cfg[k] for k in DEFAULT_SMTP if k in cfg})
@@ -295,10 +331,20 @@ def _is_duplicate(key: str, minutes: int, rows: list) -> bool:
 
 
 def emit(category: str, key: str, subject: str, body: str = "", ref: str = "", actor: str = "system",
-         send: bool = True) -> Optional[dict]:
-    """Bildirimi kaydeder ve (send=True ise) e-postayı gönderir. Tekrar ise None döner."""
+         send: bool = True, extra: Optional[dict] = None) -> Optional[dict]:
+    """Bildirimi kaydeder ve (send=True ise) e-postayı gönderir. Tekrar ise None döner.
+    Merkezi sunucu modunda yalnızca istek gönderilir (bağlantı yoksa kuyruğa alınır); None döner."""
     if category not in CATEGORIES:
         raise NotifyError(f"Bilinmeyen olay türü: {category}")
+    if _remote() is not None:
+        req = {"category": category, "key": str(key)[:200], "subject": subject[:160], "body": body[:3000],
+               "ref": str(ref)[:80]}
+        try:
+            _remote().append("notify", {"ts": _now().isoformat(timespec="seconds"), "actor": actor,
+                                        "event": EV_REQUEST, "details": req})
+        except StoreError:
+            pass                 # yetkisiz / oturumsuz istek: bildirim operasyonu durdurmaz
+        return None
     rules = load_rules()
     rule = rules["categories"][category]
     if not rules["enabled"] or not rule["enabled"]:
@@ -315,6 +361,7 @@ def emit(category: str, key: str, subject: str, body: str = "", ref: str = "", a
                    "staff": staff, "external": len(rule["emails"]), "mail_to": len(emails),
                    "escalate": bool(rule["escalate"] and rules["escalation_roles"]),
                    "host": "" if actor == "anonim" else this_station()}       # anonim emniyet bildirimi
+        details.update(extra or {})
         rec = log.write(actor, EVENT, details)
     n = dict(details, ts=rec.get("ts", ""))
     if send:
@@ -393,7 +440,9 @@ def acknowledge(viewer: Actor, nid: str) -> None:
 
 
 def escalate_due(now: Optional[datetime] = None, send: bool = True) -> list[str]:
-    """Süresi içinde onaylanmayan bildirimleri üst kademe rollerine iletir."""
+    """Süresi içinde onaylanmayan bildirimleri üst kademe rollerine iletir (sunucu modunda sunucu yapar)."""
+    if _remote() is not None:
+        return []
     rules = load_rules()
     roles = rules["escalation_roles"]
     if not roles:
@@ -448,9 +497,10 @@ def _submit(fn, *args, **kw) -> None:
         pass
 
 
-def post(category: str, key: str, subject: str, body: str = "", ref: str = "", actor: str = "system") -> None:
+def post(category: str, key: str, subject: str, body: str = "", ref: str = "", actor: str = "system",
+         extra: Optional[dict] = None) -> None:
     """Arayüzü bekletmeden bildirim üretir."""
-    _submit(emit, category, key, subject, body, ref, actor)
+    _submit(emit, category, key, subject, body, ref, actor, True, extra)
 
 
 def post_escalation_check() -> None:
@@ -469,6 +519,9 @@ def send_test(actor: Actor, to: str) -> None:
     require(actor, "notify.manage")
     if not valid_email(to):
         raise NotifyError("Geçerli bir test adresi girin.")
+    if _remote() is not None:
+        _remote_call("POST", "/v2/notify/test", {"to": to})
+        return
     body = (f"Bu ileti GÖKVATAN e-posta bildirim ayarlarının denenmesi için {actor.full_name} ({actor.staff_id}) "
             f"tarafından {this_station()} istasyonundan {datetime.now():%d.%m.%Y %H:%M} tarihinde gönderilmiştir.\n\n"
             "Bu iletiyi aldıysanız ayarlar doğrudur. Yanıtlamayınız.")

@@ -34,8 +34,13 @@ def open_db(arg: Optional[str]) -> ServerDB:
 def run(db: ServerDB, host: str, port: int, cert: str = "", key: str = "", api_docs: bool = False) -> None:
     import uvicorn
 
-    from .app import create_app, system_event
-    app = create_app(db, api_docs=api_docs)
+    from ..policy import set_process_station
+    from ..store import set_process_store
+    from .app import SERVER_STATION, create_app, system_event
+    from .db import ServerStore
+    set_process_store(ServerStore(db, SERVER_STATION))       # sunucu süreci hiçbir zaman istasyon ayarını kullanmaz
+    set_process_station(SERVER_STATION)
+    app = create_app(db, api_docs=api_docs, escalation_interval=60)
     system_event(db, "SERVER_START", {"db": db.backend, "tls": bool(cert), "port": port})
     try:
         uvicorn.run(app, host=host, port=port, ssl_certfile=cert or None, ssl_keyfile=key or None,

@@ -10,7 +10,7 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**2.2 — E-posta bildiriminin sunucuya taşınması ve personel e-postalarının gizlenmesi.**
+**2.3 — Dört göz ilkesi** (rol değişikliği, güvenlik politikası, hesap silme ikinci yetkilinin onayıyla).
 (2. aşama sırası kullanıcı uyurken seçildi; sabah değiştirilebilir.)
 
 ---
@@ -54,7 +54,7 @@ Adımlar:
 
 Adımlar:
 - [x] 2.1 Giriş hız sınırı: istasyon / ağ adresi başına hatalı PIN, ağ adresi başına geçersiz istasyon anahtarı
-- [ ] 2.2 E-posta bildirimleri sunucudan gönderilir (SMTP ayarı ve parolası yalnızca sunucuda); personel
+- [x] 2.2 E-posta bildirimleri sunucudan gönderilir (SMTP ayarı ve parolası yalnızca sunucuda); personel
       e-posta adresleri istemciye yalnızca yetkiliye / kendisine gider
 - [ ] 2.3 Dört göz ilkesi: rol değişikliği, güvenlik politikası, hesap silme ikinci yetkilinin onayıyla
 - [ ] 2.4 Yedekleme / geri yükleme komutu ve zincir denetimi; veritabanı şifreleme rehberi
@@ -91,3 +91,7 @@ Adımlar:
   (PostgreSQL ile 171). Zip: `GOKVATAN_v5.0.zip` (depoya eklenmedi).
 - 27.12.2026 — 2. aşamaya geçildi (kullanıcının "sabaha kadar devam" talimatıyla). 2.1 giriş hız sınırı tamam:
   `cockpit_ai/server/limits.py`, `LOGIN_RATE_LIMIT` denetim olayı ve tehdit bulgusu, 3 test (toplam 153).
+- 27.12.2026 — 2.2 tamam: bildirim isteği (`BILDIRIM_ISTEK`) sunucuda işleniyor, SMTP ayarı ve parolası yalnızca
+  sunucuda, üst kademeye iletme sunucu döngüsünde, e-postalar maskeli. Ekran testinde bulunan hata giderildi:
+  sunucu bilgisayarı istasyon olarak da ayarlıysa SMTP ucu kendine istek atıyordu (`set_process_store`).
+  159 test (PostgreSQL ile 185).

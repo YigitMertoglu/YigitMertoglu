@@ -491,6 +491,14 @@ _store_key = None
 # Sunucu tarafında her istek kendi veritabanı deposunu bu bağlam değişkeniyle verir; böylece hesap, oturum,
 # politika ve bildirim mantığı istemcidekiyle aynı kodla, ama sunucunun veritabanı üzerinde çalışır.
 _ctx_store: contextvars.ContextVar = contextvars.ContextVar("gv_store", default=None)
+_process_store = None       # sunucu süreci: istek bağlamı dışında kalan alan kodu da sunucu veritabanını kullanır
+
+
+def set_process_store(store) -> None:
+    """Merkezi sunucu süreci başlarken çağrılır. Böylece bağlam dışında kalan bir çağrı bile istasyon ayarına
+    (station.json) bakıp sunucunun kendisine bağlanmaya çalışmaz."""
+    global _process_store
+    _process_store = store
 
 
 @contextlib.contextmanager
@@ -508,6 +516,8 @@ def get_store():
     ctx = _ctx_store.get()
     if ctx is not None:
         return ctx
+    if _process_store is not None:
+        return _process_store
     try:
         mtime = paths.station_file().stat().st_mtime
     except OSError:
