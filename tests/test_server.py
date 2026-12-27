@@ -131,3 +131,15 @@ def test_offline_error_type(tmp_path):
     assert data is None and ver == "cevrimdisi"
     with pytest.raises(Offline):
         rs.put("accounts", {}, ver)
+
+
+def test_anonymous_safety_report_not_tagged_with_station(server, tmp_path):
+    db, url = server
+    a = _remote(tmp_path, db, url, "APRON-01")
+    a.append("sms", {"actor": "anonim", "event": "EYS_BILDIRIM", "details": {"id": "EYS-1"}})
+    a.append("sms", {"actor": "2201", "event": "EYS_BILDIRIM", "details": {"id": "EYS-2"}})
+    a.append("audit", {"actor": "anonim", "event": "X"})
+    rows = db.read("sms")
+    assert "station" not in rows[0] and rows[1]["station"] == "APRON-01"
+    assert db.read("audit")[0]["station"] == "APRON-01"       # yalnızca emniyet bildirimi istisnadır
+    assert verify_rows(rows)[0]

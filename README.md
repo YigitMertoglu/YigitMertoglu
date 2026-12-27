@@ -1,4 +1,4 @@
-# GÖKVATAN v4.4 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.5 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
@@ -6,7 +6,8 @@ v4.0 ile v3.3'ün görsel radarı korunmuş, altına test edilmiş bir **havacı
 ve **güvenli erişim / yapay zekâ katmanı (`cockpit_ai/`)** eklenmiştir.
 
 v4.3 ile birden fazla istasyonun aynı hesapları, oturumları ve kayıtları paylaştığı **merkezi sunucu** ve
-PIN onaylı **vardiya devir teslimi**, v4.4 ile kritik olaylarda **e-posta bildirimi** eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
+PIN onaylı **vardiya devir teslimi**, v4.4 ile kritik olaylarda **e-posta bildirimi**, v4.5 ile ICAO Annex 19'a
+dayalı **Emniyet Yönetim Sistemi** (olay bildirimi, risk matrisi, düzeltici faaliyet, emniyet göstergeleri) eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
 projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
@@ -85,26 +86,48 @@ python admin_app.py --verify-audit
 Girişten sonra personel, **sicil numarasına tanımlı rolün** izin verdiği modülleri sol gezinme çubuğunda görür.
 Sistem Yöneticisi doğrudan haritaya değil **Genel bakış** sayfasına düşer ve buradan tüm modüllere geçer;
 operasyon rolleri kendi ana modülleriyle açılır (kontrolör ve kaptan konsol, siber güvenlik güvenlik merkezi,
-teknik ekip teknik modül, yer hizmetleri yer hizmetleri modülü). Modüller arasında Ctrl+1…9 ile geçilir.
+teknik ekip teknik modül, yer hizmetleri yer hizmetleri modülü, emniyet yöneticisi emniyet yönetim sistemi).
+Modüller arasında Ctrl+1…9 ile geçilir.
 
-| Modül | admin | ops | captain | atc | technical | ground | cybersecurity |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Genel bakış | ● | ● | ● | ● | ● | ● | ● |
-| Operasyon konsolu (harita) | ● | ● | ● | ● | | | |
-| Emniyet merkezi | ● | ● | ● | ● | | | |
-| Teknik ve bakım | ● | | | | ● | | |
-| Yer hizmetleri | ● | | | | | ● | |
-| Kayıt merkezi | tümü | acil durum, operasyon, kendi görüşmeleri | kendi görüşmeleri | acil durum, kendi görüşmeleri | kendi görüşmeleri | kendi görüşmeleri | personel girişleri, asistan sorguları, denetim, kendi görüşmeleri |
-| Bildirimler | tümü + kurallar, e-posta sunucusu | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler |
-| Vardiya devri | tüm roller | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü |
-| Güvenlik operasyon merkezi | ● | | | | | | ● |
-| Personel ve erişim | ● | | | | | | |
-| Operasyon asistanı | ● | ● | ● | ● | ● | ● | ● |
+| Modül | admin | ops | captain | atc | technical | ground | cybersecurity | safety |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Genel bakış | ● | ● | ● | ● | ● | ● | ● | ● |
+| Operasyon konsolu (harita) | ● | ● | ● | ● | | | | ● |
+| Emniyet merkezi | ● | ● | ● | ● | | | | ● |
+| Teknik ve bakım | ● | | | | ● | | | |
+| Yer hizmetleri | ● | | | | | ● | | |
+| Emniyet yönetim sistemi | tümü | bildirim, kendi faaliyetleri | bildirim, kendi faaliyetleri | bildirim, kendi faaliyetleri | bildirim, kendi faaliyetleri | bildirim, kendi faaliyetleri | bildirim, kendi faaliyetleri | tümü |
+| Kayıt merkezi | tümü | acil durum, operasyon, kendi görüşmeleri | kendi görüşmeleri | acil durum, kendi görüşmeleri | kendi görüşmeleri | kendi görüşmeleri | personel girişleri, asistan sorguları, denetim, kendi görüşmeleri | acil durum, operasyon, kendi görüşmeleri |
+| Bildirimler | tümü + kurallar, e-posta sunucusu | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler | kendine gelenler |
+| Vardiya devri | tüm roller | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü | kendi rolü |
+| Güvenlik operasyon merkezi | ● | | | | | | ● | |
+| Personel ve erişim | ● | | | | | | | |
+| Operasyon asistanı | ● | ● | ● | ● | ● | ● | ● | ● |
 
 Ayrıntılı izin listesi uygulamada **Rol ve yetki matrisi** sekmesindedir (`cockpit_ai/permissions.py`).
 Siber güvenlik rolü güvenlik duvarı, politika, oturum ve bütünlük işlemlerini yapabilir; ancak personel hesabı
 açamaz, rol / PIN atayamaz ve operasyon verisini (harita, uçuşlar, görüşme içerikleri) göremez. Rol değiştiğinde
 personelin açık oturumları kapatılır; yeni yetkiler bir sonraki girişte geçerli olur.
+
+### Emniyet yönetim sistemi (EYS / SMS)
+ICAO Annex 19 ve Doc 9859'a dayalı emniyet yönetimi. Akış: **bildirim → risk değerlendirmesi → düzeltici faaliyet →
+artık risk → kapanış**; her adım hash zincirli kayda eklenir, hiçbir kayıt sonradan değiştirilmez.
+
+- **Olay bildir** (herkes): olay zamanı, yer, kategori, ilgili uçuş, başlık, açıklama, alınan ilk önlem.
+  **Anonim** seçilirse kayda ad, sicil, rol ve istasyon yazılmaz; takip bildirim numarasıyla yapılır.
+  Kayıt merkezindeki acil durum kaydından (TCAS RA, ayrım kaybı, yakıt) ön doldurulmuş bildirim açılabilir.
+- **Bildirimlerim ve faaliyetlerim** (herkes): kendi bildirimlerinin durumu, kendisine atanan faaliyetler
+  ("Tamamlandı olarak bildir…"), numarayla durum sorgusu.
+- **Olay kayıtları** (Emniyet Yöneticisi): ICAO 5x5 risk matrisiyle değerlendirme (olasılık 1–5 × şiddet A–E;
+  kabul edilemez / tolere edilebilir / kabul edilebilir), faaliyet atama, inceleme notu, artık risk, kapanış,
+  kapsam dışı, yeniden açma, olay inceleme raporu (PDF). Kabul edilemez risk ACİL e-posta bildirimi üretir.
+- **Kapanış kuralı**: açık faaliyet varken veya ilk risk kabul edilebilir değilken (tamamlanmış faaliyet ve kabul
+  edilemez olmayan artık risk olmadan) olay kapatılamaz.
+- **Faaliyetler**: tüm düzeltici / önleyici faaliyetler, gecikenler kırmızı; süresi geçen faaliyet için günde bir
+  kez bildirim.
+- **Risk ve göstergeler**: açık olay, değerlendirilmemiş olay, kabul edilemez risk, gecikmiş faaliyet, 10 gün
+  hedefi, ortalama kapanış süresi; risk matrisi ısı haritası, 12 aylık bildirim grafiği, kategori dağılımı;
+  3 / 6 / 12 aylık **emniyet performans raporu** (PDF).
 
 ### Kayıt merkezi
 - **Personel girişleri**: başarılı / başarısız giriş, kilitlenme, çıkış, uzaktan sonlandırma, ekran kilidi;
@@ -250,10 +273,12 @@ gokvatan/            Uygulama paketi
   reporting.py       PDF uçuş operasyon raporu ve yazdırma
   passenger.py       SHY-YOLCU yolcu hakları hesaplayıcısı
   handover.py        Vardiya devir teslimi: durum özeti, PIN onayı, PDF tutanak
+  sms.py             Emniyet Yönetim Sistemi: bildirim, risk matrisi, faaliyet, göstergeler, PDF raporlar
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
                      records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),
-                     station (istasyon / sunucu bağlantısı), notifications (bildirimler), dialogs, safety
+                     station (istasyon / sunucu bağlantısı), notifications (bildirimler), sms (emniyet
+                     yönetim sistemi), dialogs, safety
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)

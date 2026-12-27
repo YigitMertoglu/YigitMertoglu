@@ -36,6 +36,7 @@ ROLE_FOCUS = {
     "technical": "Arıza ilk değerlendirme, MEL, motor trend izleme.",
     "ground": "Yolcu hakları, rötar/iptal prosedürleri, aktarım koordinasyonu.",
     "cybersecurity": "Erişim denetimi, hatalı girişler, kayıt bütünlüğü.",
+    "safety": "Emniyet yönetimi: olay ve risk değerlendirmesi, METAR, TCAS, yakıt, divert.",
 }
 
 _METAR_RX = re.compile(r"\b([A-Z]{4}\s\d{6}Z\s.*)", re.S)

@@ -5,12 +5,58 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 4.5 | 27.12.2026 | Emniyet Yönetim Sistemi: olay bildirimi, risk matrisi, düzeltici faaliyet, göstergeler |
 | 4.4 | 19.12.2026 | E-posta ile olay bildirimi, onay takibi ve üst kademeye iletme |
 | 4.3 | 19.12.2026 | Merkezi sunucu (çok istasyonlu çalışma), vardiya devir teslimi |
 | 4.2 | 18.12.2026 | Rol tabanlı modüller, kayıt merkezi, güvenlik operasyon merkezi, oturum güvenliği |
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 4.5 — Emniyet Yönetim Sistemi (27.12.2026)
+
+ICAO Annex 19 ve Doc 9859 (Safety Management Manual) esas alınarak havalimanı / işletici emniyet yönetim sistemi
+(EYS, İngilizce SMS) eklendi. Olay bildiriminden kapanışa kadar tüm süreç tek modülde ve değiştirilemez kayıtta.
+
+- **Yeni modül: Emniyet yönetim sistemi** (sol menüde EMNİYET YÖNETİMİ). Tüm roller erişir.
+- **Yeni rol: Emniyet Yöneticisi** (`safety`): olay inceleme, risk değerlendirme, faaliyet atama ve raporlar;
+  ayrıca konsol, emniyet merkezi, acil durum ve operasyon kayıtlarını görür. Girişte doğrudan EYS'ye düşer.
+- **Yeni izinler**: `sms.report` (tüm roller: bildirim yapma, kendi bildirimlerini ve atanan faaliyetleri izleme),
+  `sms.manage` (Emniyet Yöneticisi ve Sistem Yöneticisi).
+- **Olay bildir**: olay zamanı, yer, kategori (pist ihlali, ayrım kaybı, TCAS RA, kuş çarpması, FOD, apron,
+  yakıt, teknik arıza, hava durumu, altyapı / ILS, insan faktörleri, iletişim vb. 16 kategori), ilgili uçuş,
+  kısa başlık, açıklama, alınan ilk önlem. Bildirim numarası verilir (EYS-YYAA-XXXX).
+- **Anonim bildirim**: işaretlenirse kayda ad, sicil, rol ve istasyon yazılmaz; merkezi sunucu da bu kayda istasyon
+  adı eklemez, e-posta bildiriminde de kimlik yer almaz. Takip bildirim numarasıyla yapılır.
+- **Adil kültür** notu (Annex 19, Ek 3): bildirimler cezalandırma amacıyla kullanılmaz.
+- **Risk değerlendirmesi**: ICAO 5x5 matrisi (olasılık 1–5 × şiddet A–E) üzerinde hücre seçilerek yapılır;
+  tehlike tanımı ve katkıda bulunan etkenler girilir. Sonuç: kabul edilemez / tolere edilebilir / kabul edilebilir.
+  Kabul edilemez risk **ACİL** e-posta bildirimi üretir ve onaylanmazsa üst kademeye iletilir.
+- **Düzeltici / önleyici faaliyetler**: sorumlu personel ve son tarihle atanır. Sorumlu, kendi ekranından
+  "tamamlandı" bildirir (açıklama zorunlu); Emniyet Yöneticisi gerekçeyle iptal edebilir. Süresi geçen faaliyet
+  için günde bir kez bildirim gider; sol menüde atanan faaliyet sayısı görünür.
+- **Kapanış kuralları**: risk değerlendirilmeden, açık faaliyet varken veya ilk risk kabul edilebilir değilken
+  faaliyet sonrası (artık) risk değerlendirilmeden olay kapatılamaz; artık risk hâlâ kabul edilemezse kapatılamaz.
+  Kapsam dışı bırakma ve yeniden açma gerekçe ister.
+- **Olay kayıtları** ekranı: durum, risk ve metin filtresi; olayın tüm bilgisi, risk geçmişi, faaliyetleri,
+  inceleme notları, kapanış engelleri ve tarihçesi tek görünümde.
+- **Risk ve göstergeler** (emniyet performans göstergeleri, SPI): açık olay, değerlendirilmemiş olay, kabul
+  edilemez risk, gecikmiş faaliyet, 10 gün içinde değerlendirme oranı, ortalama kapanış süresi; risk matrisi ısı
+  haritası (açık olayların güncel riski / dönemdeki olayların ilk riski), son 12 ayın aylık bildirim grafiği,
+  kategori dağılımı.
+- **PDF raporlar**: olay inceleme raporu (bildirim, risk, matris, faaliyetler, notlar, tarihçe) ve 3 / 6 / 12
+  aylık **emniyet performans raporu**.
+- **Kayıt merkezi → Acil durum kayıtları**: "Emniyet bildirimi oluştur…" ile seçili TCAS RA, ayrım kaybı, yakıt
+  acil durumu vb. kayıttan ön doldurulmuş bildirim açılır.
+- **Genel bakış**: Emniyet Yöneticisine açık olay kutucuğu, diğer personele kendisine atanan faaliyet kutucuğu;
+  son olaylar akışında yeni emniyet bildirimleri.
+- **Bildirim kuralları**: üç yeni olay türü (emniyet olay bildirimi, kabul edilemez risk, süresi geçen faaliyet)
+  ve yeni rol sütunu. Rol ve yetki matrisi başlıkları kısaltıldı, sekiz rol sığacak şekilde düzenlendi.
+- Tüm adımlar hash zincirli yeni `sms` kaydına eklenir (`emniyet_yonetimi.jsonl`; sunucu modunda ortak).
+  Olayın güncel durumu bu adımlardan türetilir; hiçbir kayıt sonradan değiştirilmez.
+- 10 yeni test (toplam **113**).
 
 ---
 

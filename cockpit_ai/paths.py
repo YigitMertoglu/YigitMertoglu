@@ -101,6 +101,10 @@ def handover_file() -> Path:
     return log_dir() / "vardiya_devirleri.jsonl"
 
 
+def sms_file() -> Path:
+    return log_dir() / "emniyet_yonetimi.jsonl"
+
+
 def station_file() -> Path:
     return config_dir() / "station.json"
 

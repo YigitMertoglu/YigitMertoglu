@@ -40,6 +40,7 @@ HEARTBEAT_S = 15
 POLICY_RELOAD_S = 30
 NOTIFY_CHECK_S = 30         # onaylanmayan bildirim yükseltme denetimi
 BADGE_S = 10                # bildirim sayacı yenileme
+SMS_CHECK_S = 900           # süresi geçen emniyet faaliyeti denetimi
 ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace"}
 
 
@@ -62,6 +63,9 @@ MODULES = [
            "Motor durum izleme, trend analizi ve arıza ilk değerlendirmesi.", ("maintenance.view",)),
     Module("ground", "OPERASYON", "Yer hizmetleri",
            "Yolcu hakları, rötar ve iptal işlemleri (SHY-YOLCU).", ("ground.ops",)),
+    Module("sms", "EMNİYET YÖNETİMİ", "Emniyet yönetim sistemi",
+           "Emniyet olay bildirimi, risk değerlendirmesi, düzeltici faaliyetler ve performans göstergeleri.",
+           ("sms.report",)),
     Module("records", "KAYIT VE GÖZETİM", "Kayıt merkezi",
            "Personel girişleri, acil durum, görüşme, operasyon ve denetim kayıtları.",
            ("comms.log", "records.logins", "records.emergency", "records.ops", "records.ai", "audit.view")),
@@ -77,7 +81,7 @@ MODULES = [
            "Rolünüze göre yetkilendirilmiş karar destek asistanı.", ("ai.use",)),
 ]
 LANDING = {"atc": "console", "captain": "console", "ops": "console", "technical": "technical",
-           "ground": "ground", "cybersecurity": "security"}
+           "ground": "ground", "cybersecurity": "security", "safety": "sms"}
 
 
 class NavItem(tk.Frame):
@@ -168,6 +172,7 @@ class MainWindow:
         self._last_static = time.time()
         self._last_badge = 0.0
         self._last_notify_check = time.time()
+        self._last_sms_check = time.time() - SMS_CHECK_S + 60       # ilk denetim açılıştan 1 dk sonra
 
     def _show_idle(self) -> None:
         self._idle = ttk.Frame(self.root)
@@ -378,6 +383,12 @@ class MainWindow:
             inner = HandoverCenter(page, self)
             inner.pack(fill="both", expand=True)
             page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "sms":
+            from .sms import SmsCenter
+            inner = SmsCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+            page.prefill = inner.report.prefill                          # type: ignore[attr-defined]
         elif mod.key == "security":
             from .security import SecurityCenter
             inner = SecurityCenter(page, self)
@@ -902,6 +913,39 @@ class MainWindow:
         except (RuntimeError, tk.TclError):
             pass
 
+    def _count_sms(self) -> None:
+        """EYS rozeti: yöneticide değerlendirilmeyi bekleyen olaylar, herkeste kendisine atanan açık faaliyetler."""
+        actor = self.actor
+        item = self.nav.get("sms")
+        if actor is None or item is None:
+            return
+        from .. import sms
+        try:
+            snap = sms.snapshot()
+            mine = [a for a in sms.my_actions(actor, snap) if a["status"] == "open"]
+            late = any(sms.is_overdue(a) for a in mine)
+            n = len(mine)
+            if actor.can("sms.manage"):
+                n += sum(1 for r in snap.reports.values() if r["state"] == "open" and not r["assessments"])
+                late = late or any(sms.is_overdue(a) for a in snap.actions.values())
+        except Exception:
+            return
+
+        def apply():
+            if item.winfo_exists():
+                item.set_badge(str(n) if n else "", T.WARNING if late else T.CAUTION)
+        try:
+            self.root.after(0, apply)
+        except (RuntimeError, tk.TclError):
+            pass
+
+    def _sms_check(self) -> None:
+        from .. import sms
+        try:
+            sms.check_overdue()
+        except Exception:
+            pass
+
     def _link_status(self) -> None:
         if self.lbl_link is not None and self.lbl_link.winfo_exists():
             text, color = station.status_text(self.store.store)
@@ -925,6 +969,10 @@ class MainWindow:
         if item is not None and now - self._last_badge >= BADGE_S:
             self._last_badge = now
             threading.Thread(target=self._count_notifications, daemon=True).start()
+            threading.Thread(target=self._count_sms, daemon=True).start()
+        if now - self._last_sms_check >= SMS_CHECK_S:
+            self._last_sms_check = now
+            threading.Thread(target=self._sms_check, daemon=True).start()
         if now - self._last_notify_check >= NOTIFY_CHECK_S:
             self._last_notify_check = now
             notify.post_escalation_check()

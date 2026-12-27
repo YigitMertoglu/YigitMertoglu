@@ -20,7 +20,7 @@ Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir
 **Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
 Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 
-**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **4.4.0**.
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **4.5.0**.
 
 ## 2. Nereden nereye geldi?
 
@@ -34,6 +34,9 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 - **v4.3**: birden fazla istasyonun ortak çalıştığı **merkezi sunucu** ve PIN onaylı **vardiya devir teslimi**.
 - **v4.4**: kritik olaylarda **e-posta bildirimi** (SMS yerine; ücret / anlaşma gerektirmediği için), onay takibi
   ve onaylanmayan bildirimin üst kademeye iletilmesi.
+- **v4.5**: ICAO Annex 19 / Doc 9859'a dayalı **Emniyet Yönetim Sistemi**: (anonim) olay bildirimi, 5x5 risk
+  matrisi, düzeltici faaliyet takibi, kapanış kuralları, emniyet performans göstergeleri ve PDF raporlar;
+  yeni **Emniyet Yöneticisi** rolü.
 
 ## 3. Teknoloji
 
@@ -42,7 +45,7 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 - Merkezi sunucu yalnızca standart kütüphane: `http.server` (ThreadingHTTPServer) + **SQLite** (WAL) + `ssl`.
 - E-posta bildirimi standart kütüphane `smtplib` ile kurumun kendi e-posta sunucusu üzerinden gönderilir.
 - `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
-- Testler **pytest** (103 test). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+- Testler **pytest** (113 test). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
   Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
 
 ## 4. Klasör yapısı
@@ -80,12 +83,13 @@ gokvatan/               Uygulama
   models.py             Flight, DataMgr, OperationLog (operasyon kaydı)
   ops.py                OpsEngine: simülasyon + trafik / yakıt / saha izleme (arayüzsüz)
   handover.py           Vardiya devri: durum özeti, PIN onayı, PDF tutanak
+  sms.py                Emniyet Yönetim Sistemi (olay → risk → faaliyet → kapanış, SPI, PDF)
   reporting.py          PDF uçuş operasyon raporu, yazdırma
   passenger.py          SHY-YOLCU yolcu hakları; mapdata.py çevrimdışı harita; sound.py uyarı tonu
   ui/                   theme, mainwindow (kabuk + konsol), overview, scope (harita), records, security,
-                        handover, station, notifications, dialogs, safety
+                        handover, station, notifications, sms, dialogs, safety
 tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_gokvatan, test_security,
-                        test_server, test_handover, test_notify)
+                        test_server, test_handover, test_notify, test_sms)
 .vscode/                Çalıştırma / hata ayıklama / görev / test ayarları
 ```
 
@@ -93,7 +97,7 @@ tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_go
 
 Roller: **Sistem Yöneticisi** (admin, tüm yetkiler), **Uçuş Harekât Uzmanı** (ops), **Kaptan Pilot** (captain),
 **Hava Trafik Kontrolörü** (atc), **Teknik Ekip** (technical), **Yer Hizmetleri** (ground),
-**Siber Güvenlik** (cybersecurity). İzinler `cockpit_ai/permissions.py` içindedir; arayüz modül görünürlüğünü,
+**Siber Güvenlik** (cybersecurity), **Emniyet Yöneticisi** (safety). İzinler `cockpit_ai/permissions.py` içindedir; arayüz modül görünürlüğünü,
 çekirdek ise işlemin kendisini (`require`) denetler.
 
 Modüller (sol gezinme çubuğu):
@@ -101,6 +105,11 @@ Modüller (sol gezinme çubuğu):
 - **Operasyon konsolu** — radar, trafik listesi, seçili uçuş, aktif uyarılar, operasyon kaydı (atc, captain, ops, admin).
 - **Emniyet merkezi** — yakıt planı, METAR, divert, TCAS / STCA, kuş riski, FTL.
 - **Teknik ve bakım**, **Yer hizmetleri** — motor izleme; yolcu hakları ve rötar.
+- **Emniyet yönetim sistemi** — herkes olay bildirir (isteğe bağlı anonim: kayda kimlik / rol / istasyon
+  yazılmaz) ve kendisine atanan faaliyetleri tamamlar; Emniyet Yöneticisi ICAO 5x5 matrisiyle risk değerlendirir,
+  faaliyet atar, artık riski değerlendirip kapatır; göstergeler (SPI), risk ısı haritası, PDF raporlar. Kayıtlar
+  `sms` günlüğünde olay kaynaklıdır (EYS_BILDIRIM, EYS_DEGERLENDIRME, EYS_FAALIYET, EYS_FAALIYET_DURUM, EYS_NOT,
+  EYS_DURUM); güncel durum `sms.snapshot()` ile türetilir.
 - **Kayıt merkezi** — personel girişleri, acil durum, görüşme, operasyon, asistan sorguları, denetim kaydı.
   Personel kendi görüşmelerini, yönetici herkesinkini görür.
 - **Bildirimler** — kişiye ve rolüne gelen olay bildirimleri, "Gördüm, onaylıyorum"; yönetici için bildirim
@@ -123,7 +132,7 @@ süresi, geçici PIN'in ilk girişte değiştirilmesi, PIN ömrü, mesai dışı
 Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
 - **Belgeler** (`accounts`, `sessions`, `policy`, `notify` = bildirim kuralları): sürüm numaralı; `get` → (veri, sürüm), `put(veri, sürüm)`
   sürüm uyuşmazsa `Conflict`; `update(fn)` çakışmada otomatik yeniden dener.
-- **Kayıtlar** (`audit`, `comms`, `oplog`, `handover`, `notify`): yalnızca eklenir, her kayıt öncekinin hash'ine bağlıdır
+- **Kayıtlar** (`audit`, `comms`, `oplog`, `handover`, `notify`, `sms`): yalnızca eklenir, her kayıt öncekinin hash'ine bağlıdır
   (`prev`, `hash` = SHA-256(prev + sıralı JSON)); `verify_rows` zinciri doğrular.
 
 **Yerel mod** (varsayılan): `LocalStore`, veriler `~/GOKVATAN` (Windows: `Belgeler\GOKVATAN`) altında JSON / JSONL.
@@ -167,11 +176,12 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
 
 ## 9. Sonraki adım fikirleri
 
-1. **NOTAM yönetimi**: NOTAM'ları sisteme girme / içe aktarma, kısıtlı sahaların haritaya otomatik yansıması,
+1. **Windows kurulum paketi**: PyInstaller ile tek `.exe` / kurulum sihirbazı (Python kurmadan çalıştırma).
+2. **NOTAM yönetimi**: NOTAM'ları sisteme girme / içe aktarma, kısıtlı sahaların haritaya otomatik yansıması,
    geçerlilik süresi ve iptal takibi.
-2. **İkinci onay (dört göz ilkesi)**: rol değişikliği, güvenlik politikası, uçuş planı silme gibi kritik
+3. **İkinci onay (dört göz ilkesi)**: rol değişikliği, güvenlik politikası, uçuş planı silme gibi kritik
    işlemlerde ikinci yetkilinin PIN onayı.
-3. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
-4. **Kapı ve apron planlama**: park pozisyonu atama, çakışma kontrolü, yer hizmetleri ile koordinasyon.
-5. SMS bildirimi (kurum bir SMS sağlayıcısıyla anlaşırsa `notify.py` içine ikinci kanal olarak eklenir).
-6. Sunucu tarafında yedekleme / dışa aktarma ve istasyon bazlı yetki (ör. kule istasyonundan yalnızca kule rolü).
+4. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
+5. **Kapı ve apron planlama**: park pozisyonu atama, çakışma kontrolü, yer hizmetleri ile koordinasyon.
+6. SMS bildirimi (kurum bir SMS sağlayıcısıyla anlaşırsa `notify.py` içine ikinci kanal olarak eklenir).
+7. Sunucu tarafında yedekleme / dışa aktarma ve istasyon bazlı yetki (ör. kule istasyonundan yalnızca kule rolü).

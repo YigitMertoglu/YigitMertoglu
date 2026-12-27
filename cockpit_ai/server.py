@@ -73,7 +73,7 @@ class ServerDB:
         with self.lock:
             row = self.db.execute("SELECT seq, rec FROM logs WHERE log=? ORDER BY seq DESC LIMIT 1", (log,)).fetchone()
             seq, prev = (row[0], json.loads(row[1])["hash"]) if row else (0, GENESIS)
-            if station:
+            if station and not (log == "sms" and body.get("actor") == "anonim"):   # anonim emniyet bildirimi
                 body = dict(body, station=station)
             rec = chain(prev, body)
             self.db.execute("INSERT INTO logs(log, seq, rec) VALUES(?,?,?)",

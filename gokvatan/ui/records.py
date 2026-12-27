@@ -193,6 +193,27 @@ class EmergencyTab(_RecordTab):
         self.kind.current(0)
         self.kind.pack(side="left", padx=(6, 14))
         self.kind.bind("<<ComboboxSelected>>", lambda _e: self.load())
+        if self.app.has_permission("sms.report"):
+            ttk.Button(bar, text="Emniyet bildirimi oluştur…", command=self.to_sms).pack(side="right", padx=(6, 0))
+
+    SMS_CATEGORY = (("TCAS", "TCAS RA"), ("Ayrım", "Ayrım kaybı / hava sahası ihlali"),
+                    ("FUEL", "Yakıt (yakıt acil durumu, ikmal)"), ("Yakıt", "Yakıt (yakıt acil durumu, ikmal)"),
+                    ("görüşme", "İletişim / telsiz"), ("Divert", "Diğer"))
+
+    def to_sms(self) -> None:
+        """Seçili acil durum kaydından ön doldurulmuş emniyet olay bildirimi."""
+        sel = self.tv.selection()
+        if not sel:
+            mb.showinfo("Emniyet bildirimi", "Önce bir acil durum kaydı seçin.", parent=self)
+            return
+        ts, fid, label, det, _src = self.tv.item(sel[0], "values")
+        cat = next((c for key, c in self.SMS_CATEGORY if key.lower() in str(label).lower()), "Diğer")
+        flight = "" if fid in ("—", "-") else fid
+        self.app.open_module("sms", "report")
+        page = self.app.pages.get("sms")
+        if page is not None and hasattr(page, "prefill"):
+            page.prefill(cat, flight, f"{label} — {flight}".strip(" —")[:120],
+                         f"Kaynak kayıt: {label} ({ts})\n{det}\n\n", when=str(ts))
 
     def rows(self):
         since = self.since()

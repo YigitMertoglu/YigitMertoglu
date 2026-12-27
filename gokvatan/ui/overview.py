@@ -18,7 +18,7 @@ from cockpit_ai.permissions import role_label
 from cockpit_ai.policy import SecurityPolicy
 from cockpit_ai.sessions import SessionRegistry
 
-from .. import handover
+from .. import handover, sms
 from ..models import describe_record, is_emergency
 from . import theme as T
 from .records import FAIL_REASON, LOGIN_EVENTS
@@ -148,6 +148,10 @@ class Overview(ttk.Frame):
             spec.append(("staff", "Personel", "personnel"))
         if can("shift.handover"):
             spec.append(("handover", "Son vardiya devri", "handover:new"))
+        if can("sms.manage"):
+            spec.append(("sms", "Açık emniyet olayı", "sms:cases"))
+        elif can("sms.report"):
+            spec.append(("sms", "Emniyet faaliyetim", "sms:mine"))
         spec.append(("session", "Oturumunuz", None))
         per_row = 5
         for i, (key, title, target) in enumerate(spec):
@@ -242,6 +246,21 @@ class Overview(ttk.Frame):
                                   T.TEXT, T.CAUTION if hrs > 12 else None)
             else:
                 t["handover"].set("—", "bu rol için devir kaydı yok")
+        if "sms" in t:
+            snap = sms.snapshot()
+            if app.has_permission("sms.manage"):
+                open_ = [r for r in snap.reports.values() if r["state"] == "open"]
+                new = sum(1 for r in open_ if not r["assessments"])
+                intol = sum(1 for r in open_ if (sms.current_risk(r) or {}).get("tolerability") == "intolerable")
+                late = sum(1 for a in snap.actions.values() if sms.is_overdue(a))
+                parts = [f"{n} {w}" for n, w in ((intol, "kabul edilemez"), (late, "gecikmiş"), (new, "yeni")) if n]
+                t["sms"].set(str(len(open_)), " · ".join(parts[:2]) or "tümü değerlendirildi",
+                             T.TEXT, T.WARNING if intol or late else (T.CAUTION if new else None))
+            else:
+                mine = [a for a in sms.my_actions(app.actor, snap) if a["status"] == "open"]
+                late = sum(1 for a in mine if sms.is_overdue(a))
+                t["sms"].set(str(len(mine)), f"açık faaliyet · {late} gecikmiş" if mine else "atanmış faaliyet yok",
+                             T.TEXT, T.WARNING if late else None)
         mins = int((now.timestamp() - app.session_started) // 60)
         t["session"].set(f"{mins // 60:02d}:{mins % 60:02d}", f"oturum {app.session_id} · {app.station}")
         self._feed(rows, oprows, comms)
@@ -281,6 +300,14 @@ class Overview(ttk.Frame):
             d = r.get("details") or {}
             items.append((r.get("ts", ""), "Görüşme", f"{d.get('channel')} · {d.get('party')}: {d.get('subject')}",
                           "RA" if d.get("priority") == "Acil" else ""))
+        if app.has_permission("sms.manage"):
+            snap = sms.snapshot()
+            recent = (datetime.now() - timedelta(days=14)).isoformat()
+            for rep in [r for r in snap.reports.values() if r.get("ts", "") >= recent][-10:]:
+                cur = sms.current_risk(rep)
+                risk = f" · risk {cur['index']}" if cur else " · değerlendirme bekliyor"
+                items.append((rep.get("ts", ""), "Emniyet", f"{rep['id']} {rep.get('title', '')}{risk}",
+                              "RA" if cur and cur["tolerability"] == "intolerable" else ("TA" if not cur else "")))
         if not items:
             for r in rows[-200:]:
                 if r.get("actor") == app.actor.staff_id and r.get("event") in LOGIN_EVENTS:

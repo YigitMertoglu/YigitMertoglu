@@ -28,6 +28,8 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "records.ai":        ("Kayıt", "Operasyon asistanı sorgu kayıtları"),
     "shift.handover":    ("Kayıt", "Vardiya devir teslimi yapma, kendi rolünün devir kayıtlarını görme"),
     "records.handover":  ("Kayıt", "Tüm rollerin vardiya devir kayıtları"),
+    "sms.report":        ("Emniyet", "Emniyet olay bildirimi; kendi bildirimlerini ve atanan faaliyetleri izleme"),
+    "sms.manage":        ("Emniyet", "Emniyet yönetim sistemi: olay inceleme, risk değerlendirme, faaliyet, raporlar"),
     "audit.view":        ("Güvenlik", "Hash zincirli denetim kaydı"),
     "security.view":     ("Güvenlik", "Güvenlik operasyon merkezi (izleme)"),
     "security.manage":   ("Güvenlik", "Erişim politikası, köprü güvenlik duvarı, bütünlük taban çizgisi"),
@@ -43,18 +45,21 @@ ROLES: dict[str, tuple[str, frozenset]] = {
     "admin": ("Sistem Yöneticisi", frozenset(PERMISSIONS)),
     "ops": ("Uçuş Harekât Uzmanı", frozenset({
         "radar.view", "flights.manage", "safety.view", "comms.log", "records.emergency", "records.ops", "ai.use",
-        "shift.handover"})),
+        "shift.handover", "sms.report"})),
     "captain": ("Kaptan Pilot", frozenset({
-        "radar.view", "safety.view", "comms.log", "ai.use", "shift.handover"})),
+        "radar.view", "safety.view", "comms.log", "ai.use", "shift.handover", "sms.report"})),
     "atc": ("Hava Trafik Kontrolörü", frozenset({
-        "radar.view", "safety.view", "comms.log", "records.emergency", "ai.use", "shift.handover"})),
+        "radar.view", "safety.view", "comms.log", "records.emergency", "ai.use", "shift.handover", "sms.report"})),
     "technical": ("Teknik Ekip", frozenset({
-        "maintenance.view", "comms.log", "ai.use", "shift.handover"})),
+        "maintenance.view", "comms.log", "ai.use", "shift.handover", "sms.report"})),
     "ground": ("Yer Hizmetleri", frozenset({
-        "ground.ops", "comms.log", "ai.use", "shift.handover"})),
+        "ground.ops", "comms.log", "ai.use", "shift.handover", "sms.report"})),
     "cybersecurity": ("Siber Güvenlik", frozenset({
         "audit.view", "records.logins", "records.ai", "security.view", "security.manage", "session.revoke",
-        "accounts.unlock", "accounts.suspend", "comms.log", "ai.use", "shift.handover"})),
+        "accounts.unlock", "accounts.suspend", "comms.log", "ai.use", "shift.handover", "sms.report"})),
+    "safety": ("Emniyet Yöneticisi", frozenset({
+        "radar.view", "safety.view", "records.emergency", "records.ops", "comms.log", "ai.use", "shift.handover",
+        "sms.report", "sms.manage"})),
 }
 
 

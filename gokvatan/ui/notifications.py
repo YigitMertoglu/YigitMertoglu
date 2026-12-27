@@ -16,7 +16,7 @@ from . import theme as T
 
 LEVEL_TAG = {"ACİL": "RA", "UYARI": "TA", "BİLGİ": ""}
 ROLE_SHORT = {"admin": "Yönetici", "ops": "Harekât", "captain": "Kaptan", "atc": "Kule", "technical": "Teknik",
-              "ground": "Yer hiz.", "cybersecurity": "Siber"}
+              "ground": "Yer hiz.", "cybersecurity": "Siber", "safety": "Emniyet"}
 
 
 def _fmt(iso: str, full: bool = False) -> str:

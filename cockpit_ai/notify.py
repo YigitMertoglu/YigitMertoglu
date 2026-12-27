@@ -54,6 +54,9 @@ CATEGORIES: dict[str, tuple[str, str, tuple, bool]] = {
     "integrity": ("Program veya kayıt bütünlüğü bozulması", "ACİL", ("cybersecurity", "admin"), True),
     "station":   ("İstasyon veri deposu değişikliği", "UYARI", ("cybersecurity",), True),
     "handover":  ("Vardiya devri", "BİLGİ", ("admin",), False),
+    "sms":       ("Emniyet olay bildirimi (EYS)", "UYARI", ("admin", "safety"), True),
+    "sms_risk":  ("Kabul edilemez risk değerlendirmesi", "ACİL", ("admin", "safety"), True),
+    "sms_overdue": ("Süresi geçen düzeltici faaliyet", "UYARI", ("admin", "safety"), True),
 }
 
 DEFAULT_RULES = {
@@ -307,7 +310,8 @@ def emit(category: str, key: str, subject: str, body: str = "", ref: str = "", a
         details = {"id": secrets.token_hex(3).upper(), "category": category, "level": CATEGORIES[category][1],
                    "key": key, "subject": subject[:160], "body": body[:3000], "ref": ref, "roles": rule["roles"],
                    "staff": staff, "external": len(rule["emails"]), "mail_to": len(emails),
-                   "escalate": bool(rule["escalate"] and rules["escalation_roles"]), "host": this_station()}
+                   "escalate": bool(rule["escalate"] and rules["escalation_roles"]),
+                   "host": "" if actor == "anonim" else this_station()}       # anonim emniyet bildirimi
         rec = log.write(actor, EVENT, details)
     n = dict(details, ts=rec.get("ts", ""))
     if send:

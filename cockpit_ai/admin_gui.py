@@ -61,11 +61,11 @@ class PermissionMatrix(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent)
         roles = list(ROLES)
-        cols = [("grp", "Grup", 80, "w"), ("perm", "İzin", 330, "w")] + \
-               [(r, ROLES[r][0].replace(" ", "\n", 1), 96, "center") for r in roles]
-        tv = T.tree(self, [(k, t.split("\n")[0], w, a) for k, t, w, a in cols], 20, ui_font=True)
-        for r in roles:
-            tv.heading(r, text=ROLES[r][0])
+        short = {"admin": "Yönetici", "ops": "Harekât", "captain": "Kaptan", "atc": "Kule (ATC)",
+                 "technical": "Teknik", "ground": "Yer hiz.", "cybersecurity": "Siber", "safety": "Emniyet"}
+        cols = [("grp", "Grup", 76, "w"), ("perm", "İzin", 330, "w")] + \
+               [(r, short.get(r, ROLES[r][0]), 84, "center") for r in roles]
+        tv = T.tree(self, cols, 20, ui_font=True)
         tv.holder.pack(fill="both", expand=True)
         for perm, (grp, desc) in PERMISSIONS.items():
             tv.insert("", "end", values=[grp, desc] + ["●" if perm in ROLES[r][1] else "" for r in roles])
