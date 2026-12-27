@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu (diğer adımlar sürüyor) |
+| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
@@ -64,6 +64,28 @@ Yol haritasının 3. aşaması. Tamamlanan adımlar:
 - `GET /v2/admin/status` (`?verify=true` ile tüm zincirler; denetim kaydına `SERVER_VERIFY`).
 - Komut satırında `--status` (zincir doğrulamasıyla birlikte).
 - 2 yeni test.
+
+### Otomatik test (GitHub Actions)
+- `.github/workflows/test.yml`, her gönderimde:
+  - Linux, Python 3.11 / 3.12 / 3.13: tüm testler (sunucu testleri PostgreSQL 16 hizmetiyle de) ve pyflakes;
+  - Windows Server, Python 3.12: tüm testler; istasyon kurulumu, NSSM ile sunucu hizmeti, istasyondan oturum
+    açma, hizmeti durdurma, kaldırma; dosya izinlerinin (personel yalnızca okur, hizmet hesabı okur) denetimi;
+  - Ubuntu 24.04: istasyon ve sunucu kurulumu gerçek systemd ile, TLS ile oturum, `systemd-analyze security`;
+  - Windows ve Linux kurulumlarının program özetinin aynı olduğunun denetimi;
+  - Docker imajı ve docker compose (PostgreSQL) ile uçtan uca oturum açma.
+- Otomatik testin bulduğu ve giderilen hatalar:
+  - Linux'ta istasyon ve sunucu aynı klasöre kuruluyordu; istasyon kurulumu sunucu kodunu siliyordu. Sunucu artık
+    `/opt/gokvatan-sunucu` altında.
+  - Linux istasyon kurulumu `/etc/gokvatan`'ı özyinelemeli root'a veriyordu; aynı bilgisayardaki sunucunun TLS
+    anahtarı okunamaz hale geliyordu.
+  - Windows'ta izinler dosyalarda boş liste bırakıyordu (`python.exe`, `station.json` erişilemez); izinler artık
+    klasörden devralınır.
+  - Windows'ta çıktı dosyaya / boruya yönlendirildiğinde Türkçe karakterde çökme (hizmet günlüğü); komut satırı
+    çıktısı UTF-8.
+  - Windows hizmeti durdurulurken NSSM askıda kalıyordu (çevrimiçi günlük döndürme); kapatıldı, durdurma süreli.
+  - Windows'ta kaba dosya zamanı çözünürlüğü yüzünden ayar değişikliği kaçırılabiliyordu; dosya imzası kullanılır.
+- `--create-admin --pin-stdin` (otomatik kurulum; kabuk kodlamalarına dayanıklı), NSSM kurulum klasörüne
+  kopyalanır, `.gitattributes` (her platformda LF; program özeti Windows ve Linux'ta aynı), pyflakes temiz.
 
 ---
 

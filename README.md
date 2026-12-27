@@ -1,5 +1,7 @@
 # GÖKVATAN v5.0 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
+[![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
+
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
 v4.0 ile v3.3'ün görsel radarı korunmuş, altına test edilmiş bir **havacılık hesap çekirdeği (`avionics/`)**

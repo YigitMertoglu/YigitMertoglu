@@ -10,8 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**3.4 — Otomatik test (GitHub Actions)**: Linux'ta Python 3.11 / 3.12 / 3.13 ve PostgreSQL hizmetiyle tüm testler,
-Windows'ta Python 3.12 ile testler ve kurulum betiklerinin denenmesi, pyflakes, Docker imajının derlenmesi.
+**3.5 — Belgeler, sürüm 5.2, zip**: PROJE_OZETI ve README güncellemesi, sürüm 5.2.0, CHANGELOG tarihlenmesi,
+zip (kendi testleriyle) ve ekran görüntüsü.
 (3. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha kadar devam" talimatı uyarınca 2. aşamanın
 hemen ardından geçildi; sıra sabah değiştirilebilir.)
 
@@ -70,7 +70,7 @@ Adımlar:
 - [x] 3.1 Docker imajı ve docker-compose (sunucu + PostgreSQL), sağlık denetimi, kurulum belgesi
 - [x] 3.2 Hizmet ve istemci kurulumu: systemd, Windows hizmeti, Linux / Windows istemci kurulum betikleri
 - [x] 3.3 Sunucu durumu ekranı: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, hız sınırı
-- [ ] 3.4 GitHub Actions ile otomatik test (Linux + PostgreSQL, Windows), Docker derleme denetimi
+- [x] 3.4 GitHub Actions ile otomatik test (Linux + PostgreSQL, Windows), Docker derleme denetimi
 - [ ] 3.5 Belgeler, sürüm 5.2, zip
 - Kayıt arşivleme (eski kayıtların zincir kanıtıyla dışa aktarılması) bu aşamanın dışında bırakıldı: kayıt
   silmek zincir doğrulamasını değiştirir, ayrı tasarım gerektirir.
@@ -130,3 +130,7 @@ Adımlar:
 - 27.12.2026 — 3.3 tamam: `server/status.py` (collect / render / warnings), `/v2/admin/status`, `--status`,
   güvenlik merkezinde *Sunucu durumu* sekmesi (yalnızca sunucu modunda), hız sınırı engellerinin listesi,
   `RemoteStore.call(timeout=…)`. Ekran testi: gerçek sunucuya bağlı istemcide 0 hata. 180 test (PostgreSQL ile 210).
+- 27.12.2026 — 3.4 tamam: `.github/workflows/test.yml` (Linux 3 Python sürümü + PostgreSQL, pyflakes; Windows
+  testler + istasyon / NSSM hizmeti kurulumu, oturum, durdurma, kaldırma; Linux systemd kurulumu; program özeti
+  Windows = Linux; docker compose). Otomatik testin bulduğu 6 hata giderildi (CHANGELOG 5.2). Son çalışma tüm
+  işlerde başarılı. Actions sonuçları ve iş günlükleri bu oturumdan `gh api` ile okunabiliyor.
