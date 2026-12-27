@@ -1,0 +1,119 @@
+# GÖKVATAN otomatik testleri: her gönderimde testler, kurulum betikleri (Linux, Windows) ve Docker imajı.
+name: Testler
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux · Python ${{ matrix.python }} · SQLite + PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gokvatan
+          POSTGRES_PASSWORD: gokvatan_test        # yalnızca bu geçici test veritabanı için
+          POSTGRES_DB: gokvatan_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gokvatan -d gokvatan_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      GOKVATAN_TEST_PG: postgresql://gokvatan:gokvatan_test@127.0.0.1:5432/gokvatan_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Bağımlılıklar
+        run: python -m pip install -r requirements-dev.txt pyflakes
+      - name: pyflakes
+        run: python -m pyflakes $(git ls-files '*.py')
+      - name: Testler
+        run: python -m pytest tests -p no:cacheprovider
+
+  windows:
+    name: Windows · Python 3.12 · testler ve kurulum betikleri
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Bağımlılıklar
+        run: python -m pip install -r requirements-dev.txt
+      - name: Testler
+        run: python -m pytest tests -p no:cacheprovider
+      - name: NSSM
+        shell: powershell
+        run: |
+          choco install nssm -y --no-progress | Out-Null
+          $exe = Get-ChildItem (Join-Path $env:ChocolateyInstall 'lib') -Recurse -Filter nssm.exe |
+                 Sort-Object { $_.FullName -notmatch 'win64' } | Select-Object -First 1
+          if (-not $exe) { throw 'nssm.exe not found' }
+          "NSSM_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+      - name: Kurulum betikleri (istasyon, sunucu hizmeti, kaldırma)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\windows-kurulum.ps1 -Nssm $env:NSSM_EXE -DigestFile "$env:RUNNER_TEMP\ozet-windows.txt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ozet-windows
+          path: ${{ runner.temp }}/ozet-windows.txt
+
+  linux-kurulum:
+    name: Linux · kurulum betikleri (systemd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kurulum betikleri (istasyon, sunucu hizmeti, kaldırma)
+        run: OZET_DOSYASI="$RUNNER_TEMP/ozet-linux.txt" bash .github/scripts/linux-kurulum.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ozet-linux
+          path: ${{ runner.temp }}/ozet-linux.txt
+
+  ozet:
+    name: Program özeti Windows ve Linux'ta aynı
+    needs: [windows, linux-kurulum]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ozet-*
+          merge-multiple: true
+      - run: |
+          W="$(tr -d '\r\n' < ozet-windows.txt)"; L="$(tr -d '\r\n' < ozet-linux.txt)"
+          echo "Windows: $W"; echo "Linux  : $L"
+          [ -n "$W" ] && [ "$W" = "$L" ]
+
+  docker:
+    name: Docker · sunucu + PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose
+        run: bash .github/scripts/docker-kurulum.sh

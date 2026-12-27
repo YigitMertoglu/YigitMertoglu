@@ -1,4 +1,12 @@
+# Tüm metin dosyaları her platformda LF ile çıkarılır: program özeti (istemci denetimi) Windows ve Linux
+# kurulumlarında aynı olur. Windows betikleri CRLF.
+* text=auto eol=lf
 *.ps1 text eol=crlf
 *.cmd text eol=crlf
-*.sh text eol=lf
-*.service text eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.mp4 binary
+*.wav binary
+*.webp binary
+*.zip binary

@@ -168,7 +168,8 @@ sudo systemctl start gokvatan-server && sudo gokvatan-sunucu --healthcheck
 journalctl -u gokvatan-server -f
 ```
 
-- Sunucu `gokvatan` sistem kullanıcısıyla çalışır; program `/opt/gokvatan` (root'a ait, salt okunur), veri
+- Sunucu `gokvatan` sistem kullanıcısıyla çalışır; program `/opt/gokvatan-sunucu` (root'a ait, salt okunur; istasyon
+  kurulumundan ayrı, ikisi aynı bilgisayarda bulunabilir), veri
   `/var/lib/gokvatan`, ayarlar `/etc/gokvatan/sunucu.env` (yalnızca root ve gokvatan okur; veritabanı parolası
   burada), TLS anahtarı `/etc/gokvatan/tls` (yalnızca gokvatan okur).
 - Hizmet birimi (`deploy/linux/gokvatan-server.service`) sıkılaştırılmıştır: dosya sisteminin geri kalanı salt
@@ -275,8 +276,9 @@ python gokvatan_server.py --db <yeni-veritabanı> --verify
   ayrıca ve şifreli olarak yedeklenir.
 - Yedek dosyası hesapların PIN özetlerini içerir ve yalnızca sahibine okunur (0600) yazılır. Yedekler şifreli
   diskte veya şifreli arşivde (ör. `gpg --symmetric`, BitLocker / LUKS biriminde) saklanmalıdır.
-- Zamanlanmış görev örneği (Linux, her gece 02:15): `15 2 * * * cd /opt/gokvatan && python gokvatan_server.py
-  --backup /yedek/gokvatan_$(date +\%F).zip`. Windows'ta Görev Zamanlayıcı ile aynı komut.
+- Zamanlanmış görev örneği (Linux, root'un crontab'ı, her gece 02:15; hedef klasör `gokvatan` kullanıcısına yazılabilir
+  olmalı): `15 2 * * * gokvatan-sunucu --backup /var/backups/gokvatan/gokvatan_$(date +\%F).zip`. Windows'ta Görev
+  Zamanlayıcı ile `gokvatan-sunucu.cmd --backup …` (SYSTEM hesabıyla).
 
 Veritabanının kendi araçları da kullanılabilir (PostgreSQL: `pg_dump -Fc`, SQLite: `sqlite3 gokvatan.db
 ".backup yedek.db"`); bu durumda geri yükleme sonrasında `--verify` çalıştırılır.

@@ -23,6 +23,8 @@ def main() -> None:
     try:
         if "--client-digest" in sys.argv[1:]:
             from cockpit_ai.client_guard import client_info, describe
+            from cockpit_ai.paths import utf8_stdio
+            utf8_stdio()
             from gokvatan import __version__
             info = client_info()
             print(f"Sürüm          : {__version__}\nProgram özeti  : {info['digest'] or 'hesaplanamadı'}")

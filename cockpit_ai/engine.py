@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import re
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Callable, Optional
 
 from avionics import airports, diversion, fatigue, fuel, health, weather

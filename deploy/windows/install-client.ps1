@@ -35,6 +35,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+try {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8    # Python çıktısı (UTF-8) Türkçe karakterleriyle görünsün
+} catch {
+    Write-Verbose 'Konsol kodlaması değiştirilemedi.'
+}
 
 function Fail([string]$Message) {
     Write-Host "HATA: $Message" -ForegroundColor Red
@@ -163,8 +168,12 @@ canvas.save(dst, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
 '@
 $iconPy = Join-Path $env:TEMP 'gokvatan_simge.py'
 Set-Content -Path $iconPy -Value $iconScript -Encoding ASCII
-& $VPy -E -s $iconPy (Join-Path $App 'gokvatan\assets\logo_light.png') $Icon 2>$null
-if ($LASTEXITCODE -ne 0) { $Icon = '' }
+try {
+    & $VPy -E -s $iconPy (Join-Path $App 'gokvatan\assets\logo_light.png') $Icon
+    if ($LASTEXITCODE -ne 0) { $Icon = '' }
+} catch {
+    $Icon = ''                      # simge yoksa kısayol Python simgesiyle oluşturulur
+}
 Remove-Item $iconPy -ErrorAction SilentlyContinue
 
 Set-ReadOnlyForUsers $InstallDir

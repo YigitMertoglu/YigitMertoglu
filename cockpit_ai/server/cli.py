@@ -134,6 +134,8 @@ def main(argv=None) -> None:
     ap.add_argument("--backup", metavar="DOSYA", help="Yedek al (zip)")
     ap.add_argument("--check-backup", metavar="DOSYA", help="Yedeği geri yüklemeden denetle")
     ap.add_argument("--restore", metavar="DOSYA", help="Yedeği boş veritabanına geri yükle")
+    ap.add_argument("--pin-stdin", action="store_true",
+                    help="--create-admin ile: PIN'i sormak yerine standart girdinin ilk satırından oku (otomatik kurulum)")
     ap.add_argument("--status", action="store_true",
                     help="Sunucu durumu: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, güvenlik olayları")
     ap.add_argument("--healthcheck", action="store_true",
@@ -165,9 +167,12 @@ def main(argv=None) -> None:
         from ..store import use_store
         from .db import ServerStore
         name = a.name.strip() or input("Ad soyad: ").strip()
-        pin = getpass.getpass("PIN (6-12 hane): ")
-        if pin != getpass.getpass("PIN (tekrar): "):
-            sys.exit("PIN'ler eşleşmiyor.")
+        if a.pin_stdin:                       # otomatik kurulum: PIN standart girdinin ilk satırından
+            pin = sys.stdin.readline().strip()
+        else:
+            pin = getpass.getpass("PIN (6-12 hane): ")
+            if pin != getpass.getpass("PIN (tekrar): "):
+                sys.exit("PIN'ler eşleşmiyor.")
         with use_store(ServerStore(db, "SUNUCU")), station_context("SUNUCU"):
             store = AccountStore()
             if not store.empty:

@@ -147,7 +147,9 @@ with open(tmp, "w", encoding="utf-8") as fh:
 os.chmod(tmp, 0o644)
 os.replace(tmp, path)
 PY
-  chown -R root:root "$ETC"
+  # yalnızca istasyonun kendi dosyaları: aynı bilgisayardaki sunucu ayarlarına (sunucu.env, tls/) dokunulmaz
+  chown root:root "$ETC" "$ETC/station.json"
+  chmod 755 "$ETC"
   echo "İstasyon ayarı yazıldı: $ETC/station.json (kullanıcılar değiştiremez)"
 fi
 

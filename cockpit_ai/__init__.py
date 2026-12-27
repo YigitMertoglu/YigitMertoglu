@@ -13,8 +13,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .permissions import Actor, AuthorizationError, require  # noqa: F401
+from .permissions import Actor, AuthorizationError, require
 
+__all__ = ["Actor", "AuthorizationError", "require", "open_cockpit_ai"]
 __version__ = "4.0.0"
 
 

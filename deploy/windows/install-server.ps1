@@ -8,7 +8,7 @@
       powershell -ExecutionPolicy Bypass -File deploy\windows\install-server.ps1 `
           -Nssm C:\araclar\nssm.exe -DbUrl 'postgresql://gokvatan:<parola>@db-sunucu:5432/gokvatan' `
           -Cert C:\kurulum\sunucu.crt -KeyFile C:\kurulum\sunucu.key -Start
-      powershell -ExecutionPolicy Bypass -File deploy\windows\install-server.ps1 -Nssm C:\araclar\nssm.exe -Uninstall
+      powershell -ExecutionPolicy Bypass -File deploy\windows\install-server.ps1 -Uninstall
 
     Yapılanlar:
       * Program "C:\Program Files\GOKVATAN-Sunucu" (yalnızca yöneticiler yazabilir), sanal ortam ve sunucu
@@ -18,12 +18,14 @@
       * Ayarlar "sunucu.env" dosyasında (veritabanı parolası dahil); hizmet ortam değişkenleri kayıt defterinde
         diğer kullanıcılarca okunabildiği için parola oraya yazılmaz.
       * "GOKVATAN-Sunucu" hizmeti LOCAL SERVICE hesabıyla, otomatik başlar; günlükler 10 MB'ta döndürülür.
+        nssm.exe kurulum klasörüne kopyalanır: hizmetin çalıştırdığı dosya, yalnızca yöneticilerin yazabildiği yerde
+        durur (indirilen klasör silinebilir).
       * Gelen bağlantı için güvenlik duvarı kuralı (yalnızca etki alanı ve özel ağ profilleri).
       * Yönetim komutu: "C:\Program Files\GOKVATAN-Sunucu\gokvatan-sunucu.cmd" (ör. --add-station OPS-01).
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Nssm,
+    [string]$Nssm = '',
     [string]$InstallDir = (Join-Path $env:ProgramFiles 'GOKVATAN-Sunucu'),
     [string]$DataDir = (Join-Path $env:ProgramData 'GOKVATAN-Sunucu'),
     [string]$Python = '',
@@ -38,6 +40,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+try {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8    # Python çıktısı (UTF-8) Türkçe karakterleriyle görünsün
+} catch {
+    Write-Verbose 'Konsol kodlaması değiştirilemedi.'
+}
 
 function Fail([string]$Message) {
     Write-Host "HATA: $Message" -ForegroundColor Red
@@ -53,7 +60,9 @@ $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Fail 'Kurulum yönetici olarak çalıştırılmalı.'
 }
-if (-not (Test-Path $Nssm)) { Fail "NSSM bulunamadı: $Nssm (https://nssm.cc adresinden indirilir)." }
+$InstalledNssm = Join-Path $InstallDir 'nssm.exe'
+if (-not $Nssm) { $Nssm = $InstalledNssm }
+if (-not (Test-Path $Nssm)) { Fail "NSSM bulunamadı: $Nssm (https://nssm.cc adresinden indirilir; -Nssm ile yolunu verin)." }
 
 function Invoke-Nssm {
     & $Nssm @args | Out-Null
@@ -103,6 +112,9 @@ if ($svc -and $svc.Status -ne 'Stopped') { Stop-Service $ServiceName -Force }
 
 # --- Program
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+$nssmSrc = (Resolve-Path $Nssm).Path
+if ($nssmSrc -ne $InstalledNssm) { Copy-Item $nssmSrc $InstalledNssm -Force }
+$Nssm = $InstalledNssm
 $New = Join-Path $InstallDir 'app.yeni'
 if (Test-Path $New) { Remove-Item -Recurse -Force $New }
 New-Item -ItemType Directory -Force -Path $New | Out-Null
@@ -179,7 +191,12 @@ $cmd = @(
 [IO.File]::WriteAllText((Join-Path $InstallDir 'gokvatan-sunucu.cmd'), (($cmd -join "`r`n") + "`r`n"), [Text.Encoding]::ASCII)
 
 # --- Hizmet
-if (-not $svc) { Invoke-Nssm install $ServiceName $VPy }
+if (-not $svc) {
+    Invoke-Nssm install $ServiceName $VPy
+} else {
+    # önceki kurulum başka bir nssm.exe ile yapılmış olabilir: hizmet kopyalanan dosyayı çalıştırsın
+    Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -Name ImagePath -Value "`"$InstalledNssm`""
+}
 Invoke-Nssm set $ServiceName Application $VPy
 Invoke-Nssm set $ServiceName AppParameters "-E -s gokvatan_server.py --env-file `"$EnvFile`""
 Invoke-Nssm set $ServiceName AppDirectory $App

@@ -6,7 +6,8 @@
 #
 # Yapılanlar:
 #   * 'gokvatan' sistem kullanıcısı (oturum açamaz).
-#   * Program /opt/gokvatan/app, sanal ortam /opt/gokvatan/venv (sunucu bağımlılıklarıyla); sahibi root.
+#   * Program /opt/gokvatan-sunucu/app, sanal ortam /opt/gokvatan-sunucu/venv (sunucu bağımlılıklarıyla); sahibi
+#     root. İstasyon kurulumundan (/opt/gokvatan) ayrıdır; ikisi aynı bilgisayara kurulabilir.
 #   * Ayarlar /etc/gokvatan/sunucu.env (yalnızca root ve gokvatan okur; veritabanı parolası burada).
 #   * TLS sertifikası /etc/gokvatan/tls altına (anahtar yalnızca gokvatan okur).
 #   * Veri klasörü /var/lib/gokvatan (SQLite kullanılıyorsa veritabanı, SMTP ayarı, yedekler).
@@ -16,7 +17,7 @@
 #   sudo gokvatan-sunucu --create-admin 1001 --name "Ad Soyad"
 set -euo pipefail
 
-PREFIX=/opt/gokvatan
+PREFIX=/opt/gokvatan-sunucu
 PYTHON=""
 DB_URL=""
 CERT=""
@@ -130,7 +131,7 @@ chmod 750 /usr/local/sbin/gokvatan-sunucu
 
 # --- systemd
 if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then
-  sed "s|/opt/gokvatan|$PREFIX|g" "$SRC/deploy/linux/gokvatan-server.service" > /etc/systemd/system/gokvatan-server.service
+  sed "s|/opt/gokvatan-sunucu|$PREFIX|g" "$SRC/deploy/linux/gokvatan-server.service" > /etc/systemd/system/gokvatan-server.service
   chmod 644 /etc/systemd/system/gokvatan-server.service
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload

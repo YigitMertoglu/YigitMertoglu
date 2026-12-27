@@ -21,7 +21,7 @@ import math
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
-from .geo import LatLon, to_local_xy_nm
+from .geo import to_local_xy_nm
 
 
 @dataclass

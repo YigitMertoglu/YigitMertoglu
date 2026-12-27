@@ -6,7 +6,7 @@
 # Ayarlar /etc/gokvatan/sunucu.env dosyasındadır (GOKVATAN_DB_URL, TLS, istemci denetimi, hız sınırı).
 [Unit]
 Description=GÖKVATAN merkezi sunucusu
-Documentation=file:///opt/gokvatan/app/docs/SUNUCU_KURULUM.md
+Documentation=file:///opt/gokvatan-sunucu/app/docs/SUNUCU_KURULUM.md
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -16,8 +16,8 @@ User=gokvatan
 Group=gokvatan
 EnvironmentFile=/etc/gokvatan/sunucu.env
 Environment=GOKVATAN_HOME=/var/lib/gokvatan
-WorkingDirectory=/opt/gokvatan/app
-ExecStart=/opt/gokvatan/venv/bin/python -E -s gokvatan_server.py
+WorkingDirectory=/opt/gokvatan-sunucu/app
+ExecStart=/opt/gokvatan-sunucu/venv/bin/python -E -s gokvatan_server.py
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20

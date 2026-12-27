@@ -15,9 +15,10 @@ try:  # pragma: no cover - donanıma bağlı
 except Exception:
     if sys.platform.startswith("win"):
         try:
-            import winsound  # noqa: F401
-            _ENGINE = "winsound"
-        except ImportError:
+            import importlib.util
+            if importlib.util.find_spec("winsound") is not None:
+                _ENGINE = "winsound"
+        except (ImportError, ValueError):
             pass
 
 

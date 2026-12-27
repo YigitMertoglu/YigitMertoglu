@@ -20,7 +20,9 @@ def main(argv=None) -> None:
     import os
     import sys
 
+    from ..paths import utf8_stdio
     from .cli import main as _main
+    utf8_stdio()
     try:
         _main(argv)
     except BrokenPipeError:            # çıktı erken kapanan bir boruya gidiyor (ör. `--verify | head`)

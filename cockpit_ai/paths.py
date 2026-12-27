@@ -152,3 +152,16 @@ def notify_file() -> Path:
 def smtp_file() -> Path:
     """E-posta sunucusu ayarı (parola içerir): istasyona özeldir, merkezi sunucuya gönderilmez."""
     return config_dir() / "eposta_sunucusu.json"
+
+
+def utf8_stdio() -> None:
+    """Komut satırı çıktısını UTF-8'e çevirir. Windows'ta çıktı dosyaya / boruya yönlendirildiğinde (hizmet
+    günlüğü, kurulum betiği) Python yerel kod sayfasını (cp1252) kullanır; 'ş', 'ğ', 'ı' yazılamaz ve program
+    çöker. -E ile başlatıldığında PYTHONIOENCODING de okunmadığı için bu burada yapılır."""
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None and (stream.encoding or "").lower().replace("-", "") != "utf8":
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass

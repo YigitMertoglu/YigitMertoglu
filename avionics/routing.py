@@ -19,7 +19,6 @@ yerine gerçek havacılık mantığıyla çalışır:
 from __future__ import annotations
 
 import heapq
-import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional, Sequence
