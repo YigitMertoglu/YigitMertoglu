@@ -28,6 +28,8 @@ PERMISSIONS: dict[str, tuple[str, str]] = {
     "records.ai":        ("Kayıt", "Operasyon asistanı sorgu kayıtları"),
     "shift.handover":    ("Kayıt", "Vardiya devir teslimi yapma, kendi rolünün devir kayıtlarını görme"),
     "records.handover":  ("Kayıt", "Tüm rollerin vardiya devir kayıtları"),
+    "notam.view":        ("Operasyon", "NOTAM listesi, uçuş brifingi (NOTAM'ların haritaya ve uyarılara yansıması)"),
+    "notam.manage":      ("Operasyon", "NOTAM içe aktarma (AIS metni, dosya, gelen klasörü), elle iptal"),
     "sms.report":        ("Emniyet", "Emniyet olay bildirimi; kendi bildirimlerini ve atanan faaliyetleri izleme"),
     "sms.manage":        ("Emniyet", "Emniyet yönetim sistemi: olay inceleme, risk değerlendirme, faaliyet, raporlar"),
     "audit.view":        ("Güvenlik", "Hash zincirli denetim kaydı"),
@@ -45,13 +47,14 @@ ROLES: dict[str, tuple[str, frozenset]] = {
     "admin": ("Sistem Yöneticisi", frozenset(PERMISSIONS)),
     "ops": ("Uçuş Harekât Uzmanı", frozenset({
         "radar.view", "flights.manage", "safety.view", "comms.log", "records.emergency", "records.ops", "ai.use",
-        "shift.handover", "sms.report"})),
+        "shift.handover", "sms.report", "notam.view", "notam.manage"})),
     "captain": ("Kaptan Pilot", frozenset({
-        "radar.view", "safety.view", "comms.log", "ai.use", "shift.handover", "sms.report"})),
+        "radar.view", "safety.view", "comms.log", "ai.use", "shift.handover", "sms.report", "notam.view"})),
     "atc": ("Hava Trafik Kontrolörü", frozenset({
-        "radar.view", "safety.view", "comms.log", "records.emergency", "ai.use", "shift.handover", "sms.report"})),
+        "radar.view", "safety.view", "comms.log", "records.emergency", "ai.use", "shift.handover", "sms.report",
+        "notam.view"})),
     "technical": ("Teknik Ekip", frozenset({
-        "maintenance.view", "comms.log", "ai.use", "shift.handover", "sms.report"})),
+        "maintenance.view", "comms.log", "ai.use", "shift.handover", "sms.report", "notam.view"})),
     "ground": ("Yer Hizmetleri", frozenset({
         "ground.ops", "comms.log", "ai.use", "shift.handover", "sms.report"})),
     "cybersecurity": ("Siber Güvenlik", frozenset({
@@ -59,7 +62,7 @@ ROLES: dict[str, tuple[str, frozenset]] = {
         "accounts.unlock", "accounts.suspend", "comms.log", "ai.use", "shift.handover", "sms.report"})),
     "safety": ("Emniyet Yöneticisi", frozenset({
         "radar.view", "safety.view", "records.emergency", "records.ops", "comms.log", "ai.use", "shift.handover",
-        "sms.report", "sms.manage"})),
+        "sms.report", "sms.manage", "notam.view"})),
 }
 
 

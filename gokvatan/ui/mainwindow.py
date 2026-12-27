@@ -25,13 +25,15 @@ from cockpit_ai.policy import SecurityPolicy, this_station
 from cockpit_ai.sessions import SessionRegistry
 from cockpit_ai.ui import AssistantPanel, CockpitAIWindow, CockpitLogin, LockOverlay, PinChangeDialog
 
-from .. import __version__
+from .. import __version__, notam
+from .. import printing as gprint
 from ..config import CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, ZONES, dirs, type_code
 from ..models import Flight, describe_record
 from ..ops import OpsEngine
-from ..reporting import FlightReport, PrintDispatcher, open_file
+from ..reporting import FlightReport, open_file
 from ..sound import AlertTone
 from . import dialogs, safety, station
+from . import printing as uprint
 from . import theme as T
 from .scope import Scope
 
@@ -41,6 +43,8 @@ POLICY_RELOAD_S = 30
 NOTIFY_CHECK_S = 30         # onaylanmayan bildirim yükseltme denetimi
 BADGE_S = 10                # bildirim sayacı yenileme
 SMS_CHECK_S = 900           # süresi geçen emniyet faaliyeti denetimi
+NOTAM_SYNC_S = 60           # NOTAM gelen klasörü + harita / divert yansıması
+PRINTER_SCAN_S = 600        # yazıcı listesinin yenilenmesi
 ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace"}
 
 
@@ -57,6 +61,9 @@ MODULES = [
     Module("overview", "", "Genel bakış", "Rolünüze göre özet göstergeler, modüller ve son olaylar.", ()),
     Module("console", "OPERASYON", "Operasyon konsolu",
            "Radar görüntüsü, trafik listesi, aktif uyarılar ve uçuş işlemleri.", ("radar.view",)),
+    Module("notam", "OPERASYON", "NOTAM",
+           "AIS'ten gelen NOTAM'lar: içe aktarma, haritaya ve divert hesabına yansıma, uçuş öncesi bilgi bülteni.",
+           ("notam.view",)),
     Module("safety", "OPERASYON", "Emniyet merkezi",
            "Yakıt planı, METAR, divert, TCAS / STCA, kuş riski ve ekip görev süresi.", ("safety.view",)),
     Module("technical", "OPERASYON", "Teknik ve bakım",
@@ -135,7 +142,8 @@ class MainWindow:
             pass
         self.ops = OpsEngine()
         self.report = FlightReport()
-        self.printer = PrintDispatcher()
+        self.toasts: Optional[uprint.ToastStack] = None
+        self.printers: list = []
         self.tone = AlertTone()
         self.store = AccountStore()
         self.sessions = SessionRegistry()
@@ -173,6 +181,9 @@ class MainWindow:
         self._last_badge = 0.0
         self._last_notify_check = time.time()
         self._last_sms_check = time.time() - SMS_CHECK_S + 60       # ilk denetim açılıştan 1 dk sonra
+        self._last_notam = time.time()
+        self._last_printer_scan = time.time()
+        self.lbl_printer = None
 
     def _show_idle(self) -> None:
         self._idle = ttk.Frame(self.root)
@@ -201,6 +212,12 @@ class MainWindow:
         self.modules = [m for m in MODULES if not m.perms or any(actor.can(p) for p in m.perms)]
         self._build_menu()
         self._build_shell()
+        self.toasts = uprint.ToastStack(self.root)
+        try:
+            notam.apply()
+        except Exception:
+            pass
+        threading.Thread(target=self._scan_printers, daemon=True).start()
         landing = LANDING.get(actor.role, "overview")
         self.open_module(landing if any(m.key == landing for m in self.modules) else "overview")
         self._tick_job = self.root.after(TICK_MS, self._tick)
@@ -323,6 +340,10 @@ class MainWindow:
                 self.root.bind(f"<Control-Key-{i + 1}>", lambda _e, k=m.key: self.open_module(k))
         foot = tk.Frame(nav, bg=T.PANEL)
         foot.pack(side="bottom", fill="x", padx=17, pady=12)
+        self.lbl_printer = tk.Label(foot, text="Yazıcı     aranıyor…", bg=T.PANEL, fg=T.DIM, font=T.FONTS["mono_s"],
+                                    anchor="w", cursor="hand2")
+        self.lbl_printer.pack(fill="x", pady=(0, 6))
+        self.lbl_printer.bind("<Button-1>", lambda _e: uprint.PrinterDialog(self))
         for txt in (f"İstasyon   {self.station}", f"Oturum     {self.session_id}",
                     f"Başlangıç  {datetime.now():%H:%M}", f"Sürüm      {__version__}"):
             tk.Label(foot, text=txt, bg=T.PANEL, fg=T.DIM, font=T.FONTS["mono_s"], anchor="w").pack(fill="x")
@@ -383,6 +404,12 @@ class MainWindow:
             inner = HandoverCenter(page, self)
             inner.pack(fill="both", expand=True)
             page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "notam":
+            from .notam import NotamCenter
+            inner = NotamCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+            page.refresh = inner.refresh                                 # type: ignore[attr-defined]
         elif mod.key == "sms":
             from .sms import SmsCenter
             inner = SmsCenter(page, self)
@@ -424,9 +451,12 @@ class MainWindow:
             m.add_command(label="Seçili uçuş için rapor oluştur", accelerator="Ctrl+R", command=self._report_selected,
                           state="normal" if manage else "disabled")
             m.add_command(label="Rapor klasörünü aç", command=lambda: open_file(dirs().reports))
+            m.add_separator()
             m.add_command(label="Kurum bilgileri…", command=lambda: dialogs.CompanyDialog(self),
                           state="normal" if manage else "disabled")
             m.add_separator()
+        m.add_command(label="Yazıcı ayarları…", command=lambda: uprint.PrinterDialog(self))
+        m.add_separator()
         if a.can("admin.users") or a.can("security.manage"):
             m.add_command(label="İstasyon ve sunucu bağlantısı…", command=self._station_settings)
             m.add_separator()
@@ -749,7 +779,7 @@ class MainWindow:
                            "Kaldırmadan önce kapanış raporu oluşturulacak.", parent=self.root):
             return
         self.make_report(f, {"report_title": "Uçuş Kapanış Raporu", "resolution": "Uçuş kaydı sistemden kaldırıldı"},
-                         auto_print=False, ask_open=False)
+                         ask_open=False)
         self.ops.data.remove(f.ident)
         self.ops.sim.state.pop(f.ident, None)
         self.ops.oplog.write(f.ident, "UCUS_KALDIRILDI", {"operator": self.actor_id})
@@ -764,10 +794,12 @@ class MainWindow:
             mb.showinfo("Uçuş seçilmedi", "Rapor için bir uçuş seçin.", parent=self.root)
             return
         if self.require("flights.manage"):
-            self.make_report(f, None, auto_print=False)
+            self.make_report(f, None)
 
-    def make_report(self, f: Flight, operation: Optional[dict], auto_print: bool = False, parent=None,
+    def make_report(self, f: Flight, operation: Optional[dict], auto_print: Optional[bool] = None, parent=None,
                     ask_open: bool = True):
+        """Uçuş raporunu üretir ve yazdırır (ağ → USB). auto_print: None istasyon ayarı, True her durumda
+        yazdır, False yalnızca kaydet."""
         parent = parent or self.root
         try:
             p = self.report.make(f, self.ops.data.get_model(f.model), self.ops.data.company, operation,
@@ -780,15 +812,72 @@ class MainWindow:
         self.ops.data.update(f)
         self.ops.oplog.write(f.ident, "RAPOR", {"pdf": p.name, "operator": self.actor_id,
                                                "operation": (operation or {}).get("report_title", "")})
-        msg = f"Rapor kaydedildi:\n{p}"
-        if auto_print:
-            ok, pmsg = self.printer.print_pdf(p, f.ident)
-            self.ops.oplog.write(f.ident, "YAZDIRMA", {"ok": ok, "pdf": p.name})
-            msg += "\n\nYazıcıya gönderildi." if ok else f"\n\nYazıcıya gönderilemedi: {pmsg}"
         self._refresh_log()
-        if ask_open and mb.askyesno("Rapor", msg + "\n\nRapor açılsın mı?", parent=parent):
-            open_file(p)
+        title = (operation or {}).get("report_title") or "Uçuş operasyon raporu"
+        self.deliver_pdf(p, f"{title} {f.ident}", force=auto_print is True, skip=auto_print is False)
         return p
+
+    # ------------------------------------------------------------ yazdırma
+    def deliver_pdf(self, path, title: str, force: bool = False, skip: bool = False) -> None:
+        """Her PDF çıktısı buradan geçer: ağ → USB yazıcı, yoksa kaydet + uygulama içi bildirim."""
+        uprint.deliver(self, path, title, force=force, skip=skip)
+
+    def _scan_printers(self) -> None:
+        try:
+            found = gprint.discover()
+        except Exception:
+            found = []
+        self.printers = found
+        try:
+            self.root.after(0, self.update_printer_status)
+        except (RuntimeError, tk.TclError):
+            pass
+
+    def update_printer_status(self) -> None:
+        lbl = self.lbl_printer
+        if lbl is None or not lbl.winfo_exists():
+            return
+        st = gprint.PrintSettings.load()
+        o = gprint.order(self.printers, st.prefer)
+        if not st.auto:
+            text, col = "Yazıcı     otomatik kapalı", T.DIM
+        elif o:
+            name = o[0].name if len(o[0].name) <= 11 else o[0].name[:10] + "…"
+            text, col = f"Yazıcı     {name} · {o[0].kind_text}", T.MUTED
+        else:
+            text, col = "Yazıcı     bulunamadı", T.CAUTION
+        lbl.configure(text=text, fg=col)
+
+    # ------------------------------------------------------------ NOTAM
+    def _notam_sync(self) -> None:
+        actor = self.actor
+        if actor is None:
+            return
+        res = None
+        try:
+            res = notam.scan_inbox(actor)
+            counts = notam.apply()
+        except Exception:
+            return
+
+        def ui():
+            if self.actor is None:
+                return
+            if self.scope is not None:
+                self.scope.draw_static()
+            page = self.pages.get("notam")
+            if page is not None and hasattr(page, "refresh"):
+                page.refresh()
+            if res is not None and (res.added or res.replaced or res.cancelled or res.errors):
+                self.toasts.show("NOTAM gelen klasörü", res.summary() + ".",
+                                 T.CAUTION if res.errors else T.INFO,
+                                 f"{counts[0]} saha NOTAM'ı haritada, {counts[1]} meydanda kapanış / arıza",
+                                 (("NOTAM listesi", lambda: self.open_module("notam", "list")),),
+                                 timeout_ms=20000)
+        try:
+            self.root.after(0, ui)
+        except (RuntimeError, tk.TclError):
+            pass
 
     def _open_operations(self) -> None:
         dialogs.OperationsWindow(self, self._sel_flight())
@@ -973,6 +1062,12 @@ class MainWindow:
         if now - self._last_sms_check >= SMS_CHECK_S:
             self._last_sms_check = now
             threading.Thread(target=self._sms_check, daemon=True).start()
+        if now - self._last_notam >= NOTAM_SYNC_S:
+            self._last_notam = now
+            threading.Thread(target=self._notam_sync, daemon=True).start()
+        if now - self._last_printer_scan >= PRINTER_SCAN_S:
+            self._last_printer_scan = now
+            threading.Thread(target=self._scan_printers, daemon=True).start()
         if now - self._last_notify_check >= NOTIFY_CHECK_S:
             self._last_notify_check = now
             notify.post_escalation_check()
@@ -1101,7 +1196,8 @@ class MainWindow:
         sb["wind"].configure(text=f"Yüksek irtifa rüzgarı: {ws}",
                              style="Status.TLabel" if ws.startswith("FL") else "StatusWarn.TLabel")
         act = sum(1 for z in ZONES if z.is_active())
-        sb["zones"].configure(text=f"Kısıtlı saha: {act} aktif / {len(ZONES)}")
+        nt = sum(1 for z in ZONES if isinstance(z, notam.NotamZone))
+        sb["zones"].configure(text=f"Kısıtlı saha: {act} aktif / {len(ZONES)}" + (f"  (NOTAM {nt})" if nt else ""))
         n = len(self.ops.alerts)
         worst = self.ops.sorted_alerts()[0].level if n else None
         style = "StatusOk.TLabel" if not n else ("StatusBad.TLabel" if worst in ("RA", "LOSS", "MAYDAY_FUEL") else "StatusWarn.TLabel")

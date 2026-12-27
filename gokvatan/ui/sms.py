@@ -16,7 +16,6 @@ from cockpit_ai.accounts import AccountStore
 from cockpit_ai.permissions import AuthorizationError, role_label
 
 from .. import sms as S
-from ..reporting import open_file
 from . import theme as T
 from .safety import _airport_choices
 
@@ -692,7 +691,8 @@ class CasesTab(ttk.Frame):
         if not rep:
             return
         try:
-            open_file(S.make_report_pdf(self.app.actor, rep["id"], company=self.app.ops.data.company))
+            self.app.deliver_pdf(S.make_report_pdf(self.app.actor, rep["id"], company=self.app.ops.data.company),
+                                 f"Olay inceleme raporu {rep['id']}")
         except Exception as ex:
             _err(self, "İnceleme raporu", ex)
 
@@ -862,7 +862,8 @@ class DashboardTab(ttk.Frame):
     def pdf(self) -> None:
         try:
             months = int(self.c_months.get().split()[0])
-            open_file(S.make_period_pdf(self.app.actor, months, company=self.app.ops.data.company))
+            self.app.deliver_pdf(S.make_period_pdf(self.app.actor, months, company=self.app.ops.data.company),
+                                 f"Emniyet performans raporu ({months} ay)")
         except Exception as ex:
             _err(self, "Emniyet performans raporu", ex)
 

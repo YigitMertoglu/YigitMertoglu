@@ -33,7 +33,7 @@ INFO = "#7fa7cf"
 
 LEVEL_COLORS = {
     "LOSS": WARNING, "RA": WARNING, "MAYDAY_FUEL": WARNING,
-    "TA": CAUTION, "MINIMUM_FUEL": CAUTION, "AIRSPACE": CAUTION,
+    "TA": CAUTION, "MINIMUM_FUEL": CAUTION, "AIRSPACE": CAUTION, "NOTAM": CAUTION,
     "LOW_FUEL": "#cfc06a", "PROXIMATE": "#cfc06a", "LOW": "#cfc06a",
     "NORMAL": TEXT,
 }
@@ -43,7 +43,7 @@ SCOPE = {
     "sea": "#0d1317", "land": "#171c20", "land_home": "#1b2226", "border": "#323c44",
     "border_home": "#4a5762", "lake": "#0d1317", "grid": "#18222a", "grid_text": "#46525c",
     "airport": "#74818c", "airport_text": "#808c96", "runway": "#a3adb6",
-    "zone_on": "#b48a3c", "zone_off": "#4b555d", "bird": "#4a6b4e",
+    "zone_on": "#b48a3c", "zone_off": "#4b555d", "zone_notam": "#a97fcf", "bird": "#4a6b4e",
     "route": "#2c3944", "route_sel": "#5c8fc4", "history": "#6f7a84",
     "label": "#c9d0d6", "label_dim": "#7f8a93", "select": "#e8edf1", "scale": "#7d8891",
 }

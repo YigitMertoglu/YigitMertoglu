@@ -11,7 +11,6 @@ from typing import Optional
 from cockpit_ai.permissions import role_label
 
 from .. import handover as H
-from ..reporting import open_file
 from . import theme as T
 
 LEVEL_TAG = {"WARNING": "LOSS", "CAUTION": "TA", "INFO": "NORMAL"}
@@ -140,10 +139,9 @@ class NewHandoverTab(ttk.Frame):
         if rec.get("pending"):
             text += "\n\nMerkezi sunucuya ulaşılamadığı için kayıt kuyruğa alındı; bağlantı gelince gönderilecek."
         if pdf is not None:
-            if mb.askyesno("Vardiya devri", text + "\n\nTutanak açılsın mı?", parent=self):
-                open_file(pdf)
-        else:
-            mb.showinfo("Vardiya devri", text, parent=self)
+            self.app.deliver_pdf(pdf, "Vardiya devir tutanağı")
+            text += "\n\nTutanak yazıcıya gönderiliyor (ağ, yoksa USB); sonuç sağ altta gösterilir."
+        mb.showinfo("Vardiya devri", text, parent=self)
         if mb.askyesno("Oturum", "Vardiyanız devredildi. Oturumunuz kapatılsın mı?", parent=self):
             self.app._end_session("logout")
 
@@ -217,7 +215,7 @@ class HistoryTab(ttk.Frame):
         if not r:
             return
         try:
-            open_file(H.make_pdf(r, company=self.app.ops.data.company))
+            self.app.deliver_pdf(H.make_pdf(r, company=self.app.ops.data.company), "Vardiya devir tutanağı")
         except Exception as ex:
             mb.showerror("Tutanak", f"PDF oluşturulamadı: {ex}", parent=self)
 

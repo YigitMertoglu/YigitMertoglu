@@ -37,6 +37,7 @@ MAX_TASKS = 30
 SECTIONS = {
     "alerts":      ("Aktif uyarılar", ("radar.view",)),
     "zones":       ("Etkin hava sahası kısıtlamaları", ("radar.view", "safety.view")),
+    "notam":       ("NOTAM değişiklikleri", ("notam.view",)),
     "emergencies": ("Vardiya içindeki acil durumlar", ("records.emergency", "radar.view")),
     "flights":     ("Rötarlı / olağan dışı uçuşlar", ("radar.view", "ground.ops")),
     "comms":       ("Öncelikli ve acil görüşmeler", ("comms.log",)),
@@ -118,6 +119,12 @@ def snapshot(actor: Actor, ops=None, now: Optional[datetime] = None) -> dict:
                                          f"{'UNL' if z.ceiling_ft >= 99_999 else f'{z.ceiling_ft} ft'}, "
                                          f"yarıçap {z.radius_nm:.0f} NM", "INFO")
                         for z in ZONES if z.is_active(now)]
+    if allowed("notam"):
+        from . import notam
+        try:
+            sec["notam"] = [_row(t, ref, text, lv) for t, ref, text, lv in notam.handover_lines(since)]
+        except Exception:
+            sec["notam"] = []
     if allowed("emergencies"):
         rows = [r for r in OperationLog().tail(0) if is_emergency(r) and _ts(r) >= since]
         sec["emergencies"] = []

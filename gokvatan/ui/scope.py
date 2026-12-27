@@ -276,7 +276,10 @@ class Scope(tk.Canvas):
                 x, y = self.ll2xy(z.lat, z.lon)
                 r = z.radius_nm * self.scale
                 active = z.is_active()
-                col = S["zone_on"] if active else S["zone_off"]
+                if hasattr(z, "notam"):                     # NOTAM ile gelen saha
+                    col = S.get("zone_notam", "#b58ad6") if active else S["zone_off"]
+                else:
+                    col = S["zone_on"] if active else S["zone_off"]
                 self.create_oval(x - r, y - r, x + r, y + r, outline=col, width=1,
                                  dash=() if active else (4, 4), tags="map")
                 if active:

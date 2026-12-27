@@ -365,8 +365,10 @@ class OperationsWindow(T.Dialog):
         ttk.Button(bar, text="Yalnızca rapor", command=lambda: self._event("REPORT_ONLY")).pack(side="left")
         ttk.Button(bar, text="Acil iniş / aktarım", style="Danger.TButton",
                    command=lambda: self._event("EMERGENCY")).pack(side="right")
-        self.auto_print = tk.BooleanVar(value=False)
-        ttk.Checkbutton(right, text="Raporu varsayılan yazıcıya gönder", variable=self.auto_print).pack(anchor="w", pady=(8, 0))
+        from ..printing import PrintSettings
+        self.auto_print = tk.BooleanVar(value=PrintSettings.load().auto)
+        ttk.Checkbutton(right, text="Raporu yazıcıya gönder (ağ, yoksa USB)", variable=self.auto_print).pack(
+            anchor="w", pady=(8, 0))
 
         T.section(right, "Son operasyon kayıtları").pack(fill="x", pady=(12, 4))
         self.log = T.tree(right, [("ts", "Zaman", 150, "e"), ("id", "Uçuş", 110, "w"), ("a", "İşlem", 130, "w"),

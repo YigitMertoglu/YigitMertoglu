@@ -1,4 +1,4 @@
-# GÖKVATAN v4.5 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.6 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
@@ -7,7 +7,8 @@ ve **güvenli erişim / yapay zekâ katmanı (`cockpit_ai/`)** eklenmiştir.
 
 v4.3 ile birden fazla istasyonun aynı hesapları, oturumları ve kayıtları paylaştığı **merkezi sunucu** ve
 PIN onaylı **vardiya devir teslimi**, v4.4 ile kritik olaylarda **e-posta bildirimi**, v4.5 ile ICAO Annex 19'a
-dayalı **Emniyet Yönetim Sistemi** (olay bildirimi, risk matrisi, düzeltici faaliyet, emniyet göstergeleri) eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
+dayalı **Emniyet Yönetim Sistemi** (olay bildirimi, risk matrisi, düzeltici faaliyet, emniyet göstergeleri),
+v4.6 ile **NOTAM içe aktarma** ve **otomatik yazdırma** (ağ → USB → kaydet) eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
 projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
@@ -93,6 +94,7 @@ Modüller arasında Ctrl+1…9 ile geçilir.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Genel bakış | ● | ● | ● | ● | ● | ● | ● | ● |
 | Operasyon konsolu (harita) | ● | ● | ● | ● | | | | ● |
+| NOTAM | ● içe aktarma | ● içe aktarma | ● | ● | ● | | | ● |
 | Emniyet merkezi | ● | ● | ● | ● | | | | ● |
 | Teknik ve bakım | ● | | | | ● | | | |
 | Yer hizmetleri | ● | | | | | ● | | |
@@ -108,6 +110,27 @@ Ayrıntılı izin listesi uygulamada **Rol ve yetki matrisi** sekmesindedir (`co
 Siber güvenlik rolü güvenlik duvarı, politika, oturum ve bütünlük işlemlerini yapabilir; ancak personel hesabı
 açamaz, rol / PIN atayamaz ve operasyon verisini (harita, uçuşlar, görüşme içerikleri) göremez. Rol değiştiğinde
 personelin açık oturumları kapatılır; yeni yetkiler bir sonraki girişte geçerli olur.
+
+### NOTAM
+GÖKVATAN NOTAM yayımlamaz; AIS'in (DHMİ NOTAM ofisi) yayımladığı NOTAM'ları içe aktarır ve operasyona yansıtır.
+
+- **İçe aktar** (Sistem Yöneticisi, Harekât): ICAO biçimindeki metni yapıştırın veya .txt dosyası seçin, *Çözümle*
+  ile ön izleyin, *İçe aktar* ile kaydedin. NOTAMN / NOTAMR / NOTAMC desteklenir; aynı NOTAM iki kez aktarılmaz.
+- **Gelen klasörü**: `GOKVATAN/notam_gelen` klasörüne bırakılan .txt dosyaları dakikada bir otomatik aktarılır ve
+  `islenen` alt klasörüne taşınır. AIS ile kurulacak otomatik aktarım bu klasöre yazacak şekilde ayarlanır.
+- **Yürürlükteki NOTAM'lar**: yer, tür ve durum filtresi; Türkçe çözümlenmiş ayrıntı, GÖKVATAN'daki etkisi ve
+  özgün metin; *Haritada göster*; gerekçeyle *Elle iptal*.
+- Saha NOTAM'ları haritada mor daire olarak görünür ve saha ihlali / rota önerisinde kullanılır; kapalı meydan
+  ve pistler divert hesabından çıkarılır; varış meydanı kapalı olan uçuş için uyarı üretilir.
+- **Uçuş brifingi**: seçili uçuşun kalkış, varış, rota koridoru ve FIR geneli NOTAM'ları; PDF bülten.
+
+### Otomatik yazdırma
+Programın ürettiği her PDF belge otomatik yazdırılır: önce **ağa bağlı yazıcı**, yoksa **USB yazıcı**. İkisi de
+yoksa belge rapor klasörüne kaydedilir ve sağ altta **"Yazdırılamadı"** bildirimi çıkar (Yeniden dene, Belgeyi
+aç, Klasörü aç). Yazıcılar işletim sisteminin yazıcı listesinden bulunur; sanal yazıcılar (PDF, XPS) kullanılmaz.
+*Dosya → Yazıcı ayarları…* ile bulunan yazıcılar ve deneme sırası görülür; otomatik yazdırma kapatılabilir,
+tercih edilen yazıcı ve kopya sayısı seçilir, deneme sayfası yazdırılır. Sonuçlar `yazdirma_kayitlari.txt`
+dosyasına ve denetim kaydına yazılır.
 
 ### Emniyet yönetim sistemi (EYS / SMS)
 ICAO Annex 19 ve Doc 9859'a dayalı emniyet yönetimi. Akış: **bildirim → risk değerlendirmesi → düzeltici faaliyet →
@@ -274,11 +297,13 @@ gokvatan/            Uygulama paketi
   passenger.py       SHY-YOLCU yolcu hakları hesaplayıcısı
   handover.py        Vardiya devir teslimi: durum özeti, PIN onayı, PDF tutanak
   sms.py             Emniyet Yönetim Sistemi: bildirim, risk matrisi, faaliyet, göstergeler, PDF raporlar
+  notam.py           NOTAM çözümleme / içe aktarma, haritaya ve divert hesabına yansıma, uçuş brifingi
+  printing.py        Otomatik yazdırma: yazıcı bulma, ağ → USB sırası, yazdırma kaydı
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
                      records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),
                      station (istasyon / sunucu bağlantısı), notifications (bildirimler), sms (emniyet
-                     yönetim sistemi), dialogs, safety
+                     yönetim sistemi), notam, printing (bildirim kutusu, yazıcı ayarları), dialogs, safety
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
 avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)

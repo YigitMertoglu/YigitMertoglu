@@ -105,6 +105,15 @@ def sms_file() -> Path:
     return log_dir() / "emniyet_yonetimi.jsonl"
 
 
+def notam_file() -> Path:
+    return log_dir() / "notam_kayitlari.jsonl"
+
+
+def notam_inbox() -> Path:
+    """AIS'ten gelen NOTAM metin dosyalarının bırakıldığı klasör (otomatik içe aktarılır)."""
+    return data_root() / "notam_gelen"
+
+
 def station_file() -> Path:
     return config_dir() / "station.json"
 

@@ -22,7 +22,7 @@ from avionics import health as avhealth
 from avionics import weather as avwx
 from cockpit_ai import notify
 
-from .. import passenger
+from .. import notam, passenger
 from ..config import BIRD_ROUTES, PHASE_TEXT
 from . import theme as T
 
@@ -256,10 +256,18 @@ class DivertTool(_Tool):
         metars = {i: avwx.parse_metar(r) for i, r in self.ops.metar_cache.items() if r}
         self._opts = avdiv.advise((f.lat, f.lon), gs, req, self.kind.get(), fob, m.fuel_kgh if m else None,
                                   perf.reserve_min if perf else 30, metars,
-                                  allow_military=self.mil.get() or f.kind == "military")
+                                  allow_military=self.mil.get() or f.kind == "military",
+                                  candidates=notam.apply_closures(avair.AIRPORTS))
+        cl = notam.current_closures()
+        for o in self._opts:
+            c = cl.get(o.airport.icao)
+            if c:
+                o.notes.extend(c.notes)
         fob_txt = f"FOB {fob:,.0f} kg" if fob is not None else "FOB —"
+        shut = [c.icao for c in cl.values() if c.closed]
         self.info.configure(text=f"{f.ident}  {T.dms(f.lat, 'NS')} {T.dms(f.lon, 'EW')}  FL{f.altitude // 100:03d}  "
-                                 f"GS {gs:.0f} kt  ·  gerekli pist ≥{req} m  ·  {fob_txt}")
+                                 f"GS {gs:.0f} kt  ·  gerekli pist ≥{req} m  ·  {fob_txt}"
+                                 + (f"  ·  NOTAM ile kapalı: {', '.join(shut)}" if shut else ""))
         self.tv.delete(*self.tv.get_children())
         for i, o in enumerate(self._opts):
             self.tv.insert("", "end", iid=str(i), values=(o.airport.name, o.airport.icao, f"{o.distance_nm:.0f}",

@@ -18,12 +18,16 @@ from cockpit_ai.permissions import role_label
 from cockpit_ai.policy import SecurityPolicy
 from cockpit_ai.sessions import SessionRegistry
 
-from .. import handover, sms
+from .. import handover, notam, sms
+from .. import printing as gprint
 from ..models import describe_record, is_emergency
 from . import theme as T
 from .records import FAIL_REASON, LOGIN_EVENTS
 
 REFRESH_MS = 10_000
+DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım",
+          "Aralık")
 SEC_EVENTS = {"LOGIN_FAIL", "ACCOUNT_LOCKED", "SESSION_REVOKED", "POLICY_CHANGE", "FIREWALL_CHANGE", "ROLE_CHANGE",
               "ACCOUNT_CREATE", "ACCOUNT_DELETE", "ACCOUNT_DISABLE", "INCIDENT_SUSPEND", "BRIDGE_TOKEN_ROTATED",
               "INTEGRITY_BASELINE", "BRIDGE_DENIED", "STATION_CONFIG", "HANDOVER_SIGNED",
@@ -67,8 +71,10 @@ class Overview(ttk.Frame):
         a = app.actor
         hour = datetime.now().hour
         greet = "Günaydın" if 5 <= hour < 12 else ("İyi günler" if hour < 18 else "İyi akşamlar")
+        now = datetime.now()
+        day = f"{DAYS[now.weekday()]}, {now.day} {MONTHS[now.month - 1]} {now.year}"
         head = T.page_header(self, f"{greet}, {a.full_name}",
-                             f"{a.role_label}   ·   Sicil {a.staff_id}   ·   {datetime.now():%d.%m.%Y}")
+                             f"{a.role_label}   ·   Sicil {a.staff_id}   ·   {day}")
         head.pack(fill="x")
         self.notice = ttk.Label(self, text=self._last_login_text(), style="Muted.TLabel")
         self.notice.pack(anchor="w", padx=16, pady=(0, 10))
@@ -148,10 +154,13 @@ class Overview(ttk.Frame):
             spec.append(("staff", "Personel", "personnel"))
         if can("shift.handover"):
             spec.append(("handover", "Son vardiya devri", "handover:new"))
+        if can("notam.view"):
+            spec.append(("notam", "Yürürlükte NOTAM", "notam:list"))
         if can("sms.manage"):
             spec.append(("sms", "Açık emniyet olayı", "sms:cases"))
         elif can("sms.report"):
             spec.append(("sms", "Emniyet faaliyetim", "sms:mine"))
+        spec.append(("printer", "Yazıcı", "@printer"))
         spec.append(("session", "Oturumunuz", None))
         per_row = 5
         for i, (key, title, target) in enumerate(spec):
@@ -161,6 +170,10 @@ class Overview(ttk.Frame):
             self.tiles[key] = tile
 
     def _go(self, target: str) -> None:
+        if target == "@printer":
+            from .printing import PrinterDialog
+            PrinterDialog(self.app)
+            return
         key, _, sub = target.partition(":")
         self.app.open_module(key, sub or None)
 
@@ -261,11 +274,29 @@ class Overview(ttk.Frame):
                 late = sum(1 for a in mine if sms.is_overdue(a))
                 t["sms"].set(str(len(mine)), f"açık faaliyet · {late} gecikmiş" if mine else "atanmış faaliyet yok",
                              T.TEXT, T.WARNING if late else None)
+        nrecs = None
+        if "notam" in t:
+            nrecs = notam.snapshot()
+            act = [r for r in nrecs.values() if r.state() == "active" and r.notam.kind != "C"]
+            cl = notam.current_closures()
+            shut = sorted(c.icao for c in cl.values() if c.closed)
+            zones = sum(1 for r in act if r.notam.is_area)
+            t["notam"].set(str(len(act)), (f"kapalı meydan: {', '.join(shut)}"[:34] if shut else
+                                           f"{zones} saha haritada"), T.TEXT, T.CAUTION if shut else None)
+        if "printer" in t:
+            st = gprint.PrintSettings.load()
+            o = gprint.order(app.printers, st.prefer)
+            if not st.auto:
+                t["printer"].set("KAPALI", "otomatik yazdırma kapalı", T.MUTED)
+            elif o:
+                t["printer"].set(o[0].kind_text.upper() if o[0].kind == gprint.USB else "AĞ", o[0].name[:30], T.OK)
+            else:
+                t["printer"].set("YOK", "belgeler yalnızca kaydedilir", T.CAUTION)
         mins = int((now.timestamp() - app.session_started) // 60)
         t["session"].set(f"{mins // 60:02d}:{mins % 60:02d}", f"oturum {app.session_id} · {app.station}")
-        self._feed(rows, oprows, comms)
+        self._feed(rows, oprows, comms, nrecs)
 
-    def _feed(self, rows, oprows, comms) -> None:
+    def _feed(self, rows, oprows, comms, nrecs=None) -> None:
         app = self.app
         items = []
         if app.has_permission("records.logins") or app.has_permission("security.view"):
@@ -308,6 +339,13 @@ class Overview(ttk.Frame):
                 risk = f" · risk {cur['index']}" if cur else " · değerlendirme bekliyor"
                 items.append((rep.get("ts", ""), "Emniyet", f"{rep['id']} {rep.get('title', '')}{risk}",
                               "RA" if cur and cur["tolerability"] == "intolerable" else ("TA" if not cur else "")))
+        if nrecs:
+            recent = (datetime.now() - timedelta(hours=24)).isoformat()
+            for r in [r for r in nrecs.values() if r.ts >= recent][-10:]:
+                n = r.notam
+                txt = f"{n.id} {n.location}: " + (f"{n.ref} iptal edildi" if n.kind == "C" else n.subject_text())
+                crit = n.subject in ("FA", "MR") and n.condition in notam.CLOSED
+                items.append((r.ts, "NOTAM", txt, "TA" if crit else ""))
         if not items:
             for r in rows[-200:]:
                 if r.get("actor") == app.actor.staff_id and r.get("event") in LOGIN_EVENTS:

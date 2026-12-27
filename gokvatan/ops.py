@@ -23,15 +23,16 @@ from avionics.routing import AviationRouter
 from avionics.sim import Simulator
 from cockpit_ai import paths as cpaths
 
+from . import notam
 from .config import BIRD_ROUTES, METAR_STATIONS, ZONES
 from .models import DataMgr, Flight, OperationLog
 
 # Uyarı öncelik sırası (küçük = daha acil)
 ALERT_RANK = {"LOSS": 0, "RA": 1, "MAYDAY_FUEL": 2, "TA": 3, "AIRSPACE": 4, "MINIMUM_FUEL": 5,
-              "PROXIMATE": 6, "LOW_FUEL": 7}
+              "NOTAM": 6, "PROXIMATE": 7, "LOW_FUEL": 8}
 ALERT_TEXT = {"LOSS": "AYRIM KAYBI", "RA": "TCAS RA", "TA": "TCAS TA", "PROXIMATE": "YAKIN TRAFİK",
               "MAYDAY_FUEL": "MAYDAY FUEL", "MINIMUM_FUEL": "MINIMUM FUEL", "LOW_FUEL": "DÜŞÜK YAKIT",
-              "AIRSPACE": "SAHA İHLALİ"}
+              "AIRSPACE": "SAHA İHLALİ", "NOTAM": "NOTAM"}
 
 
 @dataclass
@@ -59,6 +60,7 @@ class RoutePlanner:
 
     def __init__(self, zones=ZONES, bird_routes=BIRD_ROUTES):
         self.router = AviationRouter(list(zones), bird_routes)
+        self.router.zones = zones           # ortak liste: NOTAM sahaları eklendiğinde rota önerisi de görür
 
     @staticmethod
     def pressure_level(alt_ft: float) -> int:
@@ -221,6 +223,8 @@ class OpsEngine:
                 add(f"FU:{ident}", "LOW_FUEL", ident, fs.message)
         for ident, msg in self.zone_warn.items():
             add(f"AS:{ident}", "AIRSPACE", ident, msg)
+        for ident, msg in notam.flight_warnings(self.data.flights).items():
+            add(f"NT:{ident}", "NOTAM", ident, msg)
         new = [a for k, a in current.items() if k not in self.alerts
                or self.alerts[k].level != a.level]
         self.alerts = current

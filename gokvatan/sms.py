@@ -604,7 +604,8 @@ def indicators(viewer: Actor, months: int = 12, now: Optional[datetime] = None,
 _TOL_HEX = {"intolerable": "#c9302c", "tolerable": "#e0a83a", "acceptable": "#4f9a5b"}
 
 
-def _pdf(title: str, doc_no: str, story_fn, out_dir: Optional[Path], company: Optional[dict]) -> Path:
+def _pdf(title: str, doc_no: str, story_fn, out_dir: Optional[Path], company: Optional[dict],
+         footer: str = "Emniyet Yönetim Sistemi · Hash zincirli EYS kaydından üretilmiştir. GİZLİDİR.") -> Path:
     from reportlab.lib import colors as RC
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
@@ -677,8 +678,7 @@ def _pdf(title: str, doc_no: str, story_fn, out_dir: Optional[Path], company: Op
         canvas.line(1.8 * cm, h - 1.35 * cm, w - 1.8 * cm, h - 1.35 * cm)
         canvas.line(1.8 * cm, 1.45 * cm, w - 1.8 * cm, 1.45 * cm)
         canvas.setFillColor(RC.HexColor("#888888"))
-        canvas.drawString(1.8 * cm, 1.05 * cm, T(f"GÖKVATAN {__version__} · Emniyet Yönetim Sistemi · "
-                                                 "Hash zincirli EYS kaydından üretilmiştir. GİZLİDİR."))
+        canvas.drawString(1.8 * cm, 1.05 * cm, T(f"GÖKVATAN {__version__} · {footer}"))
         canvas.drawRightString(w - 1.8 * cm, 1.05 * cm, T(f"Sayfa {doc_.page}"))
         canvas.restoreState()
 

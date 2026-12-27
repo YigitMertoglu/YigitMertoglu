@@ -242,31 +242,12 @@ def _dms(value: float, hemi: str) -> str:
 
 
 class PrintDispatcher:
-    """PDF'i varsayılan yazıcıya gönderir; sonucu yazdırma günlüğüne işler."""
-
-    def __init__(self, log_path: Optional[Path] = None):
-        self.log_path = log_path or (dirs().logs / "yazdirma_kayitlari.txt")
+    """Geriye uyumluluk: yazdırma artık ``gokvatan.printing`` üzerinden (ağ → USB → kaydet)."""
 
     def print_pdf(self, pdf_path: Path, flight_id: str) -> tuple[bool, str]:
-        ts = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
-        ok, method = False, ""
-        try:
-            if IS_WINDOWS:
-                import os
-                os.startfile(str(pdf_path), "print")  # type: ignore[attr-defined]
-                ok, method = True, "Windows yazdırma"
-            else:
-                r = subprocess.run(["lp", str(pdf_path)], capture_output=True, timeout=10)
-                ok, method = r.returncode == 0, "lp"
-            msg = f"{ts} | {flight_id} | {'GÖNDERİLDİ' if ok else 'BAŞARISIZ'} | {method} | {pdf_path.name}"
-        except Exception as ex:
-            msg = f"{ts} | {flight_id} | HATA | {ex} | {pdf_path.name}"
-        try:
-            with self.log_path.open("a", encoding="utf-8") as fh:
-                fh.write(msg + "\n")
-        except OSError:
-            pass
-        return ok, msg
+        from .printing import print_document
+        r = print_document(pdf_path, flight_id, force=True)
+        return r.ok, r.message
 
 
 def open_file(path: Path) -> None:

@@ -33,7 +33,8 @@ DOCS: dict[str, Callable[[], Path]] = {
     "notify": paths.notify_rules_file}
 LOGS: dict[str, Callable[[], Path]] = {
     "audit": paths.audit_file, "comms": paths.comms_file, "oplog": paths.oplog_file, "handover": paths.handover_file,
-    "notify": paths.notify_file, "sms": paths.sms_file}
+    "notify": paths.notify_file, "sms": paths.sms_file,
+    "notam": paths.notam_file}
 
 
 class StoreError(Exception):

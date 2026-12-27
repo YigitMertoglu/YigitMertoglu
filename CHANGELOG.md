@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
 | 4.5 | 27.12.2026 | Emniyet Yönetim Sistemi: olay bildirimi, risk matrisi, düzeltici faaliyet, göstergeler |
 | 4.4 | 19.12.2026 | E-posta ile olay bildirimi, onay takibi ve üst kademeye iletme |
 | 4.3 | 19.12.2026 | Merkezi sunucu (çok istasyonlu çalışma), vardiya devir teslimi |
@@ -12,6 +13,55 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 4.6 — NOTAM, otomatik yazdırma (27.12.2026)
+
+### NOTAM içe aktarma
+GÖKVATAN NOTAM yayımlamaz; NOTAM'lar AIS (Türkiye'de DHMİ NOTAM ofisi) tarafından yayımlanır. Program yayımlanmış
+NOTAM'ları içe aktarır, çözümler ve operasyona yansıtır.
+
+- **Yeni modül: NOTAM** (OPERASYON grubu). Yeni izinler: `notam.view` (Sistem Yöneticisi, Harekât, Kaptan, Kule,
+  Teknik, Emniyet Yöneticisi) ve `notam.manage` (Sistem Yöneticisi, Harekât: içe aktarma ve elle iptal).
+- **ICAO biçimi çözümleme**: başlık (NOTAMN / NOTAMR / NOTAMC), Q satırı (FIR, Q kodu, trafik, kapsam, alt / üst
+  limit, koordinat, yarıçap), A) yer, B) / C) geçerlilik (PERM, EST), D) günlük saat, E) metin, F) / G) limit
+  (SFC, FL, ft, m). Q kodu Türkçeye çevrilir (ör. QRTCA → "Geçici kısıtlı saha faal", QFALC → "Meydan kapalı").
+- **Üç içe aktarma yolu**: metni yapıştırma (ön izlemeyle), .txt dosyası seçme ve **NOTAM gelen klasörü**
+  (`GOKVATAN/notam_gelen`): AIS'ten otomatik aktarım bu klasöre dosya bıraktığında program dakikada bir denetler,
+  içe aktarır, dosyayı `islenen` (okunamazsa `hatali`) klasörüne taşır ve sağ altta bilgi verir.
+- NOTAMR eski NOTAM'ın yerine geçer, NOTAMC iptal eder; aynı NOTAM ikinci kez aktarılmaz. NOTAMC henüz gelmediyse
+  gerekçeyle **elle iptal** yapılabilir. Tüm işlemler hash zincirli `notam` kaydına eklenir.
+- **Haritaya yansıma**: koordinatlı saha NOTAM'ları (kısıtlı / tehlikeli / yasak saha, tatbikat, atış, İHA,
+  paraşüt vb.) konsolda mor daire olarak çizilir; geçerlilik süresi ve D) alanındaki günlük saat (UTC) uygulanır.
+  Trafik izleme (saha ihlali / "sahaya N dk" uyarısı), rota önerisi ve rota denetimi bu sahaları da kullanır.
+- **Divert hesabına yansıma**: NOTAM ile kapanan meydan listeden çıkar, kapanan pist kullanılabilir pist
+  uzunluğundan düşülür, ILS / GP / LOC arızası not olarak yazılır.
+- **Uyarı**: varış meydanı NOTAM ile kapalı olan uçuş için konsolda "NOTAM" uyarısı.
+- **Uçuş brifingi** (uçuş öncesi bilgi bülteni): kalkış, varış, rota koridoru (±25 NM) ve FIR geneli NOTAM'lar;
+  PDF olarak yazdırılır.
+- **Vardiya devri**: "NOTAM değişiklikleri" bölümü (vardiyada gelenler, 8 saat içinde süresi dolanlar).
+- **Genel bakış**: "Yürürlükte NOTAM" kutucuğu (kapalı meydanlar) ve son olaylarda yeni NOTAM'lar.
+
+### Otomatik yazdırma
+- Programın ürettiği her PDF (uçuş raporu, kapanış raporu, vardiya devir tutanağı, emniyet olay inceleme raporu,
+  emniyet performans raporu, NOTAM bülteni) **otomatik yazdırılır**: önce **ağa bağlı yazıcı**, ağ yazıcısı yoksa
+  veya yanıt vermezse **USB yazıcı**; ikisi de yoksa belge rapor klasörüne kaydedilir ve uygulama içinde
+  **"Yazdırılamadı"** bildirimi gösterilir (Yeniden dene / Belgeyi aç / Klasörü aç).
+- Yazıcılar işletim sisteminden bulunur (Windows: yazıcı listesi ve bağlantı noktası; Linux / macOS: CUPS).
+  PDF / XPS / OneNote / Faks gibi sanal yazıcılar kullanılmaz. Çevrimdışı yazıcı sona alınır.
+- **Dosya → Yazıcı ayarları…**: bulunan yazıcılar, bağlantı türü, durum ve deneme sırası; otomatik yazdırmayı
+  açma / kapama, tercih edilen yazıcı, kopya sayısı, deneme sayfası. Ayar istasyona özeldir.
+- Her yazdırma denemesi `yazdirma_kayitlari.txt` dosyasına ve denetim kaydına (`PRINT`) yazılır.
+
+### Arayüz
+- Sağ altta beliren **bildirim kutuları** (yazdırma sonucu, NOTAM aktarımı); başarılı olanlar kendiliğinden kapanır,
+  "yazdırılamadı" bildirimi kapatılana kadar kalır.
+- Sol menünün altında **yazıcı durumu** (tıklanınca yazıcı ayarları açılır).
+- Genel bakışta tarih satırı gün ve ay adıyla; yeni **Yazıcı** ve **Yürürlükte NOTAM** kutucukları.
+- Durum çubuğunda NOTAM sahası sayısı; NOTAM uyarı rengi.
+- Uçuş raporu oluşturulunca açılan "Rapor açılsın mı?" sorusu kaldırıldı; belge yazdırılır ve bildirimden açılabilir.
+- 18 yeni test (toplam **131**).
 
 ---
 
