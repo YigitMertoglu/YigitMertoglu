@@ -17,7 +17,8 @@
         yedekler, günlükler. Yalnızca yöneticiler, SYSTEM ve hizmet hesabı (LOCAL SERVICE) erişir.
       * Ayarlar "sunucu.env" dosyasında (veritabanı parolası dahil); hizmet ortam değişkenleri kayıt defterinde
         diğer kullanıcılarca okunabildiği için parola oraya yazılmaz.
-      * "GOKVATAN-Sunucu" hizmeti LOCAL SERVICE hesabıyla, otomatik başlar; günlükler 10 MB'ta döndürülür.
+      * "GOKVATAN-Sunucu" hizmeti LOCAL SERVICE hesabıyla, otomatik başlar; günlük, hizmet başlarken 10 MB'ı
+        aşmışsa döndürülür.
         nssm.exe kurulum klasörüne kopyalanır: hizmetin çalıştırdığı dosya, yalnızca yöneticilerin yazabildiği yerde
         durur (indirilen klasör silinebilir).
       * Gelen bağlantı için güvenlik duvarı kuralı (yalnızca etki alanı ve özel ağ profilleri).
@@ -237,7 +238,9 @@ Invoke-Nssm set $ServiceName ObjectName 'NT AUTHORITY\LocalService'
 Invoke-Nssm set $ServiceName AppStdout (Join-Path $DataDir 'logs\sunucu.log')
 Invoke-Nssm set $ServiceName AppStderr (Join-Path $DataDir 'logs\sunucu.log')
 Invoke-Nssm set $ServiceName AppRotateFiles 1
-Invoke-Nssm set $ServiceName AppRotateOnline 1
+# Çevrimiçi döndürme kapalı: NSSM'nin boru iş parçacığı hizmet durdurulurken askıda kalabiliyor (CI'da görüldü).
+# Günlük, hizmet her başladığında 10 MB'ı aşmışsa döndürülür.
+Invoke-Nssm set $ServiceName AppRotateOnline 0
 Invoke-Nssm set $ServiceName AppRotateBytes 10485760
 Invoke-Nssm set $ServiceName AppExit Default Restart
 Invoke-Nssm set $ServiceName AppRestartDelay 5000

@@ -194,7 +194,8 @@ Start-Service GOKVATAN-Sunucu
 - Ayarlar `C:\ProgramData\GOKVATAN-Sunucu\sunucu.env` dosyasındadır ve hizmet bunu `--env-file` ile okur. Hizmet
   ortam değişkenleri kayıt defterinde diğer kullanıcılarca okunabildiği için veritabanı parolası oraya yazılmaz;
   dosyayı yalnızca yöneticiler, SYSTEM ve hizmet hesabı okuyabilir.
-- Günlükler `C:\ProgramData\GOKVATAN-Sunucu\logs\sunucu.log` (10 MB'ta döndürülür). Güvenlik duvarında gelen
+- Günlükler `C:\ProgramData\GOKVATAN-Sunucu\logs\sunucu.log` (UTF-8; hizmet başlarken 10 MB'ı aşmışsa döndürülür).
+  Hizmet durdurulurken 30 sn içinde kapanmazsa kurulum betiği süreç ağacını sonlandırır. Güvenlik duvarında gelen
   bağlantıya yalnızca etki alanı ve özel ağ profillerinde izin verilir.
 - `--env-file` her platformda kullanılabilir: `python gokvatan_server.py --env-file sunucu.env` (ya da
   `GOKVATAN_ENV_FILE`). Ortamda zaten tanımlı değişkenler dosyadakilere üstün gelir.
