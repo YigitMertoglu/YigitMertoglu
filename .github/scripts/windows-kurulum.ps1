@@ -126,7 +126,33 @@ $env:GV_PIN = '740318'
 & $py "$src\.github\scripts\login_check.py"
 Check ($LASTEXITCODE -eq 0) 'istasyondan sunucuya oturum açıldı, zincirler bütün'
 & $cmd --status
-Get-Content "$data\logs\sunucu.log" -Tail 15 -ErrorAction SilentlyContinue
+
+Write-Host '== Hizmeti durdurma'
+Write-Host "NSSM sürümü: $((Get-Item (Join-Path $sinst 'nssm.exe')).VersionInfo.FileVersion)"
+$t0 = Get-Date
+$s = Get-Service 'GOKVATAN-Sunucu'
+$s.Stop()
+$graceful = $true
+try {
+    $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(25))
+    Write-Host ("hizmet {0:N1} sn'de durdu" -f ((Get-Date) - $t0).TotalSeconds)
+} catch {
+    $graceful = $false
+    Write-Host '--- teşhis: hizmet 25 sn içinde durmadı'
+    Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'python|nssm|conhost' } |
+        Format-Table ProcessId, ParentProcessId, Name, CommandLine -AutoSize | Out-String -Width 400 | Write-Host
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'nssm' } -MaxEvents 20 -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "$($_.TimeCreated) $($_.Message)" }
+}
+Get-Content "$data\logs\sunucu.log" -Tail 25 -Encoding UTF8 -ErrorAction SilentlyContinue
+if (-not $graceful) {
+    $procId = (Get-CimInstance Win32_Service -Filter "Name='GOKVATAN-Sunucu'").ProcessId
+    if ($procId) { & taskkill /PID $procId /T /F }
+    Check $false 'hizmet düzgün durdu'
+}
+Check ($s.Status -eq 'Stopped') 'hizmet düzgün durdu'
+& $cmd --status | Select-String -Pattern 'Denetim'
+Start-Service 'GOKVATAN-Sunucu'
 
 # ------------------------------------------------------------------ kaldırma
 Write-Host '== Kaldırma'

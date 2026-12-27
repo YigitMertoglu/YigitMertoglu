@@ -76,6 +76,21 @@ function Set-FolderAcl([string]$Path, [string[]]$Grants) {
     }
 }
 
+function Stop-GvService([string]$Name, [int]$Seconds = 30) {
+    # Hizmeti durdurur; süre içinde durmazsa süreç ağacını sonlandırır (güncelleme ve kaldırma takılmasın).
+    $s = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if (-not $s -or $s.Status -eq 'Stopped') { return }
+    if ($s.Status -ne 'StopPending') { $s.Stop() }
+    try {
+        $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds($Seconds))
+    } catch {
+        $procId = (Get-CimInstance Win32_Service -Filter "Name='$Name'").ProcessId
+        Write-Host "UYARI: hizmet $Seconds sn içinde durmadı; süreç ağacı sonlandırılıyor (PID $procId)." -ForegroundColor Yellow
+        if ($procId) { & taskkill /PID $procId /T /F | Out-Null }
+        $s.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(20))
+    }
+}
+
 function Invoke-Nssm {
     & $Nssm @args | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "NSSM komutu başarısız: $($args -join ' ')" }
@@ -85,7 +100,7 @@ $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 
 if ($Uninstall) {
     if ($svc) {
-        if ($svc.Status -ne 'Stopped') { Stop-Service $ServiceName -Force }
+        Stop-GvService $ServiceName
         Invoke-Nssm remove $ServiceName confirm
     }
     Get-NetFirewallRule -DisplayName 'GOKVATAN sunucusu' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -120,7 +135,7 @@ if ($PyExe.StartsWith($profilesRoot, [StringComparison]::OrdinalIgnoreCase)) {
     Fail "Python yalnızca bir kullanıcı için kurulmuş ($PyExe); hizmet hesabı çalıştıramaz. 'Install for all users' ile kurun."
 }
 
-if ($svc -and $svc.Status -ne 'Stopped') { Stop-Service $ServiceName -Force }
+if ($svc) { Stop-GvService $ServiceName }
 
 # --- Program
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null

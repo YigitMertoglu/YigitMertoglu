@@ -65,6 +65,12 @@ pip install -r requirements-dev.txt
 python main.py
 ```
 
+**Otomatik test** (`.github/workflows/test.yml`, her gönderimde GitHub Actions): Linux'ta Python 3.11 / 3.12 / 3.13
+ile tüm testler (sunucu testleri PostgreSQL'de de) ve pyflakes; Windows'ta testler ve istasyon / sunucu hizmeti
+kurulum betiklerinin gerçek bir Windows makinesinde kurulup kaldırılması; Linux'ta systemd ile kurulum; Windows
+ve Linux kurulumlarının program özetinin aynı olduğunun denetimi; Docker imajı ve docker compose ile uçtan uca
+oturum açma.
+
 ### İlk giriş
 İlk çalıştırmada kayıtlı personel yoksa **İlk Kurulum — Sistem Yöneticisi** ekranı açılır; sicil no ve
 6–12 haneli bir PIN belirleyin (123456, 111111 gibi zayıf PIN'ler reddedilir). Diğer personeli

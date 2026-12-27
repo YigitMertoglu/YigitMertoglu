@@ -402,8 +402,8 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 - Veritabanı içeriği uygulama düzeyinde şifrelenmez; disk ve yedek şifrelemesi işletim sistemi araçlarıyla
   yapılır (bkz. *Veri şifreleme*).
-- Windows kurulum betikleri (istasyon ve hizmet) sözdizimi düzeyinde denetlendi; Windows üzerinde çalıştırılarak
-  doğrulanması 3.4 adımında (otomatik test) yapılacak. Linux betikleri temiz Ubuntu 24.04 konteynerinde
-  gerçek kurulumla denendi.
+- Kurulum betikleri her gönderimde otomatik testte gerçek makinelerde denenir (GitHub Actions: Windows Server
+  ve Ubuntu 24.04; istasyon, hizmet, oturum açma, kaldırma). Kurumdaki Windows 10/11 istasyonlarında Grup İlkesi,
+  vekil sunucu ve virüs koruması farklı davranabilir; ilk dağıtım bir pilot istasyonda denenmelidir.
 - İstemci denetimi istemcinin kendi bildirimine dayanır; asıl koruma sunucu yetkisi ve istasyonun işletim
   sistemi sıkılaştırmasıdır (bkz. `docs/ISTEMCI_KORUMASI.md`).
