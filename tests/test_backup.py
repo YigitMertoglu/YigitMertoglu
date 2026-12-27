@@ -119,3 +119,12 @@ def test_env_file_loading(tmp_path, monkeypatch):
     import os
     assert os.environ["GOKVATAN_T1"] == "a b" and os.environ["GOKVATAN_T2"] == "postgresql://u:p=1@h/db"
     assert os.environ["GOKVATAN_T3"] == "ortamdaki"                   # ortamda tanımlı olan korunur
+
+
+def test_pin_from_stdin_tolerates_shell_encodings():
+    import io
+
+    from cockpit_ai.server.cli import read_pin_line
+    for raw in (b"740318\n", b"740318\r\n", b"\xef\xbb\xbf740318\r\n", "740318\r\n".encode("utf-16")):
+        assert read_pin_line(io.BytesIO(raw)) == "740318"
+    assert read_pin_line(io.BytesIO(b"")) == ""

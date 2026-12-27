@@ -81,6 +81,17 @@ def healthcheck(port: int, tls: bool) -> int:
     return 0 if ok else 1
 
 
+def read_pin_line(stream) -> str:
+    """Standart girdiden PIN satırı. Kabuklar boruya farklı kodlamalarla yazar (Windows PowerShell UTF-8 BOM'u
+    veya UTF-16 gönderebilir); yalnızca rakamlar alınır."""
+    raw = stream.readline(256)
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = raw.decode("utf-16", errors="ignore")
+    else:
+        text = raw.decode("utf-8-sig", errors="ignore")
+    return "".join(c for c in text if c.isdigit() and c.isascii())
+
+
 def load_env_file(path: str) -> int:
     """KEY=DEĞER satırlarını ortam değişkeni olarak yükler (# açıklama, boş satır ve tırnaklar desteklenir).
     Ortamda zaten tanımlı değişkenler korunur. Windows hizmeti gibi ortam değişkeninin kayıt defterinde
@@ -168,7 +179,7 @@ def main(argv=None) -> None:
         from .db import ServerStore
         name = a.name.strip() or input("Ad soyad: ").strip()
         if a.pin_stdin:                       # otomatik kurulum: PIN standart girdinin ilk satırından
-            pin = sys.stdin.readline().strip()
+            pin = read_pin_line(sys.stdin.buffer)
         else:
             pin = getpass.getpass("PIN (6-12 hane): ")
             if pin != getpass.getpass("PIN (tekrar): "):
