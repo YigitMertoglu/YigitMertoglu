@@ -29,6 +29,8 @@ def status_text(store=None) -> tuple[str, str]:
     """Başlık şeridi ve göstergeler için (metin, renk)."""
     st = (store or get_store()).status()
     if st["mode"] != "server":
+        if load_station_config().get("mode") == "invalid":
+            return "İstasyon ayarı okunamadı", T.WARNING
         return "Yerel mod", T.MUTED
     if st.get("denied"):
         return "Sunucu: anahtar reddedildi", T.WARNING
@@ -95,8 +97,12 @@ class StationDialog(T.Dialog):
                         ("Kök sertifika (CA)", self.e_ca)], start_row=4, label_width=18)
         self.btn_ca = ttk.Button(b, text="Seç…", command=self._pick_ca)
         self.btn_ca.grid(row=6, column=2, padx=(6, 0))
-        ttk.Label(b, text=f"Bu istasyon: {this_station()}", style="Muted.TLabel").grid(
-            row=7, column=1, sticky="w", pady=(2, 0))
+        self.managed = bool(cfg.get("managed"))
+        where = (f"Bu istasyon: {this_station()}" if not self.managed else
+                 f"Bu istasyon: {this_station()}   ·   ayar bilgi işlem birimi tarafından belirlenmiş "
+                 f"({cfg.get('managed_file', '')}); buradan değiştirilemez")
+        ttk.Label(b, text=where, style="Muted.TLabel" if not self.managed else "Caution.TLabel",
+                  wraplength=520, justify="left").grid(row=7, column=1, columnspan=2, sticky="w", pady=(2, 0))
 
         T.section(b, "Bağlantı denetimi").grid(row=8, column=0, columnspan=3, sticky="ew", pady=(14, 6))
         bar = ttk.Frame(b)
@@ -111,8 +117,9 @@ class StationDialog(T.Dialog):
                   style="Muted.TLabel", wraplength=600, justify="left").grid(
             row=10, column=0, columnspan=3, sticky="w", pady=(14, 0))
 
-        self.add_button("İptal", self.close)
-        self.add_button("Kaydet", self._save, "primary")
+        self.add_button("Kapat" if self.managed else "İptal", self.close)
+        if not self.managed:
+            self.add_button("Kaydet", self._save, "primary")
         self._sync()
         self.show()
 
@@ -123,6 +130,11 @@ class StationDialog(T.Dialog):
         st = "normal" if self.mode.get() == "server" else "disabled"
         for w in (self.e_url, self.e_key, self.e_ca, self.btn_ca, self.btn_test):
             w.configure(state=st)
+        if self.managed:                 # yönetilen ayar: yalnızca bağlantı sınanabilir
+            for w in (self.e_url, self.e_key, self.e_ca, self.btn_ca):
+                w.configure(state="disabled")
+            for child in self.body.grid_slaves(row=1) + self.body.grid_slaves(row=2):
+                child.configure(state="disabled")
 
     def _pick_ca(self) -> None:
         p = fd.askopenfilename(parent=self, title="Kök sertifika", filetypes=[("PEM sertifika", "*.pem *.crt"),

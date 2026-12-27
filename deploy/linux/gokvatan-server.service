@@ -1,0 +1,50 @@
+# GÖKVATAN merkezi sunucusu — systemd hizmeti (install-server.sh kurar)
+#
+#   systemctl status gokvatan-server
+#   journalctl -u gokvatan-server -f
+#
+# Ayarlar /etc/gokvatan/sunucu.env dosyasındadır (GOKVATAN_DB_URL, TLS, istemci denetimi, hız sınırı).
+[Unit]
+Description=GÖKVATAN merkezi sunucusu
+Documentation=file:///opt/gokvatan/app/docs/SUNUCU_KURULUM.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gokvatan
+Group=gokvatan
+EnvironmentFile=/etc/gokvatan/sunucu.env
+Environment=GOKVATAN_HOME=/var/lib/gokvatan
+WorkingDirectory=/opt/gokvatan/app
+ExecStart=/opt/gokvatan/venv/bin/python -E -s gokvatan_server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+# Sıkılaştırma: sunucu yalnızca kendi veri klasörüne yazabilir, ayrıcalık kazanamaz.
+StateDirectory=gokvatan
+StateDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

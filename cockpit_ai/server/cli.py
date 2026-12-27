@@ -81,8 +81,42 @@ def healthcheck(port: int, tls: bool) -> int:
     return 0 if ok else 1
 
 
+def load_env_file(path: str) -> int:
+    """KEY=DEĞER satırlarını ortam değişkeni olarak yükler (# açıklama, boş satır ve tırnaklar desteklenir).
+    Ortamda zaten tanımlı değişkenler korunur. Windows hizmeti gibi ortam değişkeninin kayıt defterinde
+    okunabilir kalacağı durumlarda parolalar bu dosyada, yalnızca hizmet hesabının okuyabileceği izinlerle tutulur."""
+    n = 0
+    with open(path, encoding="utf-8-sig") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            if k and k not in os.environ:
+                os.environ[k] = v
+                n += 1
+    return n
+
+
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(description="GÖKVATAN merkezi sunucusu")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    env_file = os.environ.get("GOKVATAN_ENV_FILE", "")
+    if "--env-file" in argv:                  # varsayılanlar ortamdan okunduğu için ayrıştırmadan önce yüklenir
+        i = argv.index("--env-file")
+        if i + 1 >= len(argv):
+            sys.exit("HATA: --env-file bir dosya yolu ister.")
+        env_file = argv[i + 1]
+        del argv[i:i + 2]
+    if env_file:
+        try:
+            load_env_file(env_file)
+        except OSError as ex:
+            sys.exit(f"HATA: Ayar dosyası okunamadı: {ex}")
+    ap = argparse.ArgumentParser(description="GÖKVATAN merkezi sunucusu",
+                                 epilog="--env-file DOSYA: ayarları KEY=DEĞER dosyasından yükler (GOKVATAN_ENV_FILE).")
     ap.add_argument("--host", default=os.environ.get("GOKVATAN_HOST", "0.0.0.0"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("GOKVATAN_PORT", "8790")))
     ap.add_argument("--db", help="Veritabanı: dosya yolu (SQLite) veya postgresql://… (varsayılan GOKVATAN_DB_URL)")

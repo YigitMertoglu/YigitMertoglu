@@ -149,3 +149,31 @@ def test_tamper_signs_reach_the_audit_log(srv, monkeypatch):
     assert d["status"] == "approved" and d["signs"] == ["env:PYTHONPATH", "debugger"] and d["hardening"] == ["elevated"]
     f = [f for f in threats.analyze(db.all_rows("audit")) if f.category == "İstemcide kurcalama işareti"]
     assert f and "hata ayıklayıcı" in f[0].detail
+
+
+def test_machine_wide_station_config(tmp_path, monkeypatch):
+    import json as _json
+    from cockpit_ai import paths, store as st
+    machine = paths.machine_station_file()
+    assert machine.parent.name == "makine" and not machine.exists()
+    st.save_station_config({"mode": "local"})                  # yönetilmeyen: kullanıcı ayarı yazılır
+    assert st.load_station_config() == {"mode": "local"}
+    machine.parent.mkdir(parents=True)
+    machine.write_text(_json.dumps({"mode": "server", "url": "https://gv.kurum.local:8790", "key": "k" * 43}))
+    cfg = st.load_station_config()
+    assert cfg["managed"] and cfg["url"] == "https://gv.kurum.local:8790" and cfg["managed_file"] == str(machine)
+    with pytest.raises(st.StationManaged):
+        st.save_station_config({"mode": "local"})
+    monkeypatch.setattr(st.RemoteStore, "_start_sync", lambda self: None)     # arka plan bağlantısı kurulmasın
+    st.reset_store()
+    assert isinstance(st.get_store(), st.RemoteStore)          # bilgisayar ayarı kullanıcı ayarına baskın
+    machine.write_text("{bozuk")
+    assert st.load_station_config()["mode"] == "invalid"
+    st.reset_store()
+    assert isinstance(st.get_store(), st.LocalStore)
+
+
+def test_python_e_flag_silences_env_signs(monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "/tmp/x")
+    monkeypatch.setattr(cg.sys, "flags", types.SimpleNamespace(ignore_environment=1))
+    assert not [s for s in cg.tamper_signs() if s.startswith("env:")]

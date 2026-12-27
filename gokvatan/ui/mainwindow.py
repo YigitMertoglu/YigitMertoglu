@@ -1224,4 +1224,15 @@ class MainWindow:
 
 
 def main() -> None:
+    from cockpit_ai.store import load_station_config
+    cfg = load_station_config()
+    if cfg.get("mode") == "invalid":
+        # Yönetilen istasyon ayarı bozuk: yerel moda düşüp verileri sunucudan ayırmak yerine açılmaz.
+        root = tk.Tk()
+        root.withdraw()
+        mb.showerror("GÖKVATAN — istasyon ayarı",
+                     f"Bu bilgisayarın istasyon ayarı okunamadı:\n{cfg.get('managed_file', '')}\n\n"
+                     "Program, verilerin merkezi sunucudan ayrılmaması için açılmıyor. Bilgi işlem birimine başvurun.")
+        root.destroy()
+        return
     MainWindow().run()

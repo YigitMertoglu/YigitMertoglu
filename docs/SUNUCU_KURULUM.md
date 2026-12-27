@@ -157,7 +157,51 @@ docker compose exec -it server python gokvatan_server.py --create-admin 1001 --n
   görmeyebilir (tüm istasyonlar tek adresten geliyor görünür). Bu durumda adres başına sınır tüm istasyonları
   birlikte sayar; `GOKVATAN_LIMIT_ADDRESS` yükseltilmeli veya konteyner `network_mode: host` ile çalıştırılmalıdır.
 
+### Linux hizmeti (systemd)
+
+```bash
+sudo ./deploy/linux/install-server.sh --db-url 'postgresql://gokvatan:<parola>@db-sunucu:5432/gokvatan' \
+     --cert sunucu.crt --key sunucu.key
+sudo gokvatan-sunucu --add-station OPS-01
+sudo gokvatan-sunucu --create-admin 1001 --name "Ad Soyad"
+sudo systemctl start gokvatan-server && sudo gokvatan-sunucu --healthcheck
+journalctl -u gokvatan-server -f
+```
+
+- Sunucu `gokvatan` sistem kullanıcısıyla çalışır; program `/opt/gokvatan` (root'a ait, salt okunur), veri
+  `/var/lib/gokvatan`, ayarlar `/etc/gokvatan/sunucu.env` (yalnızca root ve gokvatan okur; veritabanı parolası
+  burada), TLS anahtarı `/etc/gokvatan/tls` (yalnızca gokvatan okur).
+- Hizmet birimi (`deploy/linux/gokvatan-server.service`) sıkılaştırılmıştır: dosya sisteminin geri kalanı salt
+  okunur, ev klasörleri görünmez, ayrıcalık kazanılamaz, tüm yetkiler (capability) kaldırılmıştır
+  (`systemd-analyze security` değerlendirmesi: 3.0 OK).
+- `gokvatan-sunucu` yönetim komutu `gokvatan_server.py`'yi sunucu kullanıcısı ve ayarlarıyla çalıştırır
+  (istasyon, yönetici, yedek, doğrulama komutlarının hepsi).
+
+### Windows hizmeti
+
+[NSSM](https://nssm.cc) indirilir, ardından yönetici PowerShell'inde:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows\install-server.ps1 -Nssm C:\araclar\nssm.exe `
+    -DbUrl 'postgresql://gokvatan:<parola>@db-sunucu:5432/gokvatan' -Cert C:\kurulum\sunucu.crt -KeyFile C:\kurulum\sunucu.key
+& "C:\Program Files\GOKVATAN-Sunucu\gokvatan-sunucu.cmd" --add-station OPS-01
+& "C:\Program Files\GOKVATAN-Sunucu\gokvatan-sunucu.cmd" --create-admin 1001 --name "Ad Soyad"
+Start-Service GOKVATAN-Sunucu
+```
+
+- Hizmet `GOKVATAN-Sunucu`, **LOCAL SERVICE** hesabıyla ve otomatik başlar; çökerse 5 sn sonra yeniden başlar.
+- Ayarlar `C:\ProgramData\GOKVATAN-Sunucu\sunucu.env` dosyasındadır ve hizmet bunu `--env-file` ile okur. Hizmet
+  ortam değişkenleri kayıt defterinde diğer kullanıcılarca okunabildiği için veritabanı parolası oraya yazılmaz;
+  dosyayı yalnızca yöneticiler, SYSTEM ve hizmet hesabı okuyabilir.
+- Günlükler `C:\ProgramData\GOKVATAN-Sunucu\logs\sunucu.log` (10 MB'ta döndürülür). Güvenlik duvarında gelen
+  bağlantıya yalnızca etki alanı ve özel ağ profillerinde izin verilir.
+- `--env-file` her platformda kullanılabilir: `python gokvatan_server.py --env-file sunucu.env` (ya da
+  `GOKVATAN_ENV_FILE`). Ortamda zaten tanımlı değişkenler dosyadakilere üstün gelir.
+
 ### İstasyonu sunucuya bağlama
+
+İstasyonlar `deploy/` altındaki kurulum betikleriyle kurulur ve sunucu adresi kurulumda bilgisayar geneline
+yazılır (`docs/ISTASYON_KURULUM.md`). Elle ayar için:
 
 İstasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (oturum açmadan: `python main.py --istasyon`):
 
@@ -348,7 +392,8 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 - Veritabanı içeriği uygulama düzeyinde şifrelenmez; disk ve yedek şifrelemesi işletim sistemi araçlarıyla
   yapılır (bkz. *Veri şifreleme*).
-- Windows hizmeti ve istemci kurulum betikleri henüz yok (3. aşamada); Docker dışında sunucu komut satırından
-  veya işletim sisteminin hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.
+- Windows kurulum betikleri (istasyon ve hizmet) sözdizimi düzeyinde denetlendi; Windows üzerinde çalıştırılarak
+  doğrulanması 3.4 adımında (otomatik test) yapılacak. Linux betikleri temiz Ubuntu 24.04 konteynerinde
+  gerçek kurulumla denendi.
 - İstemci denetimi istemcinin kendi bildirimine dayanır; asıl koruma sunucu yetkisi ve istasyonun işletim
   sistemi sıkılaştırmasıdır (bkz. `docs/ISTEMCI_KORUMASI.md`).

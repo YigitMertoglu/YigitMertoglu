@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker (sunucu + PostgreSQL) (diğer adımlar sürüyor) |
+| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri (diğer adımlar sürüyor) |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
@@ -36,6 +36,25 @@ Yol haritasının 3. aşaması. Tamamlanan adımlar:
 - Yedek alındığında zamanı sunucuda tutulur (durum ekranı için).
 - Komut satırı çıktısı erken kapanan boruya gittiğinde (`--verify | head`) hata yazdırılmaz.
 - Kurulum belgesine *Docker ile kurulum* bölümü.
+
+### Hizmet ve istasyon kurulumu
+- `deploy/linux/install-server.sh` + `gokvatan-server.service`: `gokvatan` sistem kullanıcısı, salt okunur program,
+  ayrı ayar dosyası (parola yalnızca root ve gokvatan'a açık), sıkılaştırılmış systemd birimi, `gokvatan-sunucu`
+  yönetim komutu.
+- `deploy/windows/install-server.ps1`: NSSM ile Windows hizmeti (LOCAL SERVICE), kısıtlı izinli ayar dosyası,
+  günlük döndürme, güvenlik duvarı kuralı, `gokvatan-sunucu.cmd`.
+- `deploy/linux/install-client.sh`, `deploy/windows/install-client.ps1`: istasyon kurulumu; salt okunur program
+  klasörü (Windows'ta dil bağımsız SID'lerle), Python `-E -s` ile başlatma, kısayol / menü kaydı, sürüm
+  güncellemesi, kaldırma.
+- **Bilgisayar geneli istasyon ayarı** (`/etc/gokvatan/station.json`, `%ProgramData%\GOKVATAN\station.json`):
+  kurulumda yazılır, tüm kullanıcılar için geçerlidir, uygulamadan değiştirilemez. Bozuksa program açılmaz
+  (yerel moda düşüp verileri sunucudan ayırmaz).
+- Sunucu: `--env-file` / `GOKVATAN_ENV_FILE` ile ayar dosyası.
+- `python -E` ile başlatıldığında etkisiz kalan ortam değişkenleri kurcalama işareti sayılmaz.
+- Yeni belge `docs/ISTASYON_KURULUM.md`.
+- Linux betikleri temiz Ubuntu 24.04 konteynerinde gerçek kurulumla, systemd birimi `systemd-analyze verify`
+  ile denendi; Windows betikleri PowerShell ayrıştırıcısıyla denetlendi.
+- 3 yeni test.
 
 ---
 

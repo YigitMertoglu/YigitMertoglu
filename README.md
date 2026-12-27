@@ -244,7 +244,9 @@ python gokvatan_server.py --backup yedek.zip | --check-backup yedek.zip | --rest
 ```
 
 Docker ile (sunucu + PostgreSQL): `cp .env.example .env` (parolayı değiştirin), `docker compose up -d --build`;
-ayrıntı *Docker ile kurulum* bölümünde.
+ayrıntı *Docker ile kurulum* bölümünde. Hizmet olarak: `deploy/linux/install-server.sh` (systemd) veya
+`deploy/windows/install-server.ps1` (Windows hizmeti). İstasyonlar: `deploy/linux/install-client.sh`,
+`deploy/windows/install-client.ps1` — **`docs/ISTASYON_KURULUM.md`**.
 
 Her istasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (Sistem Yöneticisi veya güvenlik yetkisi) ya da
 oturum açmadan `python main.py --istasyon` ile sunucu adresi, istasyon anahtarı ve gerekirse kök sertifika
@@ -350,7 +352,8 @@ cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı 
                      görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
                      tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli
 tests/               pytest birim + entegrasyon testleri (sunucu testleri GOKVATAN_TEST_PG ile PostgreSQL'de de)
-docs/                SUNUCU_KURULUM.md (sunucu kurulumu), ISTEMCI_KORUMASI.md (istasyon sıkılaştırma),
+deploy/              linux/ (systemd, kurulum betikleri), windows/ (istasyon ve hizmet kurulumu)
+docs/                SUNUCU_KURULUM.md (sunucu kurulumu), ISTASYON_KURULUM.md, ISTEMCI_KORUMASI.md (sıkılaştırma),
                      YOL_HARITASI.md (geliştirme yol haritası)
 .vscode/             Çalıştır/hata ayıkla, görevler, test ve eklenti ayarları
 bridge.http          Köprü API'si için hazır istekler

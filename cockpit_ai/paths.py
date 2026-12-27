@@ -118,6 +118,17 @@ def station_file() -> Path:
     return config_dir() / "station.json"
 
 
+def machine_station_file() -> Path:
+    """Bilgisayar geneli istasyon ayarı (kurulum betiği yazar; kullanıcılar değiştiremez).
+    Windows: %ProgramData%\\GOKVATAN\\station.json, Linux: /etc/gokvatan/station.json."""
+    env = os.environ.get("GOKVATAN_STATION_FILE")
+    if env:
+        return Path(env)
+    if IS_WINDOWS:
+        return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "GOKVATAN" / "station.json"
+    return Path("/etc/gokvatan/station.json")
+
+
 def station_cache_dir() -> Path:
     p = data_root() / "istasyon_onbellek"
     p.mkdir(parents=True, exist_ok=True)

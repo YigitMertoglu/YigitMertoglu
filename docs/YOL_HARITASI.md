@@ -10,8 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**3.2 — Hizmet ve istemci kurulumu**: Linux systemd birimi, Windows hizmeti (NSSM), istemci kurulum betikleri
-(Linux `/opt/gokvatan`, Windows `Program Files`; salt okunur kurulum, masaüstü kısayolu).
+**3.3 — Sunucu durumu ekranı**: veritabanı, kayıt zincirleri, istasyonlar (son görülme), açık oturumlar, son yedek,
+hız sınırı engelleri; güvenlik merkezinde (sunucu modunda) ve `--status` komutunda.
 (3. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha kadar devam" talimatı uyarınca 2. aşamanın
 hemen ardından geçildi; sıra sabah değiştirilebilir.)
 
@@ -68,7 +68,7 @@ Adımlar:
 
 Adımlar:
 - [x] 3.1 Docker imajı ve docker-compose (sunucu + PostgreSQL), sağlık denetimi, kurulum belgesi
-- [ ] 3.2 Hizmet ve istemci kurulumu: systemd, Windows hizmeti, Linux / Windows istemci kurulum betikleri
+- [x] 3.2 Hizmet ve istemci kurulumu: systemd, Windows hizmeti, Linux / Windows istemci kurulum betikleri
 - [ ] 3.3 Sunucu durumu ekranı: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, hız sınırı
 - [ ] 3.4 GitHub Actions ile otomatik test (Linux + PostgreSQL, Windows), Docker derleme denetimi
 - [ ] 3.5 Belgeler, sürüm 5.2, zip
@@ -122,3 +122,8 @@ Adımlar:
   `--healthcheck`. Gerçek Docker ile denendi: derleme, iki konteyner sağlıklı, konteynerden istasyon + yönetici,
   istemciden giriş (`enforce` kipinde), hesap, kayıt zinciri, yedek + dışarıda denetim, HTTPS, yeniden oluşturma
   sonrası veriler kalıcı. 175 test (PostgreSQL ile 204).
+- 27.12.2026 — 3.2 tamam: `deploy/linux` (install-client.sh, install-server.sh, gokvatan-server.service),
+  `deploy/windows` (install-client.ps1, install-server.ps1; UTF-8 BOM + CRLF), bilgisayar geneli istasyon ayarı,
+  `--env-file`, `docs/ISTASYON_KURULUM.md`. Ubuntu 24.04 konteynerinde gerçek kurulum (istemci + sunucu, TLS,
+  istasyon / yönetici, sağlık denetimi, özet eşitliği), `systemd-analyze verify` temiz, PowerShell ayrıştırıcısı
+  temiz. Windows'ta çalıştırma 3.4'te CI ile. 178 test (PostgreSQL ile 207).

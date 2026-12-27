@@ -104,3 +104,18 @@ def test_sqlite_to_postgresql_migration(tmp_path):
     dst.reset()
     for d in (src, dst, back):
         d.close()
+
+
+def test_env_file_loading(tmp_path, monkeypatch):
+    from cockpit_ai.server.cli import load_env_file
+    f = tmp_path / "sunucu.env"
+    f.write_text("\ufeff# açıklama\n\nGOKVATAN_T1='a b'\nGOKVATAN_T2=\"postgresql://u:p=1@h/db\"\n"
+                 "GOKVATAN_T3=yerel\nbozuk satir\n", encoding="utf-8")
+    monkeypatch.setenv("GOKVATAN_T3", "ortamdaki")
+    for k in ("GOKVATAN_T1", "GOKVATAN_T2"):
+        monkeypatch.setenv(k, "x")                 # test sonunda kaldırılsın diye kayda alınır
+        monkeypatch.delenv(k)
+    assert load_env_file(str(f)) == 2
+    import os
+    assert os.environ["GOKVATAN_T1"] == "a b" and os.environ["GOKVATAN_T2"] == "postgresql://u:p=1@h/db"
+    assert os.environ["GOKVATAN_T3"] == "ortamdaki"                   # ortamda tanımlı olan korunur

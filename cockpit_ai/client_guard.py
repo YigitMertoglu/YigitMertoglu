@@ -75,7 +75,8 @@ def tamper_signs(root: Optional[Path] = None) -> list[str]:
     out: list[str] = []
     if sys.gettrace() is not None or _monitoring_active():
         out.append("debugger")
-    out += [f"env:{name}" for name in INJECT_ENV if os.environ.get(name)]
+    if not sys.flags.ignore_environment:          # `python -E` ile başlatıldıysa bu değişkenler etkisizdir
+        out += [f"env:{name}" for name in INJECT_ENV if os.environ.get(name)]
     for name in OWN_PACKAGES:
         mod = sys.modules.get(name)
         f = getattr(mod, "__file__", None)

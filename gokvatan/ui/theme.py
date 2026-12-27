@@ -118,6 +118,7 @@ def _style(root: tk.Misc) -> None:
     s.configure("TLabel", background=BG, foreground=TEXT)
     s.configure("Panel.TLabel", background=PANEL)
     s.configure("Muted.TLabel", foreground=MUTED)
+    s.configure("Caution.TLabel", foreground=CAUTION)
     s.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED)
     s.configure("Section.TLabel", foreground=MUTED, font=f["small_b"])
     s.configure("PanelSection.TLabel", background=PANEL, foreground=MUTED, font=f["small_b"])

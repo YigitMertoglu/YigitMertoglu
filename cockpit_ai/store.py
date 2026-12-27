@@ -491,6 +491,16 @@ class RemoteStore(_Base):
 
 # ================================================================= seçim
 def load_station_config() -> dict:
+    """İstasyon ayarı. Bilgisayar geneli ayar varsa o geçerlidir (`managed` = True; kullanıcı değiştiremez)."""
+    machine = paths.machine_station_file()
+    if machine.is_file():
+        try:
+            cfg = json.loads(machine.read_text("utf-8"))
+            if isinstance(cfg, dict):
+                return dict(cfg, managed=True, managed_file=str(machine))
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {"mode": "invalid", "managed": True, "managed_file": str(machine)}
     try:
         cfg = json.loads(paths.station_file().read_text("utf-8"))
         return cfg if isinstance(cfg, dict) else {}
@@ -498,8 +508,15 @@ def load_station_config() -> dict:
         return {}
 
 
+class StationManaged(PermissionError):
+    """İstasyon ayarı bilgisayar genelinde (kurulum sırasında) belirlenmiş; uygulamadan değiştirilemez."""
+
+
 def save_station_config(cfg: dict) -> None:
-    paths.write_json_atomic(paths.station_file(), cfg)
+    if paths.machine_station_file().is_file():
+        raise StationManaged(f"İstasyon ayarı bu bilgisayarda bilgi işlem birimi tarafından belirlenmiş "
+                             f"({paths.machine_station_file()}); uygulamadan değiştirilemez.")
+    paths.write_json_atomic(paths.station_file(), {k: v for k, v in cfg.items() if k not in ("managed", "managed_file")})
     reset_store()
 
 
@@ -535,11 +552,13 @@ def get_store():
         return ctx
     if _process_store is not None:
         return _process_store
-    try:
-        mtime = paths.station_file().stat().st_mtime
-    except OSError:
-        mtime = None
-    key = (str(paths.data_root()), mtime)
+    mtimes = []
+    for f in (paths.machine_station_file(), paths.station_file()):
+        try:
+            mtimes.append(f.stat().st_mtime)
+        except OSError:
+            mtimes.append(None)
+    key = (str(paths.data_root()), *mtimes)
     if _store is None or key != _store_key:
         cfg = load_station_config()
         if cfg.get("mode") == "server" and cfg.get("url") and cfg.get("key"):
