@@ -10,10 +10,11 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**3.5 — Belgeler, sürüm 5.2, zip**: PROJE_OZETI ve README güncellemesi, sürüm 5.2.0, CHANGELOG tarihlenmesi,
-zip (kendi testleriyle) ve ekran görüntüsü.
-(3. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha kadar devam" talimatı uyarınca 2. aşamanın
-hemen ardından geçildi; sıra sabah değiştirilebilir.)
+**4.1 — Mimari belgesi** (`docs/MIMARI.md`): bileşenler, veri akışı, güven sınırları, kurulum görünümleri
+(tek istasyon, merkezi sunucu, Docker), dış bağımlılıklar.
+(3. aşama 28.12.2026'da tamamlandı, sürüm 5.2. 4. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha
+kadar devam" talimatı uyarınca geçildi; bu aşama yalnızca belge ve ölçümdür, sertifikasyonun kendisi değildir.
+Kapsam sivil havacılıktır. Sıra sabah değiştirilebilir.)
 
 ---
 
@@ -71,12 +72,22 @@ Adımlar:
 - [x] 3.2 Hizmet ve istemci kurulumu: systemd, Windows hizmeti, Linux / Windows istemci kurulum betikleri
 - [x] 3.3 Sunucu durumu ekranı: veritabanı, kayıt zincirleri, istasyonlar, oturumlar, son yedek, hız sınırı
 - [x] 3.4 GitHub Actions ile otomatik test (Linux + PostgreSQL, Windows), Docker derleme denetimi
-- [ ] 3.5 Belgeler, sürüm 5.2, zip
+- [x] 3.5 Belgeler, sürüm 5.2, zip
 - Kayıt arşivleme (eski kayıtların zincir kanıtıyla dışa aktarılması) bu aşamanın dışında bırakıldı: kayıt
   silmek zincir doğrulamasını değiştirir, ayrı tasarım gerektirir.
 
-## 4. aşama — Sertifikasyona hazırlık belgeleri (sonra)
-- Gereksinim izlenebilirlik tablosu, mimari belgesi, tehdit modeli, test kapsamı raporu
+## 4. aşama — Sertifikasyona hazırlık belgeleri (hedef sürüm 5.3)
+
+Sertifikasyonun kendisi (kurum / otorite denetimi) bu projenin dışındadır; bu aşama denetçinin isteyeceği
+belgeleri ve ölçümleri hazırlar. Kapsam sivil havacılık yazılımıdır.
+
+Adımlar:
+- [ ] 4.1 Mimari belgesi: bileşenler, veri akışı, güven sınırları, kurulum görünümleri
+- [ ] 4.2 Tehdit modeli (STRIDE): güven sınırı başına tehditler, karşı önlemler (kod + test), kalan riskler
+- [ ] 4.3 Gereksinim izlenebilirlik tablosu: gereksinim → kod → test; tablodaki testlerin varlığı otomatik
+      testte denetlenir
+- [ ] 4.4 Test kapsamı raporu: coverage ölçümü otomatik testte, paket bazında rapor, kapsanmayan kritik yollar
+- [ ] 4.5 Belgeler, sürüm 5.3, zip
 
 ---
 
@@ -134,3 +145,5 @@ Adımlar:
   testler + istasyon / NSSM hizmeti kurulumu, oturum, durdurma, kaldırma; Linux systemd kurulumu; program özeti
   Windows = Linux; docker compose). Otomatik testin bulduğu 6 hata giderildi (CHANGELOG 5.2). Son çalışma tüm
   işlerde başarılı. Actions sonuçları ve iş günlükleri bu oturumdan `gh api` ile okunabiliyor.
+- 28.12.2026 — 3.5 tamam: sürüm 5.2.0; CHANGELOG (güncelleme notu), PROJE_OZETI, README, ISTEMCI_KORUMASI.
+  182 test (PostgreSQL ile 211). Zip: `GOKVATAN_v5.2.zip` (depoya eklenmedi). 3. aşama tamamlandı.

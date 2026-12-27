@@ -48,6 +48,11 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   hesap silme, politika değişikliği ikinci yetkilinin onayıyla), sunucu yedeği (`--backup / --restore`,
   SQLite → PostgreSQL geçişi), istemci denetimi (en düşük sürüm, program özeti, kurcalama işaretleri; çekirdek
   sürücüsü yok, işletim sistemi sıkılaştırma rehberi).
+- **v5.2**: Kurulum ve işletme. Docker imajı ve docker compose (sunucu + PostgreSQL); Linux (systemd) ve Windows
+  (NSSM hizmeti) sunucu kurulum betikleri; Linux ve Windows istasyon kurulum betikleri (salt okunur program,
+  bilgisayar geneli istasyon ayarı); güvenlik merkezinde *Sunucu durumu* sekmesi ve `--status`; GitHub Actions
+  ile her gönderimde Linux, Windows ve Docker üzerinde otomatik test (kurulum betikleri gerçek makinelerde
+  kurulup kaldırılır).
 
 ## 3. Teknoloji
 
@@ -58,7 +63,9 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   sunucuyla standart kütüphane (`urllib`) üzerinden konuşur.
 - E-posta bildirimi standart kütüphane `smtplib` ile kurumun kendi e-posta sunucusu üzerinden gönderilir.
 - `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
-- Testler **pytest** (174 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+- Testler **pytest** (182 test; `GOKVATAN_TEST_PG` ile sunucu testleri PostgreSQL'de de çalışır, 211).
+  **GitHub Actions** (`.github/workflows/test.yml`) her gönderimde Linux (3.11 / 3.12 / 3.13 + PostgreSQL),
+  Windows (testler + kurulum betikleri), Linux systemd kurulumu ve docker compose işlerini çalıştırır. Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
   Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
 
 ## 4. Klasör yapısı
@@ -79,7 +86,10 @@ avionics/               Havacılık hesap çekirdeği
 cockpit_ai/             Erişim, güvenlik ve veri katmanı
   store.py              Veri deposu: LocalStore (dosya) / RemoteStore (sunucu, çevrimdışı kuyruk)
   server/               Merkezi sunucu: db (ServerDB, ServerStore), app (FastAPI v2 uçları),
-                        rules (yetki kuralları), cli (komut satırı), ServerThread (testler için)
+                        rules (yetki kuralları), cli (komut satırı), limits (giriş hız sınırı),
+                        backup (yedek / geri yükleme), clientcheck (istemci denetimi),
+                        status (sunucu durumu), ServerThread (testler için)
+  client_guard.py       İstemci sürümü, program özeti, kurcalama işaretleri (sunucuya girişte bildirilir)
   notify.py             E-posta olay bildirimi: kurallar, SMTP, tekrar engelleme, onay, üst kademeye iletme
   permissions.py        İzinler (PERMISSIONS) ve roller (ROLES)
   accounts.py           Hesaplar, PBKDF2 PIN, kilitlenme, PIN ömrü, çevrimdışı doğrulama
@@ -107,8 +117,15 @@ gokvatan/               Uygulama
   ui/                   theme, mainwindow (kabuk + konsol), overview, scope (harita), records, security,
                         handover, station, notifications, sms, notam, printing, dialogs, safety
 tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_gokvatan, test_security,
-                        test_server, test_handover, test_notify, test_sms,
-                        test_notam, test_printing)
+                        test_server, test_handover, test_notify, test_sms, test_notam, test_printing,
+                        test_foureyes, test_backup, test_client_guard, test_intro)
+deploy/linux/           install-client.sh (/opt/gokvatan), install-server.sh (/opt/gokvatan-sunucu,
+                        gokvatan-sunucu yönetim komutu), gokvatan-server.service (sıkılaştırılmış systemd)
+deploy/windows/         install-client.ps1 (Program Files\GOKVATAN), install-server.ps1 (NSSM hizmeti,
+                        LOCAL SERVICE, gokvatan-sunucu.cmd); UTF-8 BOM + CRLF
+Dockerfile, docker-compose.yml, .env.example   Sunucu imajı ve sunucu + PostgreSQL
+.github/workflows/      test.yml (otomatik test); .github/scripts/ kurulum denetim betikleri
+docs/                   SUNUCU_KURULUM, ISTASYON_KURULUM, ISTEMCI_KORUMASI, YOL_HARITASI
 .vscode/                Çalıştırma / hata ayıklama / görev / test ayarları
 ```
 
@@ -191,7 +208,13 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
   - `server/backup.py`: zip (manifest + dosya özetleri + zincir başları), yalnızca boş veritabanına geri yükleme.
   - `server/clientcheck.py` + `cockpit_ai/client_guard.py`: girişte `client` = sürüm, program özeti, işaretler;
     `GOKVATAN_MIN_CLIENT` (426), `GOKVATAN_CLIENT_CHECK` report/enforce/off (403 `client`), `CLIENT_INTEGRITY`.
-- Kurulum belgeleri: `docs/SUNUCU_KURULUM.md`, `docs/ISTEMCI_KORUMASI.md`.
+- 5.2 işletme: `server/status.py` (`collect`, `render`, `warnings`) → `GET /v2/admin/status` (`security.manage`,
+  `?verify=true` tüm zincirler) ve `--status`; güvenlik merkezinde *Sunucu durumu* sekmesi (yalnızca sunucu
+  modunda). `--env-file` / `GOKVATAN_ENV_FILE` (Windows hizmeti parolayı kayıt defterine değil dosyaya yazar),
+  `--create-admin --pin-stdin`. **Bilgisayar geneli istasyon ayarı** `/etc/gokvatan/station.json` veya
+  `%ProgramData%\GOKVATAN\station.json` (`GOKVATAN_STATION_FILE` ile değişir): varsa kullanıcı ayarına üstün
+  gelir, uygulamadan değiştirilemez, bozuksa program açılmaz.
+- Kurulum belgeleri: `docs/SUNUCU_KURULUM.md`, `docs/ISTASYON_KURULUM.md`, `docs/ISTEMCI_KORUMASI.md`.
 
 ## 7. Çalıştırma
 
@@ -205,6 +228,9 @@ python gokvatan_server.py --add-station OPS-01          # sunucu: istasyon anaht
 python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"
 python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key   # ayrıntı: docs/SUNUCU_KURULUM.md
 python main.py --istasyon                               # istasyonu sunucuya bağla
+python gokvatan_server.py --status                      # sunucu durumu
+cp .env.example .env && docker compose up -d --build    # Docker ile sunucu + PostgreSQL
+sudo ./deploy/linux/install-server.sh --cert s.crt --key s.key    # Linux hizmeti; Windows: deploy\windows\*.ps1
 ```
 
 VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını seçin.
@@ -223,14 +249,17 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
   kontrol edilir. PBKDF2 gibi yavaş işlemler arayüzü dondurmamak için iş parçacığında yapılır.
 - **Git**: dal `claude/modest-hopper-ca0zy5`; pull request yalnızca istenirse. Oluşturulan zip dosyaları depoya
   eklenmez.
+- **Otomatik test**: her gönderimden sonra GitHub Actions sonucu denetlenir (`gh api
+  repos/YigitMertoglu/YigitMertoglu/actions/runs?per_page=1`, iş günlükleri `actions/jobs/<id>/logs`). Windows
+  betikleri UTF-8 BOM + CRLF ile kaydedilir; metin dosyaları her platformda LF (`.gitattributes`).
 
 ## 9. Sonraki adım fikirleri
 
-1. **Windows kurulum paketi**: PyInstaller ile tek `.exe` / kurulum sihirbazı (Python kurmadan çalıştırma).
-2. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
-3. **İkinci onay (dört göz ilkesi)**: rol değişikliği, güvenlik politikası, uçuş planı silme gibi kritik
-   işlemlerde ikinci yetkilinin PIN onayı (yol haritası 2. aşama).
+1. **Yol haritası 4. aşama**: sertifikasyona hazırlık belgeleri (gereksinim izlenebilirlik tablosu, mimari
+   belgesi, tehdit modeli, test kapsamı raporu) — `docs/YOL_HARITASI.md`.
+2. **Windows kurulum paketi**: Python kurmadan çalışan imzalı kurulum (MSI); WDAC / AppLocker için yayıncı kuralı.
+3. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
 4. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
 5. **Kapı ve apron planlama**: park pozisyonu atama, çakışma kontrolü, yer hizmetleri ile koordinasyon.
-6. SMS bildirimi (kurum bir SMS sağlayıcısıyla anlaşırsa `notify.py` içine ikinci kanal olarak eklenir).
-7. Sunucu tarafında yedekleme / dışa aktarma ve istasyon bazlı yetki (ör. kule istasyonundan yalnızca kule rolü).
+6. İstasyon bazlı yetki (ör. kule istasyonundan yalnızca kule rolü) ve kayıt arşivleme (zincir kanıtıyla).
+7. SMS bildirimi (kurum bir SMS sağlayıcısıyla anlaşırsa `notify.py` içine ikinci kanal olarak eklenir).

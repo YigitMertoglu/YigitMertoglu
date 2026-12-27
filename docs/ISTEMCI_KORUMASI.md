@@ -68,7 +68,9 @@ tekrar denemeler giriş hız sınırına takılır.
 ### Ortak ilkeler
 
 1. Program, personelin yazamadığı bir klasöre kurulur (Windows: `C:\Program Files\GOKVATAN`, Linux:
-   `/opt/gokvatan`, sahibi root / Administrators, diğerlerine yalnızca okuma ve çalıştırma).
+   `/opt/gokvatan`, sahibi root / Administrators, diğerlerine yalnızca okuma ve çalıştırma). Kurulum betikleri
+   (`deploy/windows/install-client.ps1`, `deploy/linux/install-client.sh`; `docs/ISTASYON_KURULUM.md`) bunu,
+   Python'un `-E -s` ile başlatılmasını ve personelin değiştiremediği bilgisayar geneli istasyon ayarını yapar.
 2. Personel hesapları **yönetici olmayan** standart hesaplardır.
 3. Veri klasörü (`GOKVATAN_HOME`) programdan ayrıdır; personel yalnızca buraya yazabilir.
 4. Python yorumlayıcısı da yalnızca okunur bir klasördedir; personelin `pip install` yapması engellenir.

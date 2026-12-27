@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.2 | geliştiriliyor | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
+| 5.2 | 28.12.2026 | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 27.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
@@ -20,9 +20,20 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 ---
 
-## 5.2 — Kurulum ve işletme (geliştiriliyor)
+## 5.2 — Kurulum ve işletme (28.12.2026)
 
-Yol haritasının 3. aşaması. Tamamlanan adımlar:
+Yol haritasının 3. aşaması: sunucunun ve istasyonların kurumda kurulabilir, işletilebilir ve her değişiklikte
+otomatik denenir hale gelmesi. 182 test (PostgreSQL ile 211); her gönderimde Linux, Windows ve Docker üzerinde
+otomatik test.
+
+**Güncelleme notu (5.1 → 5.2)**: veritabanı şeması değişmedi; sunucu ve istemciler doğrudan güncellenir.
+- 5.1'de sunucu elle kurulduysa (komut satırından çalıştırma) değişiklik gerekmez; kurulum betiklerine geçmek
+  isteğe bağlıdır.
+- Linux kurulum betiği sunucuyu `/opt/gokvatan-sunucu` altına kurar (istasyon kurulumu `/opt/gokvatan`). Bu
+  sürümün geliştirme ara sürümüyle `/opt/gokvatan` altına sunucu kurulduysa betik yeniden çalıştırılır ve eski
+  `/opt/gokvatan` klasörü kaldırılır; veri (`/var/lib/gokvatan`) ve ayarlar (`/etc/gokvatan`) yerinde kalır.
+- İstemci denetimi `enforce` kipindeyse: Windows ve Linux kurulumlarının program özeti artık aynıdır (metin
+  dosyaları her platformda LF); sunucu kendi özetini kendiliğinden onaylar.
 
 ### Docker ile kurulum
 - `Dockerfile`: python:3.12-slim tabanlı sunucu imajı; yetkisiz kullanıcı (uid 10001), salt okunur program

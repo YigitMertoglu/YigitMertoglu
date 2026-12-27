@@ -1,4 +1,4 @@
-# GÖKVATAN v5.0 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.2 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
 
@@ -12,7 +12,9 @@ PIN onaylı **vardiya devir teslimi**, v4.4 ile kritik olaylarda **e-posta bildi
 dayalı **Emniyet Yönetim Sistemi** (olay bildirimi, risk matrisi, düzeltici faaliyet, emniyet göstergeleri),
 v4.6 ile **NOTAM içe aktarma** ve **otomatik yazdırma** (ağ → USB → kaydet) eklenmiştir. v5.0 ile merkezi sunucu
 yeniden yazılmıştır: PIN doğrulama, oturum, yetki ve kayıt sahipliği artık **sunucuda** denetlenir
-(FastAPI + PostgreSQL). Sürümler arası değişiklikler için `CHANGELOG.md`,
+(FastAPI + PostgreSQL). v5.1 ile giriş hız sınırı, dört göz ilkesi, sunucu yedeği ve istemci denetimi; v5.2 ile
+Docker, Linux / Windows hizmet ve istasyon kurulum betikleri, sunucu durumu ekranı ve her değişiklikte Linux,
+Windows ve Docker üzerinde otomatik test eklenmiştir. Sürümler arası değişiklikler için `CHANGELOG.md`,
 projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
