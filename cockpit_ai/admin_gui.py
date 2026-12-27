@@ -9,11 +9,12 @@ import tkinter as tk
 import tkinter.messagebox as mb
 from datetime import datetime
 from tkinter import ttk
-from typing import Callable
+from typing import Callable, Optional
 
 from gokvatan.ui import theme as T
 
-from .accounts import AccountError, AccountStore
+from .accounts import AccountError, AccountStore, CosignRequired
+from .policy import SecurityPolicy
 from .permissions import PERMISSIONS, ROLES, Actor, require
 from .sessions import SessionRegistry
 
@@ -53,6 +54,74 @@ class AccountForm(T.Dialog):
             self.msg.configure(text=str(ex))
             return
         self.close()
+
+
+class CosignDialog(T.Dialog):
+    """Dört göz ilkesi: ikinci yetkili sicil numarası ve PIN'i ile işlemi onaylar.
+
+    PIN bu pencerede yalnızca işleme eklenir; doğrulamayı yerel modda istasyon, sunucu modunda sunucu yapar.
+    """
+
+    def __init__(self, parent, what: str, summary: str, note: str = ""):
+        super().__init__(parent, "İkinci yetkili onayı",
+                         f"{what} dört göz ilkesi gereği ikinci bir yetkilinin onayını gerektirir. Onaylayan "
+                         "personel işlemi yapan kişiden farklı olmalı ve aynı yetkiye sahip olmalıdır.",
+                         modal=True, resizable=False)
+        self.result: Optional[dict] = None
+        self._prev_grab = self.grab_current()
+        ttk.Label(self.body, text="İşlem", style="Muted.TLabel").grid(row=0, column=0, sticky="nw", padx=(0, 12), pady=3)
+        ttk.Label(self.body, text=summary, style="Value.TLabel", wraplength=340, justify="left").grid(
+            row=0, column=1, sticky="w", pady=3)
+        self.e_id = ttk.Entry(self.body, width=24)
+        self.e_pin = ttk.Entry(self.body, width=24, show="•")
+        for r, (label, w) in enumerate([("Onaylayan sicil no", self.e_id), ("PIN", self.e_pin)], start=1):
+            ttk.Label(self.body, text=label, style="Muted.TLabel").grid(row=r, column=0, sticky="w", padx=(0, 12), pady=3)
+            w.grid(row=r, column=1, sticky="w", pady=3)
+        self.msg = ttk.Label(self.body, text=note, foreground=T.WARNING, wraplength=340)
+        self.msg.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.add_button("Vazgeç", self.close)
+        self.add_button("Onayla", self._ok, "primary")
+        self.bind("<Return>", lambda _e: self._ok())
+        self.show()
+        self.e_id.focus_set()
+        self.wait_window(self)
+
+    def _ok(self) -> None:
+        sid, pin = self.e_id.get().strip(), self.e_pin.get()
+        if not sid or not pin:
+            self.msg.configure(text="Sicil numarası ve PIN girilmelidir.")
+            return
+        self.result = {"staff_id": sid, "pin": pin}
+        self.close()
+
+    def close(self) -> None:
+        prev = self._prev_grab
+        super().close()
+        if prev is not None:
+            try:
+                if prev.winfo_exists():
+                    prev.grab_set()
+            except tk.TclError:
+                pass
+
+
+def run_with_cosign(parent, what: str, summary: str, fn: Callable[[Optional[dict]], object]) -> bool:
+    """fn(cosign) çalıştırır. Dört göz ilkesi açıksa önce ikinci yetkili onayı alınır; sunucu onay isterse
+    (ilke bu arada açılmış olabilir) pencere yeniden açılır. Vazgeçilirse False."""
+    cosign = None
+    if SecurityPolicy.load().four_eyes:
+        cosign = CosignDialog(parent, what, summary).result
+        if cosign is None:
+            return False
+    try:
+        fn(cosign)
+        return True
+    except CosignRequired as ex:
+        cosign = CosignDialog(parent, what, summary, note=str(ex)).result
+        if cosign is None:
+            return False
+        fn(cosign)
+        return True
 
 
 class PermissionMatrix(ttk.Frame):
@@ -217,11 +286,16 @@ class PersonnelPanel(ttk.Frame):
         sid = self._sel()
         if sid:
             def ok(v):
-                self.store.set_role(sid, v["role"], by=self.by)
+                acc = self.store.accounts.get(sid)
+                summary = f"{sid} {acc.full_name if acc else ''}: {ROLES[acc.role][0] if acc else '?'} → " \
+                          f"{ROLES[v['role']][0]}"
+                if not run_with_cosign(form, "Rol değişikliği", summary,
+                                       lambda c: self.store.set_role(sid, v["role"], by=self.by, cosign=c)):
+                    raise AccountError("İkinci yetkili onayı verilmedi; rol değiştirilmedi.")
                 self.sessions.revoke_user(sid, self.by, "Rol değişikliği: yeniden giriş gerekli")
                 self._done()
-            AccountForm(self, f"Rol değiştir — {sid}", [("role", "Yeni rol", "role")], ok,
-                        "Personelin açık oturumları sonlandırılır; yeni yetkiler bir sonraki girişte geçerli olur.")
+            form = AccountForm(self, f"Rol değiştir — {sid}", [("role", "Yeni rol", "role")], ok,
+                               "Personelin açık oturumları sonlandırılır; yeni yetkiler bir sonraki girişte geçerli olur.")
 
     def email(self) -> None:
         sid = self._sel()
@@ -273,7 +347,11 @@ class PersonnelPanel(ttk.Frame):
             return
         if mb.askyesno("Hesabı sil", f"{sid} hesabı kalıcı olarak silinsin mi?\n\nGeçmiş kayıtlar denetim için saklanır.",
                        parent=self):
+            acc = self.store.accounts.get(sid)
+            summary = f"{sid} {acc.full_name if acc else ''} ({ROLES[acc.role][0] if acc else '?'}) hesabının silinmesi"
+
             def fn():
-                self.store.delete(sid, by=self.by)
-                self.sessions.revoke_user(sid, self.by, "Hesap silindi")
+                if run_with_cosign(self, "Hesap silme", summary,
+                                   lambda c: self.store.delete(sid, by=self.by, cosign=c)):
+                    self.sessions.revoke_user(sid, self.by, "Hesap silindi")
             self._guard(fn)

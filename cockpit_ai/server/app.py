@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import notify as notify_mod
-from ..accounts import AccountError, AccountStore
+from ..accounts import AccountError, AccountStore, CosignRequired
 from ..permissions import ROLES, Actor, AuthorizationError, require
 from ..policy import PolicyError, SecurityPolicy, station_context
 from ..sessions import SessionRegistry
@@ -68,6 +68,8 @@ class Who:
         with use_store(ServerStore(self.db, self.station, self.staff)), station_context(self.station):
             try:
                 yield
+            except CosignRequired as ex:
+                raise ApiError(428, str(ex), "cosign") from None
             except AccountError as ex:
                 raise ApiError(400, str(ex), "account") from None
             except AuthorizationError as ex:
@@ -193,8 +195,19 @@ class ActiveIn(BaseModel):
     active: bool
 
 
+class CosignIn(BaseModel):
+    """Dört göz ilkesi: işlemi onaylayan ikinci yetkili."""
+    staff_id: str = Field(max_length=16)
+    pin: str = Field(max_length=12)
+
+
 class RoleIn(BaseModel):
     role: str = Field(max_length=20)
+    cosign: Optional[CosignIn] = None
+
+
+class DeleteIn(BaseModel):
+    cosign: Optional[CosignIn] = None
 
 
 class EmailIn(BaseModel):
@@ -219,6 +232,11 @@ class MailTestIn(BaseModel):
 class DocIn(BaseModel):
     data: dict
     version: str | int = 0
+    cosign: Optional[CosignIn] = None
+
+
+def _cosign(c: Optional[CosignIn]) -> Optional[dict]:
+    return c.model_dump() if c else None
 
 
 def actor_json(a: Actor, acc: Optional[dict] = None) -> dict:
@@ -495,7 +513,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
         if body.role not in ROLES:
             raise ApiError(400, f"Geçersiz rol: {body.role}", "invalid")
         with w.domain():
-            AccountStore().set_role(staff_id, body.role, by=me.staff_id)
+            AccountStore().set_role(staff_id, body.role, by=me.staff_id, cosign=_cosign(body.cosign))
         return {"ok": True}
 
     @app.post("/v2/accounts/{staff_id}/email")
@@ -509,9 +527,13 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
 
     @app.delete("/v2/accounts/{staff_id}")
     def account_delete(staff_id: str, w: Who = Depends(who)):
+        return account_delete_post(staff_id, DeleteIn(), w)
+
+    @app.post("/v2/accounts/{staff_id}/delete")
+    def account_delete_post(staff_id: str, body: DeleteIn, w: Who = Depends(who)):
         me = w.need("admin.users")
         with w.domain():
-            AccountStore().delete(staff_id, by=me.staff_id)
+            AccountStore().delete(staff_id, by=me.staff_id, cosign=_cosign(body.cosign))
         db.close_tokens(staff_id=staff_id, reason="deleted")
         return {"ok": True}
 
@@ -538,6 +560,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
         w.need(*rules.DOC_WRITE.get(name, {"admin.users"}))
         data = body.data
         old, _ = db.get_doc(name)
+        approved = None
         with w.domain():
             if name == "policy":
                 from dataclasses import asdict
@@ -548,13 +571,15 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
                     raise ApiError(400, "Geçersiz politika.", "invalid") from None
                 pol.validate()
                 data = asdict(pol)
+                if data != asdict(SecurityPolicy.load()):
+                    approved = pol.check_change(SecurityPolicy.load(), w.staff, _cosign(body.cosign))
             elif name == "notify":
                 data = notify_mod.validate_rules(data)
         try:
             ver = db.put_doc(name, data, body.version, by=w.staff)
         except DocConflict:
             raise ApiError(409, "Belge başka bir istasyonda değiştirildi.", "conflict") from None
-        _doc_audit(w, name, old or {}, data)
+        _doc_audit(w, name, old or {}, data, approved)
         return {"version": ver}
 
     # ------------------------------------------------------------ e-posta bildirimi
@@ -603,7 +628,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
                             str(d.get("body", ""))[:3000], str(d.get("ref", ""))[:80], actor, extra)
         return {"queued": True, "event": ev}
 
-    def _doc_audit(w: Who, name: str, old: dict, new: dict) -> None:
+    def _doc_audit(w: Who, name: str, old: dict, new: dict, approved: Optional[str] = None) -> None:
         """Politika ve bildirim kuralı değişikliği sunucuda kayda geçer (istemci bu kaydı atlayamaz)."""
         st = ServerStore(db, w.station, w.staff)
         ts = datetime.now().isoformat(timespec="seconds")
@@ -611,6 +636,8 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             base = SecurityPolicy()
             diff = {k: f"{old.get(k, getattr(base, k, None))} -> {v}" for k, v in new.items()
                     if old.get(k, getattr(base, k, None)) != v}
+            if diff and approved:
+                diff["approved_by"] = approved
             if diff:
                 st.append("audit", {"ts": ts, "actor": w.staff, "event": "POLICY_CHANGE", "details": diff})
         elif name == "notify":

@@ -25,6 +25,7 @@ v5.0 ile bütün güvenlik kararları **sunucuda** verilir:
 | Kayıt zinciri (hash) ve doğrulaması | Sunucu |
 | Politika ve bildirim kuralı değişikliği kaydı | Sunucu |
 | E-posta bildirimi: alıcılar, gönderim, üst kademeye iletme | Sunucu (SMTP ayarı ve parolası yalnızca sunucuda) |
+| Dört göz ilkesi (rol, hesap silme, politika için ikinci yetkili onayı) | Sunucu (onay yoksa HTTP 428) |
 
 İstemciye PIN özeti gönderilmez. İstemcinin bilgisayarı ele geçirilse bile, istasyon anahtarıyla
 yönetici hesabı oluşturulamaz, başkası adına kayıt yazılamaz, başkalarının denetim kayıtları okunamaz.
@@ -257,6 +258,6 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 ## 9. Bilinen sınırlar (2. aşamada ele alınacak)
 
-- Kritik işlemler için dört göz ilkesi ve veritabanı şifreleme henüz yok.
+- Veritabanı şifreleme henüz yok (disk şifreleme önerilir; 2. aşamada rehber eklenecek).
 - Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
   hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.

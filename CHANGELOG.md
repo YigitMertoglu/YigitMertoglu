@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda (diğer adımlar sürüyor) |
+| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi (diğer adımlar sürüyor) |
 | 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
@@ -45,6 +45,18 @@ Yol haritasının 2. aşaması. Tamamlanan adımlar:
 - Sunucu süreci istasyon ayarını hiçbir zaman kullanmaz (sunucu bilgisayarı aynı zamanda istasyon olduğunda
   kendine bağlanma hatası giderildi).
 - 6 yeni test (toplam 159; PostgreSQL ile 185).
+
+### Dört göz ilkesi
+- Yeni politika ayarı (*Erişim politikası → Kritik işlemler*): açıkken rol değişikliği, hesap silme ve erişim
+  politikası değişikliği aynı yetkiye sahip ikinci bir personelin sicil + PIN onayıyla yapılır. Onaylayan
+  işlemi yapandan farklı olmalıdır; denetim kaydına `approved_by` olarak yazılır. Onay PIN'i doğrulaması normal
+  PIN doğrulaması gibi sayılır (`PIN_VERIFY`, amaç `cosign`; hatalı denemeler hesabı kilitleyebilir).
+- İlkeyi açmak için politika yetkisine sahip en az iki aktif personel gerekir; kapatmak da onay ister.
+- Merkezi sunucu modunda kural sunucuda uygulanır: onaysız istek HTTP 428 alır, istemci onay penceresini açar.
+  Eski hesap silme ucu ve genel belge ucu da ilkeyi atlayamaz.
+- Arayüz: *İkinci yetkili onayı* penceresi (işlem özeti, onaylayan sicil, PIN).
+- Giriş ve kilit ekranında, pencerenin kendi zamanlayıcısı içinde kapanmasından doğan Tk hatası giderildi.
+- 5 yeni test (toplam 164; PostgreSQL ile 191).
 
 ---
 

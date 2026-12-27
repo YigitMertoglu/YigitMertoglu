@@ -653,3 +653,38 @@ def test_process_store_fallback(tmp_path):
         set_process_station("")
     assert isinstance(st.get_store(), LocalStore)
     db.close()
+
+
+# ================================================================= dört göz ilkesi (sunucuda)
+def test_four_eyes_enforced_on_server(server, tmp_path):
+    from cockpit_ai.accounts import CosignRequired
+    db, url = server
+    A2 = ("1002", "Burak Şen", "admin", "915273")
+    ars, adm = _setup(tmp_path, db, url, A2, ATC, CYBER)
+    data, ver = ars.get("policy")
+    with st.use_store(ars):
+        SecurityPolicy(four_eyes=True).save(ADMIN[0])
+    assert ars.get("policy")[0]["four_eyes"] is True
+    with pytest.raises(CosignRequired):
+        adm.set_role(ATC[0], "admin", by=ADMIN[0])
+    with pytest.raises(AccountError, match="farklı"):
+        adm.set_role(ATC[0], "admin", by=ADMIN[0], cosign={"staff_id": ADMIN[0], "pin": ADMIN[3]})
+    adm.set_role(ATC[0], "ground", by=ADMIN[0], cosign={"staff_id": A2[0], "pin": A2[3]})
+    ev = [r for r in db.all_rows("audit") if r["event"] == "ROLE_CHANGE"][-1]
+    assert ev["by"] == ADMIN[0] and ev["details"]["approved_by"] == A2[0] and ev["station"] == "OPS-01"
+    with pytest.raises(CosignRequired):
+        adm.delete(ATC[0], by=ADMIN[0])
+    with pytest.raises(st.CosignNeeded):                 # eski uç da ilkeyi atlayamaz (HTTP 428)
+        adm.store.call("DELETE", f"/v2/accounts/{ATC[0]}")
+    adm.delete(ATC[0], by=ADMIN[0], cosign={"staff_id": A2[0], "pin": A2[3]})
+    assert ATC[0] not in AccountStore(store=ars).accounts
+    crs, _ = _login(tmp_path, db, url, "SOC-01", CYBER)
+    data, ver = crs.get("policy")
+    with pytest.raises(st.CosignNeeded):                 # genel belge ucu da onaysız politika yazmaz
+        crs.put("policy", dict(data, max_failed=4), ver)
+    with st.use_store(crs):
+        with pytest.raises(CosignRequired):
+            SecurityPolicy(**dict(data, max_failed=4)).save(CYBER[0])
+        SecurityPolicy(**dict(data, max_failed=4)).save(CYBER[0], cosign={"staff_id": ADMIN[0], "pin": ADMIN[3]})
+    ch = [r for r in db.all_rows("audit") if r["event"] == "POLICY_CHANGE"][-1]
+    assert ch["by"] == CYBER[0] and ch["details"]["approved_by"] == ADMIN[0]

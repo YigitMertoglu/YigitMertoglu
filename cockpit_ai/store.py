@@ -67,6 +67,10 @@ class LoginRequired(StoreError):
     """Bu işlem için oturum açılmış olmalı."""
 
 
+class CosignNeeded(StoreError):
+    """Sunucu: işlem dört göz ilkesi gereği ikinci yetkilinin onayını bekliyor (HTTP 428)."""
+
+
 class CredentialsError(StoreError):
     """Sicil no / PIN sunucuda doğrulanamadı (mesaj kullanıcıya gösterilir)."""
 
@@ -304,6 +308,8 @@ class RemoteStore(_Base):
                 raise SessionLost(msg, self.session_lost) from None
             if (ex.code == 401 and code == "credentials") or ex.code == 429:
                 raise CredentialsError(msg) from None
+            if ex.code == 428:
+                raise CosignNeeded(msg) from None
             if ex.code == 401:
                 raise LoginRequired(msg) from None
             if ex.code == 403:
@@ -375,10 +381,13 @@ class RemoteStore(_Base):
             paths.write_json_atomic(self._cache_doc(name), out["data"])
         return out.get("data"), str(out.get("version", ""))
 
-    def put(self, name: str, data: dict, ver: str) -> str:
+    def put(self, name: str, data: dict, ver: str, cosign: Optional[dict] = None) -> str:
         if ver == "cevrimdisi":
             raise Offline(self.last_error or "Sunucu çevrimdışı")
-        out = self._req("PUT", f"/v2/doc/{name}", {"data": data, "version": ver or 0})
+        body = {"data": data, "version": ver or 0}
+        if cosign:
+            body["cosign"] = cosign
+        out = self._req("PUT", f"/v2/doc/{name}", body)
         paths.write_json_atomic(self._cache_doc(name), data)
         return str(out["version"])
 

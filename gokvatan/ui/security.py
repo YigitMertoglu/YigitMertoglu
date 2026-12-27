@@ -20,7 +20,7 @@ from tkinter import ttk
 
 from cockpit_ai import bridge, integrity, threats
 from cockpit_ai.accounts import AccountError, AccountStore
-from cockpit_ai.admin_gui import PermissionMatrix
+from cockpit_ai.admin_gui import PermissionMatrix, run_with_cosign
 from cockpit_ai.audit import AuditLog
 from cockpit_ai.comms import CommsLog
 from cockpit_ai.firewall import DENY_TEXT, ENDPOINTS, FirewallConfig, FirewallError
@@ -429,6 +429,11 @@ class PolicyTab(_Tab):
             ttk.Label(grid, text=f"{lo}–{hi}", style="Muted.TLabel", font=T.FONTS["small"]).grid(row=r, column=2, sticky="w",
                                                                                                   padx=(8, 0))
             self.sp[key] = sp
+        T.section(form, "Kritik işlemler").pack(fill="x", pady=(16, 6))
+        self.v_four = tk.BooleanVar(value=False)
+        self.cb_four = ttk.Checkbutton(form, text="Dört göz ilkesi: rol değişikliği, hesap silme ve politika değişikliği "
+                                                  "ikinci yetkilinin onayıyla", variable=self.v_four)
+        self.cb_four.pack(anchor="w")
         T.section(form, "İstasyon kısıtı").pack(fill="x", pady=(16, 6))
         ttk.Label(form, text="Oturum açılabilecek istasyonlar (boş = tüm istasyonlar).\nSatır başına bir bilgisayar adı.",
                   style="Muted.TLabel", justify="left").pack(anchor="w")
@@ -458,17 +463,21 @@ class PolicyTab(_Tab):
             "çalışmaya devam eder, kilit PIN ile açılır.", "",
             "Azami oturum süresi: aşıldığında oturum kapatılır ve yeniden giriş istenir.", "",
             "Mesai dışı saatler: bu aralıktaki girişler tehdit analizinde işaretlenir.", "",
+            "Dört göz ilkesi: açıkken rol değişikliği, hesap silme ve bu politikanın değiştirilmesi, aynı yetkiye "
+            "sahip ikinci bir personelin sicil ve PIN onayıyla yapılır; onaylayan kayda geçer. Açmak için bu yetkiye "
+            "sahip en az iki aktif personel gerekir.", "",
             "İstasyon kısıtı: listede olmayan bilgisayarlardan giriş reddedilir ve yüksek önem bulgusu üretilir.",
             ("Kendinizi dışarıda bırakmamak için, bu istasyon listede değilse kayıt reddedilir.", "warn")])
         t.pack(fill="both", expand=True)
         if not self.manage:
-            for b in (self.b_save, self.b_add):
+            for b in (self.b_save, self.b_add, self.cb_four):
                 b.state(["disabled"])
 
     def refresh(self) -> None:
         pol = SecurityPolicy.load()
         for k, sp in self.sp.items():
             sp.set(getattr(pol, k))
+        self.v_four.set(pol.four_eyes)
         T.write_lines(self.hosts, pol.workstation_allowlist)
         self.hosts.configure(state="normal" if self.manage else "disabled")
 
@@ -485,7 +494,7 @@ class PolicyTab(_Tab):
         except ValueError:
             mb.showerror("Geçersiz değer", "Tüm alanlar tam sayı olmalı.", parent=self)
             return
-        pol = SecurityPolicy(**vals, workstation_allowlist=self.hosts.get("1.0", "end").split())
+        pol = SecurityPolicy(**vals, four_eyes=self.v_four.get(), workstation_allowlist=self.hosts.get("1.0", "end").split())
         try:
             pol.validate()
         except PolicyError as ex:
@@ -495,11 +504,39 @@ class PolicyTab(_Tab):
             mb.showerror("Kaydedilemedi", f"Bu istasyon ({this_station()}) izin listesinde değil. Kaydedilirse bu "
                                           "bilgisayardan giriş yapılamaz.", parent=self)
             return
-        diff = pol.save(self.app.actor_id, AuditLog())
+        out: dict = {}
+        old = SecurityPolicy.load()
+        changed = [k for k in vars(pol) if getattr(pol, k) != getattr(old, k)]
+        if not changed:
+            mb.showinfo("Erişim politikası", "Değişiklik yok.", parent=self)
+            return
+        summary = "Erişim politikası: " + ", ".join(self._label(k) for k in changed)
+        try:
+            if not run_with_cosign(self, "Erişim politikası değişikliği", summary,
+                                   lambda c: out.update(diff=pol.save(self.app.actor_id, AuditLog(), cosign=c))):
+                return
+        except (PolicyError, AccountError) as ex:
+            mb.showerror("Kaydedilemedi", str(ex), parent=self)
+            return
+        diff = out.get("diff") or {}
         mb.showinfo("Erişim politikası", "Değişiklikler kaydedildi:\n\n" + "\n".join(
-            f"{LIMITS.get(k, (0, 0, 'İstasyon izin listesi'))[2]}: {a} → {b}" for k, (a, b) in diff.items())
+            f"{self._label(k)}: {self._fmt(a)} → {self._fmt(b)}" for k, (a, b) in diff.items())
             if diff else "Değişiklik yok.", parent=self)
         self.refresh()
+
+    @staticmethod
+    def _label(key: str) -> str:
+        if key in LIMITS:
+            return LIMITS[key][2]
+        return {"four_eyes": "Dört göz ilkesi", "workstation_allowlist": "İstasyon izin listesi"}.get(key, key)
+
+    @staticmethod
+    def _fmt(v) -> str:
+        if isinstance(v, bool):
+            return "açık" if v else "kapalı"
+        if isinstance(v, list):
+            return ", ".join(v) or "—"
+        return str(v)
 
 
 # ================================================================= bütünlük

@@ -111,13 +111,14 @@ class CockpitLogin(tk.Toplevel):
             self.msg.configure(text="Sicil numarası ve PIN girilmelidir.")
             return
         self.btn.configure(state="disabled", text="Doğrulanıyor…")
+        host = self.master          # pencere geri çağrı sırasında kapanacağı için zamanlayıcı ana pencerede kurulur
 
         def work():
             try:
                 actor, err = self.store.authenticate(sid, pin), None
             except AccountError as ex:
                 actor, err = None, str(ex)
-            self.after(0, lambda: self._after_login(actor, err))
+            host.after(0, lambda: self._after_login(actor, err))
 
         threading.Thread(target=work, daemon=True).start()   # PBKDF2 arayüzü dondurmasın
 
@@ -243,6 +244,7 @@ class LockOverlay(tk.Frame):
         if not pin:
             return
         self.btn.configure(state="disabled")
+        host = self.root            # kilit ekranı geri çağrı sırasında kapanır; zamanlayıcı ana pencerede kurulur
 
         def work():
             try:
@@ -251,7 +253,7 @@ class LockOverlay(tk.Frame):
                 err = None
             except AccountError as ex:
                 err = str(ex)
-            self.after(0, lambda: self._done(err))
+            host.after(0, lambda: self._done(err))
 
         threading.Thread(target=work, daemon=True).start()
 

@@ -78,6 +78,7 @@ class SecurityPolicy:
     off_hours_start: int = 22
     off_hours_end: int = 6
     offline_login_hours: int = 12
+    four_eyes: bool = False             # kritik işlemlerde ikinci yetkilinin onayı (dört göz ilkesi)
     workstation_allowlist: list = field(default_factory=list)
 
     # ------------------------------------------------------------ dosya
@@ -110,6 +111,8 @@ class SecurityPolicy:
             v = getattr(self, name)
             if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
                 raise PolicyError(f"{label}: {lo}–{hi} aralığında tam sayı olmalı.")
+        if not isinstance(self.four_eyes, bool):
+            raise PolicyError("Dört göz ilkesi açık / kapalı olmalı.")
         clean = []
         for h in self.workstation_allowlist:
             h = str(h).strip()
@@ -121,26 +124,56 @@ class SecurityPolicy:
                 clean.append(h)
         self.workstation_allowlist = clean
 
-    def save(self, by: str, audit=None, path: Optional[Path] = None) -> dict:
-        """Kaydeder ve değişen alanları {alan: [eski, yeni]} olarak döndürür."""
+    def save(self, by: str, audit=None, path: Optional[Path] = None, cosign: Optional[dict] = None) -> dict:
+        """Kaydeder ve değişen alanları {alan: [eski, yeni]} olarak döndürür.
+        Dört göz ilkesi açıksa cosign = {"staff_id", "pin"} ikinci yetkilinin onayıdır."""
         self.validate()
         old = SecurityPolicy.load(path)
         diff = {k: [getattr(old, k), v] for k, v in asdict(self).items() if getattr(old, k) != v}
+        if not diff:
+            return diff
         if path:
             paths.write_json_atomic(Path(path), asdict(self))
+            approved = None
         else:
-            from .store import Offline, StoreError, get_store
+            from .store import CosignNeeded, Offline, StoreError, get_store
+            store = get_store()
+            remote = getattr(store, "api", 0) >= 2
+            approved = None if remote else self.check_change(old, by, cosign)
             try:
-                get_store().update("policy", lambda _old: asdict(self))
+                if remote:                                  # sunucu doğrular, onayı denetler ve kayda geçirir
+                    _data, ver = store.get("policy")
+                    store.put("policy", asdict(self), ver, cosign=cosign)
+                    audit = None
+                else:
+                    store.update("policy", lambda _old: asdict(self))
+            except CosignNeeded as ex:
+                from .accounts import CosignRequired
+                raise CosignRequired(str(ex)) from None
             except Offline:
                 raise PolicyError("Merkezi sunucuya ulaşılamıyor; politika bağlantı gelince değiştirilebilir.") from None
             except StoreError as ex:
                 raise PolicyError(str(ex)) from None
-            if getattr(get_store(), "api", 0) >= 2:
-                audit = None          # sunucu modunda değişikliği sunucu kaydeder (POLICY_CHANGE)
-        if audit is not None and diff:
-            audit.write(by, "POLICY_CHANGE", {k: f"{a} -> {b}" for k, (a, b) in diff.items()})
+        if audit is not None:
+            details = {k: f"{a} -> {b}" for k, (a, b) in diff.items()}
+            if approved:
+                details["approved_by"] = approved
+            audit.write(by, "POLICY_CHANGE", details)
         return diff
+
+    def check_change(self, old: "SecurityPolicy", by: str, cosign: Optional[dict]) -> Optional[str]:
+        """Politika değişikliği kuralları (yerel modda istasyonda, sunucu modunda sunucuda uygulanır):
+        dört göz ilkesi açıkken ikinci yetkili onayı; ilkeyi açarken yeterli yetkili personel."""
+        from .accounts import AccountStore
+        accounts = AccountStore()
+        if self.four_eyes and not old.four_eyes:
+            n = sum(1 for a in accounts.accounts.values() if a.active and a.actor().can("security.manage"))
+            if n < 2:
+                raise PolicyError("Dört göz ilkesi için erişim politikası yetkisine sahip en az iki aktif personel "
+                                  "gerekir; aksi halde politika bir daha değiştirilemez.")
+        if old.four_eyes:
+            return accounts.check_cosign(cosign, by, "security.manage", "Erişim politikası değişikliği", policy=old)
+        return None
 
     # ------------------------------------------------------------ kurallar
     def station_allowed(self, host: str) -> bool:

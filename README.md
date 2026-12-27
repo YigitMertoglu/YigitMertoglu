@@ -211,6 +211,14 @@ zincirli kayda yazılır (değiştirilemez), denetim kaydına `HANDOVER_SIGNED` 
 - **Program bütünlüğü**: program dosyalarının SHA-256 taban çizgisi; değişen / eklenen / silinen dosyaların tespiti.
 - Tüm değişiklikler eski → yeni değerleriyle denetim kaydına yazılır.
 
+### Dört göz ilkesi
+*Güvenlik operasyon merkezi → Erişim politikası → Kritik işlemler* bölümünden açılır. Açıkken **rol değişikliği**,
+**hesap silme** ve **erişim politikası değişikliği**, aynı yetkiye sahip ikinci bir personelin sicil numarası ve
+PIN'i ile onaylanmadan yapılamaz. Onaylayan kişi işlemi yapandan farklı olmalıdır; onaylayan denetim kaydına
+(`approved_by`) yazılır, hatalı onay PIN'i normal giriş gibi sayılır ve hesabı kilitleyebilir. İlkeyi açmak için
+politika yetkisine sahip en az iki aktif personel gerekir (aksi halde politika bir daha değiştirilemezdi);
+ilkeyi kapatmak da onay ister. Merkezi sunucu modunda kural sunucuda uygulanır.
+
 ### Oturum güvenliği
 Her oturum istasyon adıyla kaydedilir ve 15 sn'de bir doğrulanır; uzaktan sonlandırılan veya süresi dolan oturum
 kapanır. Belirlenen süre işlem yapılmazsa ekran kilitlenir (Ctrl+L ile elle de kilitlenir); kilitliyken menü ve

@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Optional
 
 from .audit import AuditLog
-from .store import (Conflict, CredentialsError, Forbidden, LocalStore, LoginRequired, Offline, Rejected, SessionLost,
-                    StationDenied, StoreError, get_store)
+from .store import (Conflict, CosignNeeded, CredentialsError, Forbidden, LocalStore, LoginRequired, Offline, Rejected,
+                    SessionLost, StationDenied, StoreError, get_store)
 from .permissions import ROLES, Actor
 from .policy import DEFAULT_LOCK_SECONDS, DEFAULT_MAX_FAILED, SecurityPolicy, this_station
 
@@ -40,6 +40,10 @@ def _now() -> str:
 
 class AccountError(ValueError):
     pass
+
+
+class CosignRequired(AccountError):
+    """Dört göz ilkesi: işlem ikinci yetkilinin onayını gerektirir (onay verilmedi)."""
 
 
 def _hash_pin(pin: str, salt: bytes, iterations: int = ITERATIONS) -> str:
@@ -346,13 +350,33 @@ class AccountStore:
         self._txn(fn)
         self.audit.write(by, "ACCOUNT_UNLOCK", {"staff_id": staff_id})
 
-    def set_role(self, staff_id: str, role: str, by: str) -> None:
+    def check_cosign(self, cosign: Optional[dict], requester: str, perm: str, what: str,
+                     policy: Optional[SecurityPolicy] = None) -> Optional[str]:
+        """Dört göz ilkesi: ilke açıksa ikinci yetkiliyi (farklı kişi, aynı yetki, doğru PIN) doğrular ve
+        sicilini döndürür; ilke kapalıysa None. Yerel modda istasyonda, sunucu modunda sunucuda çalışır."""
+        pol = policy or self.policy()
+        if not pol.four_eyes:
+            return None
+        sid = str((cosign or {}).get("staff_id", "")).strip()
+        pin = str((cosign or {}).get("pin", ""))
+        if not sid or not pin:
+            raise CosignRequired(f"{what} dört göz ilkesi gereği ikinci bir yetkilinin onayını gerektirir.")
+        if sid == requester:
+            raise AccountError("Onay, işlemi yapan personelden farklı bir yetkili tarafından verilmelidir.")
+        actor = self.authenticate(sid, pin, purpose="cosign")
+        if not actor.can(perm):
+            raise AccountError(f"{sid} sicilli personelin bu işlemi onaylama yetkisi yok.")
+        return sid
+
+    def set_role(self, staff_id: str, role: str, by: str, cosign: Optional[dict] = None) -> None:
         if role not in ROLES:
             raise AccountError(f"Geçersiz rol: {role}")
         if self.remote:
-            self._call("POST", f"/v2/accounts/{staff_id}/role", {"role": role})
+            self._call("POST", f"/v2/accounts/{staff_id}/role", {"role": role, "cosign": cosign})
             self._forget_offline(staff_id)
             return self._load()
+        self._get(staff_id)
+        approved = self.check_cosign(cosign, by, "admin.users", "Rol değişikliği")
 
         def fn():
             acc = self._get(staff_id)
@@ -361,13 +385,18 @@ class AccountStore:
             old, acc.role = acc.role, role
             return old
         old = self._txn(fn)
-        self.audit.write(by, "ROLE_CHANGE", {"staff_id": staff_id, "from": old, "to": role})
+        details = {"staff_id": staff_id, "from": old, "to": role}
+        if approved:
+            details["approved_by"] = approved
+        self.audit.write(by, "ROLE_CHANGE", details)
 
-    def delete(self, staff_id: str, by: str) -> None:
+    def delete(self, staff_id: str, by: str, cosign: Optional[dict] = None) -> None:
         if self.remote:
-            self._call("DELETE", f"/v2/accounts/{staff_id}")
+            self._call("POST", f"/v2/accounts/{staff_id}/delete", {"cosign": cosign})
             self._forget_offline(staff_id)
             return self._load()
+        self._get(staff_id)
+        approved = self.check_cosign(cosign, by, "admin.users", "Hesap silme")
 
         def fn():
             acc = self._get(staff_id)
@@ -375,7 +404,7 @@ class AccountStore:
                 raise AccountError("Son yönetici silinemez.")
             del self.accounts[staff_id]
         self._txn(fn)
-        self.audit.write(by, "ACCOUNT_DELETE", {"staff_id": staff_id})
+        self.audit.write(by, "ACCOUNT_DELETE", dict({"staff_id": staff_id}, **({"approved_by": approved} if approved else {})))
 
     def set_email(self, staff_id: str, email: str, by: str) -> None:
         email = email.strip()
@@ -418,6 +447,8 @@ class AccountStore:
                                "Bilgi güvenliği birimine başvurun.") from None
         except SessionLost:
             raise AccountError("Oturumunuz sunucuda sonlandırılmış; yeniden oturum açın.") from None
+        except CosignNeeded as ex:
+            raise CosignRequired(str(ex)) from None
         except (CredentialsError, Rejected, Forbidden, LoginRequired, Conflict) as ex:
             raise AccountError(str(ex)) from None
         except StoreError as ex:
