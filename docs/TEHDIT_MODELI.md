@@ -1,0 +1,117 @@
+# GÖKVATAN — Tehdit modeli
+
+Sürüm 5.3 (geliştiriliyor) itibarıyla geçerlidir. Yöntem: **STRIDE**, `docs/MIMARI.md` bölüm 5'teki güven
+sınırları (G1–G7) üzerinde. Her tehdit için karşı önlem (kod), onu doğrulayan test ve kalan risk verilmiştir.
+Kapsam sivil havacılık yazılımıdır.
+
+STRIDE: **S** kimlik sahteciliği · **T** kurcalama · **R** inkâr · **I** bilgi sızması · **D** hizmet dışı
+bırakma · **E** yetki yükseltme.
+
+Test başvuruları `tests/dosya.py::test_adi` biçimindedir; `tests/test_traceability.py` bu belgede geçen her test
+adının gerçekten var olduğunu otomatik testte denetler. `CI:` ile başlayanlar `.github/scripts/` altındaki,
+gerçek makinelerde çalışan kurulum denetimleridir.
+
+## Varlıklar
+
+| Varlık | Neden değerli |
+|---|---|
+| Personel PIN'leri ve oturum jetonları | Personel adına işlem yapmayı sağlar |
+| Denetim ve operasyon kayıtları (zincirli) | Olay sonrası inceleme ve sorumluluk için kanıt |
+| Emniyet bildirimleri (anonim olabilir) | Bildirenin korunması emniyet kültürünün temelidir |
+| Hesaplar, roller, erişim politikası | Kimin ne yapabileceğini belirler |
+| İstasyon anahtarları | Sunucuya hangi bilgisayarın bağlanabileceğini belirler |
+| Sunucu gizlileri (veritabanı parolası, TLS anahtarı, SMTP parolası) | Tüm verilere veya kimliğe erişim |
+| Program dosyaları | Değiştirilirse uyarılar, kayıtlar ve hesaplar güvenilmez olur |
+
+## G1 — Personel ↔ istasyon programı
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G1-1 | T | Personel program dosyalarını değiştirir (uyarıyı kapatma, kaydı atlama) | Salt okunur kurulum (`deploy/*/install-client.*`); program bütünlük taban çizgisi (`cockpit_ai/integrity.py`); girişte program özeti bildirimi ve sunucuda `enforce` (`client_guard.py`, `server/clientcheck.py`) | `tests/test_client_guard.py::test_tampered_client_reported_then_enforced`, `tests/test_security.py::test_integrity_baseline_detects_changes`, CI: `windows-kurulum.ps1` (izinler), `linux-kurulum.sh` | Yerel yönetici her denetimi aşabilir. Program özeti istemcinin kendi bildirimidir: değiştirilmiş bir istemci beklenen özeti bildirebilir; bu bir **işarettir, kanıt değildir**. Asıl önlem, yetkinin sunucuda olması ve işletim sistemi uygulama denetimidir (`docs/ISTEMCI_KORUMASI.md`) |
+| G1-2 | T, E | Ortam değişkeniyle (PYTHONPATH, sitecustomize, kullanıcı site klasörü) koda müdahale | Kısayollar `pythonw -E -s` ile başlatır; ortam işaretleri girişte bildirilir | `tests/test_client_guard.py::test_tamper_signs`, `tests/test_client_guard.py::test_python_e_flag_silences_env_signs` | Yönetici yetkisi olmayan personel için düşük |
+| G1-3 | S, T | İstasyon ayarı değiştirilip sahte sunucuya yönlendirilir (PIN toplama) | Bilgisayar geneli istasyon ayarı yalnızca yöneticiye yazılabilir, kullanıcı ayarına üstün gelir, bozuksa program açılmaz; TLS kök sertifikası ayarda sabittir | `tests/test_client_guard.py::test_machine_wide_station_config`, CI: `windows-kurulum.ps1` (station.json izinleri) | Bilgisayar geneli ayar kurulmamışsa kullanıcı ayarı kullanılır; kurumsal kurulumda betik kullanılmalı |
+| G1-4 | I | Personel yetkisi olmayan kayıtları görür | Okuma kapsamı sunucuda (`server/rules.py`: tümü / kendi / hiç) | `tests/test_server.py::test_read_scope_own_vs_all`, `tests/test_security.py::test_only_admin_reads_all_comms`, `tests/test_sms.py::test_submit_validation_and_visibility` | — |
+| G1-5 | E | Arayüz atlatılarak yetkisiz işlem yapılır | Tüm yetki denetimleri sunucuda (`require`, `rules`); arayüzdeki gizleme yalnızca kolaylık | `tests/test_server.py::test_documents_guarded_on_server`, `tests/test_server.py::test_role_change_applies_immediately`, `tests/test_cockpit_ai.py::test_rbac_least_privilege`, `tests/test_security.py::test_admin_has_every_permission_and_roles_are_known` | — |
+| G1-6 | I | Çevrimdışı giriş doğrulayıcısı istasyon diskinden alınıp çevrimdışı kaba kuvvetle PIN bulunur | Doğrulayıcı PBKDF2-HMAC-SHA256 (200 000 tur, rastgele tuz), yalnızca o istasyonda son girişten sonra politikadaki süre kadar geçerli; rol değişince / hesap kapatılınca silinir; politika ile kapatılabilir (`offline_login_hours = 0`) | `tests/test_server.py::test_offline_login_and_unlock`, `tests/test_server.py::test_offline_login_disabled_by_policy`, `tests/test_server.py::test_old_cache_with_pin_hashes_is_sanitized` | **6 haneli PIN çevrimdışı saatler içinde bulunabilir.** Dosya kullanıcı profilindedir: personel başına ayrı işletim sistemi hesabı şarttır. Ortak işletim sistemi hesabı kullanılan istasyonlarda çevrimdışı giriş kapatılmalı (`offline_login_hours = 0`) |
+| G1-7 | R | Personel yaptığı işlemi inkâr eder | Zincirli denetim kaydı; `by` ve `station` sunucuda yazılır | `tests/test_server.py::test_records_cannot_be_forged`, `tests/test_cockpit_ai.py::test_audit_chain_detects_tampering` | PIN paylaşılırsa kayıt kişiyi değil PIN'i kanıtlar; kurum kuralı gerekir |
+
+## G2 — İstasyon ↔ ağ ↔ sunucu
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G2-1 | S | Tanımsız bilgisayar istasyon gibi bağlanır | 32 baytlık rastgele istasyon anahtarı, veritabanında özetle; ağ adresi başına geçersiz anahtar sınırı | `tests/test_server.py::test_health_and_bad_station_key`, `tests/test_server.py::test_address_and_station_key_rate_limit` | İstasyon anahtarı o istasyonun kullanıcılarınca okunabilir (program kullanıcı olarak çalışır); anahtar kişiyi değil bilgisayarı tanıtır, personel işlemleri ayrıca PIN / jeton ister |
+| G2-2 | S | Çevrimiçi PIN tahmini | Hesap kilidi sunucuda; istasyon ve ağ adresi başına hız sınırı (429 + Retry-After); zayıf PIN reddi | `tests/test_server.py::test_lockout_is_server_side`, `tests/test_server.py::test_station_login_rate_limit`, `tests/test_cockpit_ai.py::test_weak_pins_rejected`, `tests/test_cockpit_ai.py::test_lockout_after_failed_attempts` | Hız sınırı sayaçları süreç belleğindedir: yeniden başlatmada sıfırlanır, çok süreçli kurulumda paylaşılmaz. Hesap kilidi, bir hesabı geçici olarak kilitletmek için kötüye kullanılabilir (süreli kilit, yönetici açabilir) |
+| G2-3 | S | Ele geçirilen oturum jetonu kullanılır | Jeton istasyona bağlı (anahtar da gerekir), veritabanında özetle; oturum uzaktan sonlandırılabilir; azami oturum süresi; **jetonun kendi azami ömrü** (5.3) | `tests/test_server.py::test_token_bound_to_station`, `tests/test_server.py::test_session_open_heartbeat_revoke`, `tests/test_server.py::test_token_expires_even_without_session`, `tests/test_server.py::test_disabled_account_loses_access`, `tests/test_security.py::test_session_expiry` | Aynı istasyonda, süre içinde, jeton ve anahtar birlikte çalınırsa kullanılabilir (bellekten okuma yerel yönetici gerektirir) |
+| G2-4 | T | Başka personel adına kayıt veya zincir alanlarını göndererek sahte kayıt | Sunucu `prev`, `hash`, `by`, `station` alanlarını yok sayar, kendisi yazar; zincir başı kilitlenerek eklenir | `tests/test_server.py::test_records_cannot_be_forged`, `tests/test_server.py::test_station_only_and_login_required`, `tests/test_server.py::test_concurrent_appends_keep_chain` | — |
+| G2-5 | T | İki istasyonun eşzamanlı değişikliği birbirini ezer | Sürüm numaralı belgeler; uyuşmazlıkta 409 / `Conflict`; `update()` yeniden okur | `tests/test_server.py::test_document_version_conflict` | — |
+| G2-6 | I | Ağ dinlenerek PIN ve jeton ele geçirilir | TLS (kurumun kök sertifikası ayarda); TLS kapalıysa sunucu açılışta uyarır, *Sunucu durumu* sekmesi kırmızı gösterir, istasyon ayarında http için onay istenir | CI: `linux-kurulum.sh` (TLS ile oturum), `tests/test_server.py::test_admin_status_shows_blocks_and_requires_permission` (TLS uyarısı) | TLS zorunlu değildir (kapalı test ağı için); üretimde açılmalı |
+| G2-7 | I | Hesap belgesinden PIN özeti veya personel e-postaları sızar | Hesap belgesi istemciye PIN özeti olmadan gider; e-postalar yetkisiz görüntüleyene maskeli | `tests/test_server.py::test_bootstrap_login_and_sanitized_accounts`, `tests/test_server.py::test_staff_emails_masked_for_non_admins`, `tests/test_notify.py::test_email_field_validated_and_masked_in_audit` | — |
+| G2-8 | I | Anonim emniyet bildiriminin sahibi ortaya çıkar | Anonim kayıtta `by` ve `station` yazılmaz; bildirim e-postası da anonim kalır | `tests/test_server.py::test_anonymous_safety_report`, `tests/test_server.py::test_anonymous_safety_notification_stays_anonymous`, `tests/test_sms.py::test_anonymous_report_has_no_identity` | Sunucu erişim günlüğü (Uvicorn) istek adresini tutar; günlüğe erişim sınırlı olmalı. Metnin içeriği kimliği ele verebilir |
+| G2-9 | D | Giriş seliyle sunucu veya hesaplar yorulur | Hız sınırı; sayaç belleği sınırlı (50 000 anahtar) | `tests/test_server.py::test_failure_limiter_window_and_block` | Kimliği doğrulanmış istekler için genel istek sınırı yok; gerekirse önüne ters vekil sunucu |
+| G2-10 | D | Çok büyük istek gövdesiyle bellek tüketilir | 2 MB sınırı; `Content-Length` yoksa (parçalı aktarım) gövde okunurken sayılır ve kesilir (5.3) | `tests/test_server.py::test_chunked_body_is_limited` | — |
+| G2-11 | E | Rol yükseltme veya kritik değişiklik tek kişiyle yapılır | Dört göz ilkesi (rol, hesap silme, politika); son yönetici korunur | `tests/test_foureyes.py::test_role_change_needs_second_admin`, `tests/test_foureyes.py::test_delete_and_policy_change_need_cosign`, `tests/test_server.py::test_four_eyes_enforced_on_server`, `tests/test_cockpit_ai.py::test_last_admin_protected` | İlke varsayılan olarak kapalıdır; kurum açmalı |
+| G2-12 | E | Eski veya değiştirilmiş istemciyle bilinen hata kullanılır | En düşük istemci sürümü (426); `enforce` kipinde onaysız özet reddedilir | `tests/test_client_guard.py::test_outdated_client_cannot_log_in`, `tests/test_client_guard.py::test_tampered_client_reported_then_enforced` | Bkz. G1-1 (özet bir işarettir) |
+| G2-13 | S, R | Çevrimdışı kuyruk üzerinden başka personel adına kayıt | Kuyruktan gelen kayıt `offline` işaretlenir; oturum son 7 günde aynı istasyonda aynı personele ait değilse `by` yazılmaz, `unverified` eklenir; başka aktör adına yazım reddedilir | `tests/test_server.py::test_offline_spool_marks_records` | İstasyon anahtarını okuyabilen ve bir meslektaşın o istasyondaki oturum kimliğini bilen kişi, o meslektaş adına `offline` işaretli kayıt oluşturabilir. `offline` kayıtlar daha düşük güvenceyle değerlendirilmeli |
+
+## G3 — Sunucu süreci ↔ işletim sistemi
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G3-1 | E | Sunucu süreci ele geçirilirse bilgisayarın tamamı ele geçer | Yetkisiz hizmet hesabı (Linux `gokvatan`, Windows LOCAL SERVICE, Docker uid 10001); sıkılaştırılmış systemd birimi; Docker'da salt okunur kök, `cap_drop: ALL`, `no-new-privileges` | CI: `linux-kurulum.sh` (`systemd-analyze security`, hizmet kullanıcısı), `docker-kurulum.sh` (uid, salt okunur kök), `windows-kurulum.ps1` (hizmet hesabı) | Windows'ta systemd düzeyinde sandbox yok; LOCAL SERVICE en düşük yerleşik hesaptır |
+| G3-2 | I | Sunucu gizlileri (veritabanı parolası, TLS anahtarı) okunur | `sunucu.env` ve TLS anahtarı yalnızca yönetici ve hizmet hesabına okunur (Linux 640 root:gokvatan; Windows ACL) | CI: `windows-kurulum.ps1` (sunucu.env izinleri), `linux-kurulum.sh` | Bilgisayarın yöneticisi her zaman okuyabilir |
+| G3-3 | T | Hizmet hesabıyla program dosyaları değiştirilir | Program dosyaları root / Administrators'a ait; hizmet hesabı yalnızca okur ve çalıştırır | CI: `windows-kurulum.ps1`, `linux-kurulum.sh` | — |
+| G3-4 | D | Hizmet çöker veya durdurulamaz | systemd `Restart=on-failure`, NSSM yeniden başlatma; süreli durdurma, takılırsa süreç ağacı sonlandırılır | CI: `windows-kurulum.ps1` (durdurma), `linux-kurulum.sh` | — |
+
+## G4 — Sunucu ↔ veritabanı
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G4-1 | T | Kayıt değiştirilir veya silinir | Hash zinciri ve zincir başı; doğrulama sunucu durumu ekranında ve `--status` ile; sondan silme zincir başıyla yakalanır | `tests/test_server.py::test_server_detects_tampering`, `tests/test_cockpit_ai.py::test_audit_chain_detects_deletion`, `tests/test_cockpit_ai.py::test_audit_chain_detects_tampering` | **Veritabanına yazma yetkisi olan biri zinciri baştan tutarlı biçimde yeniden hesaplayabilir** (zincir başı da veritabanındadır). Bunu yakalamak için dış çapa gerekir: yedeklerin `manifest.json` dosyası zincir başlarını içerir; yedekler başka bir bilgisayarda değiştirilemez biçimde saklanmalı ve zincir başları düzenli karşılaştırılmalı |
+| G4-2 | I | Veritabanı veya yedek sızar | İstasyon anahtarları ve jetonlar yalnızca özetle; PIN'ler PBKDF2 | `tests/test_server.py::test_bootstrap_login_and_sanitized_accounts` | Kayıt içerikleri (görüşme, emniyet bildirimi) açık metindir: disk / veritabanı şifreleme ve yedek şifreleme rehberi `docs/SUNUCU_KURULUM.md` |
+| G4-3 | T | Kurcalanmış yedek geri yüklenir | Manifestteki dosya özetleri ve zincirler doğrulanır; yalnızca boş veritabanına geri yükleme; bozuk zincir yedeğe alınmaz | `tests/test_backup.py::test_tampered_backup_is_rejected`, `tests/test_backup.py::test_broken_chain_is_not_backed_up`, `tests/test_backup.py::test_backup_and_restore_roundtrip` | Manifest de değiştirilip tüm özetler yeniden hesaplanırsa yakalanmaz; yedeğin kendisi korunmalı (G4-1) |
+
+## G5 — Sunucu ↔ SMTP
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G5-1 | I | SMTP parolası sızar | Parola yalnızca sunucuda; istemciye hiç gönderilmez (`password_set` bilgisi döner) | `tests/test_notify.py::test_smtp_password_kept_and_auth_error` | Şifresiz kip (yalnızca iç ağ testi) seçilebilir |
+| G5-2 | S | Sahte uyarı e-postası | — | — | Kurumun e-posta altyapısının sorumluluğu (SPF, DKIM, DMARC); kapsam dışı |
+| G5-3 | D | E-posta gönderilemez | Gönderim sonucu kayda yazılır; onaylanmayan bildirim üst kademeye iletilir; uygulama içi bildirim kutusu e-postadan bağımsızdır | `tests/test_notify.py::test_send_failure_is_recorded`, `tests/test_notify.py::test_escalation_after_timeout` | — |
+
+## G6 — İstasyon ↔ dış veri
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G6-1 | T | METAR / rüzgar verisi yanlış veya sahte | HTTPS ile bilinen kaynaklar; çözümleme hataya dayanıklı; yalnızca karar desteği, elle giriş mümkün | `tests/test_avionics.py::test_parse_metar_full`, `tests/test_avionics.py::test_parse_metar_us_units` | Veri imzalı değildir; operasyonel karar onaylı kaynaklardan verilir (README notu) |
+| G6-2 | D | Dış servis erişilemez | Program bu veriler olmadan çalışır; zaman aşımı kısa, istek iş parçacığında | — (arayüz ekran testlerinde dış servis kapalıyken çalışma görüldü) | — |
+
+## G7 — Köprü (127.0.0.1) ↔ yerel araçlar
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G7-1 | S | Yerel bir süreç köprüyü yetkisiz kullanır | Yalnızca 127.0.0.1; `X-Bridge-Token` sabit zamanlı karşılaştırma; IP izin listesi, istek sınırı, acil kilit; anahtar yenilenebilir | `tests/test_cockpit_ai.py::test_bridge_health_and_auth`, `tests/test_security.py::test_firewall_rules`, `tests/test_security.py::test_bridge_token_rotation_and_lockdown` | Aynı işletim sistemi kullanıcısıyla çalışan her süreç anahtar dosyasını okuyabilir; köprü aynı kullanıcının süreçlerine güvenir |
+| G7-2 | D | Büyük istekle köprü yorulur | 64 KB gövde sınırı, istek sınırı | `tests/test_security.py::test_firewall_rules` | — |
+
+## Genel: tedarik zinciri ve işletme
+
+| No | Tehdit | Durum | Öneri |
+|---|---|---|---|
+| X-1 | Bağımlılık paketlerinden kötü amaçlı kod | Paketler PyPI'dan sürüm alt sınırıyla kurulur; özet sabitlemesi yok | Üretimde kurum içi paket aynası ve `pip install --require-hashes` |
+| X-2 | Docker taban imajı değişir | `python:3.12-slim`, `postgres:16-alpine` etiketle | Üretimde özet (digest) ile sabitleme, imaj taraması |
+| X-3 | GitHub Actions eylemleri değişir | Eylemler ana sürüm etiketiyle (`@v4`, `@v5`) | Commit özetiyle sabitleme |
+| X-4 | Saat kayması (oturum süreleri, kayıt zamanları) | Sunucu kendi saatini kullanır | Sunucu ve istasyonlarda NTP |
+| X-5 | Günlüklerde gizli bilgi | Uvicorn erişim günlüğü yol ve adres tutar; PIN ve jeton başlıkta / gövdede, günlüğe yazılmaz | Günlük klasörüne erişim yalnızca yönetici |
+
+## Bu çalışmada bulunan ve giderilen hatalar (5.3)
+
+1. **Oturuma bağlanmamış jetonun süresi dolmuyordu** (G2-3). Düzeltme: jetonun kendi azami ömrü.
+2. **Parçalı aktarımda gövde sınırı atlanıyordu** (G2-10): kimliği doğrulanmamış bellek tüketme. Düzeltme:
+   gövde okunurken sayılır.
+3. **Belge sürüm çakışması test edilmiyordu** (G2-5). Test eklendi; davranış doğruydu.
+
+İlk ikisi için önce hatanın var olduğunu gösteren test yazıldı, düzeltmeden sonra geçtiği görüldü.
+
+## Gözden geçirme
+
+Bu belge her sürümde, yeni bir uç, yeni bir kayıt türü veya yeni bir kurulum biçimi eklendiğinde güncellenir.
+Kalan riskler kurumun bilgi güvenliği birimince kabul edilmeli veya ek önlemle kapatılmalıdır.

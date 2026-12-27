@@ -29,6 +29,10 @@ otorite denetimi) bu projenin dışındadır.
 ### Belgeler
 - `docs/MIMARI.md`: bileşenler, veri modeli ve sunucu şeması, ana akışlar (oturum açma, kayıt ekleme, çevrimdışı,
   dört göz, bildirim), güven sınırları, yapılandırma, kurulum görünümleri, dış bağımlılıklar.
+- `docs/TEHDIT_MODELI.md`: güven sınırı başına STRIDE (G1–G7 ve tedarik zinciri); her tehdit için karşı önlem,
+  doğrulayan test ve kalan risk. Kalan riskler açıkça yazıldı (ör. çevrimdışı doğrulayıcının kaba kuvvete açık
+  olması, veritabanı yöneticisinin zinciri baştan hesaplayabilmesi, hız sınırının süreç başına olması).
+- Belge sürüm çakışması için test eklendi (`test_document_version_conflict`).
 
 ### Güvenlik düzeltmesi
 - **Oturuma bağlanmamış sunucu jetonunun süresi dolmuyordu.** Girişte alınan jeton, istemci oturum açmadan

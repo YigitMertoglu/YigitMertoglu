@@ -194,6 +194,23 @@ def test_token_bound_to_station(server, tmp_path):
     assert ei.value.reason == "station"
 
 
+def test_document_version_conflict(server, tmp_path):
+    """İki istasyon aynı sürüm üzerine yazamaz; update() çakışmada yeniden okuyup iki değişikliği de korur."""
+    from dataclasses import asdict
+    db, url = server
+    ars, _ = _setup(tmp_path, db, url)
+    brs, _ = _login(tmp_path, db, url, "OPS-02", ADMIN)
+    base = asdict(SecurityPolicy())
+    ars.update("policy", lambda d: dict(base, **(d or {})))
+    data, ver = ars.get("policy")
+    ars.put("policy", dict(data, idle_lock_minutes=11), ver)
+    with pytest.raises(st.Conflict):                       # OPS-02 eski sürümü tutuyor
+        brs.put("policy", dict(data, idle_lock_minutes=12), ver)
+    brs.update("policy", lambda d: dict(d, session_max_hours=10))
+    final, _ = ars.get("policy")
+    assert final["idle_lock_minutes"] == 11 and final["session_max_hours"] == 10
+
+
 def test_token_expires_even_without_session(server, tmp_path):
     """Oturuma bağlanmamış jeton da azami oturum süresinden sonra reddedilir (tehdit modeli G2-S3)."""
     from sqlalchemy import update
