@@ -33,6 +33,11 @@ otorite denetimi) bu projenin dışındadır.
   doğrulayan test ve kalan risk. Kalan riskler açıkça yazıldı (ör. çevrimdışı doğrulayıcının kaba kuvvete açık
   olması, veritabanı yöneticisinin zinciri baştan hesaplayabilmesi, hız sınırının süreç başına olması).
 - Belge sürüm çakışması için test eklendi (`test_document_version_conflict`).
+- `docs/IZLENEBILIRLIK.md`: 67 gereksinim (havacılık hesapları, operasyon, EYS, bildirim, kimlik ve erişim, kayıt
+  bütünlüğü, merkezi sunucu, kurulum) → kod → test; kaynak düzenleme sütunuyla (ICAO Annex 3 / 6 / 10 / 11 / 15 /
+  19, Doc 9859, EASA ORO.FTL, SHY-YOLCU). `tests/test_traceability.py` her gönderimde denetler: belgelerdeki her
+  test başvurusu ve dosya gerçekten var, `tests/` altındaki her test bir gereksinime bağlı, gereksinim numaraları
+  tekil ve her birinin doğrulaması var.
 
 ### Güvenlik düzeltmesi
 - **Oturuma bağlanmamış sunucu jetonunun süresi dolmuyordu.** Girişte alınan jeton, istemci oturum açmadan

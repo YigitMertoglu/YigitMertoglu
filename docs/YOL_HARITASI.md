@@ -10,9 +10,9 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**4.3 — Gereksinim izlenebilirlik tablosu** (`docs/IZLENEBILIRLIK.md`): işlevsel ve güvenlik gereksinimleri →
-kod → test. `tests/test_traceability.py`: IZLENEBILIRLIK.md ve TEHDIT_MODELI.md'de geçen her test adının ve
-dosyanın var olduğunu denetler (otomatik testte çalışır).
+**4.4 — Test kapsamı raporu** (`docs/TEST_KAPSAMI.md`): `coverage` ile satır ve dal kapsamı (SQLite +
+PostgreSQL), paket bazında tablo, kapsanmayan kritik yollar; gerekirse eksik testler. Ölçüm otomatik testte
+(Linux, Python 3.12) yapılır ve rapor iş çıktısı olarak saklanır.
 (3. aşama 28.12.2026'da tamamlandı, sürüm 5.2. 4. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha
 kadar devam" talimatı uyarınca geçildi; bu aşama yalnızca belge ve ölçümdür, sertifikasyonun kendisi değildir.
 Kapsam sivil havacılıktır. Sıra sabah değiştirilebilir.)
@@ -85,7 +85,7 @@ belgeleri ve ölçümleri hazırlar. Kapsam sivil havacılık yazılımıdır.
 Adımlar:
 - [x] 4.1 Mimari belgesi: bileşenler, veri akışı, güven sınırları, kurulum görünümleri
 - [x] 4.2 Tehdit modeli (STRIDE): güven sınırı başına tehditler, karşı önlemler (kod + test), kalan riskler
-- [ ] 4.3 Gereksinim izlenebilirlik tablosu: gereksinim → kod → test; tablodaki testlerin varlığı otomatik
+- [x] 4.3 Gereksinim izlenebilirlik tablosu: gereksinim → kod → test; tablodaki testlerin varlığı otomatik
       testte denetlenir
 - [ ] 4.4 Test kapsamı raporu: coverage ölçümü otomatik testte, paket bazında rapor, kapsanmayan kritik yollar
 - [ ] 4.5 Belgeler, sürüm 5.3, zip
@@ -155,3 +155,6 @@ Adımlar:
   iki güvenlik hatası bulundu ve giderildi: oturuma bağlanmamış jetonun süresiz geçerli olması, parçalı
   aktarımla gövde sınırının atlanması (kimlik doğrulamasız bellek tüketme). Her ikisi için önce hatayı gösteren
   test yazıldı. Belge çakışması testi eklendi. 184 test (PostgreSQL ile 217).
+- 28.12.2026 — 4.3 tamam: `docs/IZLENEBILIRLIK.md` (67 gereksinim, 185 doğrulama başvurusu; her test bir
+  gereksinime bağlı) ve `tests/test_traceability.py` (3 denetim; yanlış başvuru, eksik dosya, yinelenen numara
+  ve bağlanmamış test durumlarında başarısız olduğu elle denendi).
