@@ -64,6 +64,12 @@ foreach ($p in @($inst, $app, "$app\main.py", $cfgFile)) {
             "$p : $($rule.IdentityReference) yalnızca okur ($rights)"
     }
 }
+foreach ($p in @("$app\main.py", $cfgFile, (Join-Path $inst 'venv\Scripts\python.exe'), (Join-Path $inst 'venv\pyvenv.cfg'))) {
+    $read = @((Get-Acl $p).Access | Where-Object {
+        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-545' -and
+        $_.AccessControlType -eq 'Allow' -and $_.FileSystemRights.ToString() -match 'ReadAndExecute' })
+    Check ($read.Count -gt 0) "$p : personel okuyup çalıştırabiliyor"
+}
 $vpy = Join-Path $inst 'venv\Scripts\python.exe'
 $out = & $vpy -E -s "$app\main.py" --client-digest
 $out | ForEach-Object { Write-Host $_ }
@@ -86,6 +92,11 @@ Check ($null -ne $svc) 'hizmet tanımlandı'
 Check ($svc.StartName -match 'LocalService') "hizmet hesabı LOCAL SERVICE ($($svc.StartName))"
 Check ($svc.PathName -like "*$sinst\nssm.exe*") "hizmet kurulum klasöründeki nssm.exe'yi çalıştırıyor ($($svc.PathName))"
 Check ($svc.StartMode -eq 'Auto') 'hizmet otomatik başlıyor'
+foreach ($p in @("$sinst\venv\Scripts\python.exe", "$sinst\app\gokvatan_server.py", "$data\sunucu.env")) {
+    $svcRead = @((Get-Acl $p).Access | Where-Object {
+        $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-19' -and $_.AccessControlType -eq 'Allow' })
+    Check ($svcRead.Count -gt 0) "$p : hizmet hesabı okuyabiliyor"
+}
 foreach ($rule in (Get-Acl "$data\sunucu.env").Access) {
     $sid = $rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value
     Check ($adminSids -contains $sid -or $sid -eq 'S-1-5-19') "sunucu.env yalnızca yönetici / SYSTEM / LOCAL SERVICE ($($rule.IdentityReference))"

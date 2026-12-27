@@ -64,6 +64,18 @@ $InstalledNssm = Join-Path $InstallDir 'nssm.exe'
 if (-not $Nssm) { $Nssm = $InstalledNssm }
 if (-not (Test-Path $Nssm)) { Fail "NSSM bulunamadı: $Nssm (https://nssm.cc adresinden indirilir; -Nssm ile yolunu verin)." }
 
+function Set-FolderAcl([string]$Path, [string[]]$Grants) {
+    # İzinler yalnızca klasöre yazılır (devralma kapatılır, (OI)(CI) ile alt öğelere devredilir); içerideki dosya
+    # ve klasörler /reset ile yalnızca devralan izinlere döndürülür. /T ile her dosyaya (OI)(CI) izni vermek
+    # dosyalarda boş izin listesi bırakır: dosyaya kimse erişemez.
+    & icacls $Path /inheritance:r /grant:r @Grants /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Klasör izinleri ayarlanamadı: $Path" }
+    if (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1) {
+        & icacls (Join-Path $Path '*') /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail "Alt öğelerin izinleri ayarlanamadı: $Path" }
+    }
+}
+
 function Invoke-Nssm {
     & $Nssm @args | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "NSSM komutu başarısız: $($args -join ' ')" }
@@ -176,10 +188,13 @@ if (-not (Test-Path $EnvFile)) {
 }
 
 # Program: kullanıcılar ve hizmet yalnızca okur. Veri: yöneticiler, SYSTEM, hizmet hesabı.
-& icacls $InstallDir /inheritance:r /grant:r "${SidAdmins}:(OI)(CI)F" "${SidSystem}:(OI)(CI)F" "${SidUsers}:(OI)(CI)RX" "${SidLocalService}:(OI)(CI)RX" /T /C /Q | Out-Null
-& icacls $DataDir /inheritance:r /grant:r "${SidAdmins}:(OI)(CI)F" "${SidSystem}:(OI)(CI)F" "${SidLocalService}:(OI)(CI)M" /T /C /Q | Out-Null
-& icacls $EnvFile /inheritance:r /grant:r "${SidAdmins}:F" "${SidSystem}:F" "${SidLocalService}:R" /C /Q | Out-Null
-if ($keyDst) { & icacls $keyDst /inheritance:r /grant:r "${SidAdmins}:F" "${SidSystem}:F" "${SidLocalService}:R" /C /Q | Out-Null }
+Set-FolderAcl $InstallDir @("${SidAdmins}:(OI)(CI)F", "${SidSystem}:(OI)(CI)F", "${SidUsers}:(OI)(CI)RX", "${SidLocalService}:(OI)(CI)RX")
+Set-FolderAcl $DataDir @("${SidAdmins}:(OI)(CI)F", "${SidSystem}:(OI)(CI)F", "${SidLocalService}:(OI)(CI)M")
+foreach ($secret in @($EnvFile, $keyDst)) {          # parola ve TLS anahtarı: hizmet yalnızca okur
+    if (-not $secret) { continue }
+    & icacls $secret /inheritance:r /grant:r "${SidAdmins}:F" "${SidSystem}:F" "${SidLocalService}:R" /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "Dosya izinleri ayarlanamadı: $secret" }
+}
 
 # --- Yönetim komutu (yönetici olarak çalıştırılır)
 $cmd = @(

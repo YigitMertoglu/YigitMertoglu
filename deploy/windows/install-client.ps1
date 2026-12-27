@@ -51,9 +51,20 @@ $SidAdmins = '*S-1-5-32-544'
 $SidSystem = '*S-1-5-18'
 $SidUsers  = '*S-1-5-32-545'
 
-function Set-ReadOnlyForUsers([string]$Path) {
-    & icacls $Path /inheritance:r /grant:r "${SidAdmins}:(OI)(CI)F" "${SidSystem}:(OI)(CI)F" "${SidUsers}:(OI)(CI)RX" /T /C /Q | Out-Null
+function Set-FolderAcl([string]$Path, [string[]]$Grants) {
+    # İzinler yalnızca klasöre yazılır (devralma kapatılır, (OI)(CI) ile alt öğelere devredilir); içerideki dosya
+    # ve klasörler /reset ile yalnızca devralan izinlere döndürülür. /T ile her dosyaya (OI)(CI) izni vermek
+    # dosyalarda boş izin listesi bırakır: dosyaya kimse erişemez.
+    & icacls $Path /inheritance:r /grant:r @Grants /C /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail "Klasör izinleri ayarlanamadı: $Path" }
+    if (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1) {
+        & icacls (Join-Path $Path '*') /reset /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail "Alt öğelerin izinleri ayarlanamadı: $Path" }
+    }
+}
+
+function Set-ReadOnlyForUsers([string]$Path) {
+    Set-FolderAcl $Path @("${SidAdmins}:(OI)(CI)F", "${SidSystem}:(OI)(CI)F", "${SidUsers}:(OI)(CI)RX")
 }
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
