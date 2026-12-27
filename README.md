@@ -240,6 +240,7 @@ python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"   # ilk sistem y
 python gokvatan_server.py --host 0.0.0.0 --port 8790 --cert sunucu.crt --key sunucu.key
 python gokvatan_server.py --list-stations | --remove-station OPS-01 | --verify | --import-local
 python gokvatan_server.py --import-v4 eski/gokvatan.db   # 4.x sunucusundan geçiş (anahtarlar ve PIN'ler korunur)
+python gokvatan_server.py --backup yedek.zip | --check-backup yedek.zip | --restore yedek.zip
 ```
 
 Her istasyonda **Dosya → İstasyon ve sunucu bağlantısı…** (Sistem Yöneticisi veya güvenlik yetkisi) ya da
@@ -259,6 +260,12 @@ girilir; *Bağlantıyı sına* ile anahtar doğrulanır, uygulama yeniden başla
   `offline` işaretiyle gönderilir. Çevrimdışı giriş yalnızca **bu istasyonda** son 12 saatte (politikadan
   ayarlanır, 0 = kapalı) çevrimiçi giriş yapmış personel için mümkündür. Hesap ve politika değişiklikleri bağlantı
   gelene kadar yapılamaz. Üst şeritte bağlantı ve oturum durumu gösterilir.
+- **Giriş hız sınırı**: istasyon, ağ adresi ve istasyon anahtarı başına hatalı deneme sınırı (HTTP 429).
+- **Yedekleme**: sunucu çalışırken tutarlı ve doğrulanabilir yedek; boş veritabanına geri yükleme; SQLite'tan
+  PostgreSQL'e geçiş aynı yoldan.
+- **İstemci denetimi**: en düşük program sürümü, program özeti ve kurcalama işaretleri girişte sunucuya
+  bildirilir; sunucu eski veya onaysız programı reddedebilir. Çekirdek sürücüsü kullanılmaz; istasyon
+  bilgisayarlarının sıkılaştırması için `docs/ISTEMCI_KORUMASI.md`.
 
 ## Operasyon konsolu
 
@@ -340,7 +347,8 @@ cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı 
                      görüşme kaydı (comms), köprü + güvenlik duvarı (bridge, firewall), bütünlük (integrity),
                      tehdit analizi (threats), denetim kaydı, CockpitAI, yönetim paneli
 tests/               pytest birim + entegrasyon testleri (sunucu testleri GOKVATAN_TEST_PG ile PostgreSQL'de de)
-docs/                SUNUCU_KURULUM.md (sunucu kurulumu), YOL_HARITASI.md (geliştirme yol haritası)
+docs/                SUNUCU_KURULUM.md (sunucu kurulumu), ISTEMCI_KORUMASI.md (istasyon sıkılaştırma),
+                     YOL_HARITASI.md (geliştirme yol haritası)
 .vscode/             Çalıştır/hata ayıkla, görevler, test ve eklenti ayarları
 bridge.http          Köprü API'si için hazır istekler
 ```

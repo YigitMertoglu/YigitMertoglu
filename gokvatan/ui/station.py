@@ -56,6 +56,13 @@ def check_connection(url: str, key: str, ca: str = "") -> tuple[bool, str]:
             return False, f"Sunucuya ulaşıldı, fakat {ex}".replace("fakat İstasyon", "fakat istasyon")
     name = info.get("station", "")
     extra = "" if info.get("has_accounts") else " Sunucuda henüz hesap yok; ilk girişte sistem yöneticisi tanımlanır."
+    from cockpit_ai.client_guard import parse_version
+    from gokvatan import __version__
+    need = str((info.get("client") or {}).get("min_version") or "")
+    if need and parse_version(__version__) < parse_version(need):
+        return False, (f"Sunucuya ulaşıldı ve istasyon anahtarı kabul edildi, fakat bu bilgisayardaki program "
+                       f"sürümü ({__version__}) eski: sunucu en az {need} istiyor. Program güncellenmeden oturum "
+                       "açılamaz.")
     return True, f"Bağlantı kuruldu; istasyon anahtarı kabul edildi (sunucudaki istasyon adı: {name}).{extra}"
 
 

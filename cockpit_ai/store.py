@@ -83,6 +83,10 @@ class Forbidden(StoreError):
     """Sunucu, personelin rolünün bu işlem için yetkisi olmadığını bildirdi."""
 
 
+class ClientRejected(StoreError):
+    """Sunucu bu istemciyi kabul etmedi: sürüm eski (HTTP 426) veya program onaylı değil (HTTP 403 'client')."""
+
+
 def digest(prev: str, body: dict) -> str:
     payload = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256((prev + payload).encode("utf-8")).hexdigest()
@@ -310,6 +314,8 @@ class RemoteStore(_Base):
                 raise CredentialsError(msg) from None
             if ex.code == 428:
                 raise CosignNeeded(msg) from None
+            if ex.code == 426 or (ex.code == 403 and code == "client"):
+                raise ClientRejected(msg) from None
             if ex.code == 401:
                 raise LoginRequired(msg) from None
             if ex.code == 403:
@@ -349,7 +355,9 @@ class RemoteStore(_Base):
 
     # ------------------------------------------------------------ kimlik
     def login(self, staff_id: str, pin: str) -> dict:
-        out = self._req("POST", "/v2/auth/login", {"staff_id": staff_id, "pin": pin}, user=False)
+        from .client_guard import client_info
+        out = self._req("POST", "/v2/auth/login", {"staff_id": staff_id, "pin": pin, "client": client_info()},
+                        user=False)
         self.set_session(out["token"], out.get("actor"))
         self.station_name = str(out.get("station", ""))
         return out

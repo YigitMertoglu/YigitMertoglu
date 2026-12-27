@@ -247,6 +247,22 @@ gönderir:
 Sunucu bilgisayarı aynı zamanda istasyon olarak kullanılıyorsa sorun yoktur: sunucu süreci istasyon ayarını
 hiçbir zaman kullanmaz, kendi veritabanıyla çalışır.
 
+### İstemci denetimi
+
+İstasyon, oturum açarken program sürümünü, program özetini ve kurcalama işaretlerini sunucuya bildirir.
+
+```bash
+export GOKVATAN_MIN_CLIENT=5.1.0          # daha eski programla oturum açılamaz
+export GOKVATAN_CLIENT_CHECK=report       # report (varsayılan) | enforce | off
+export GOKVATAN_CLIENT_DIGESTS=<özet>,…   # ek onaylı özetler (istemcide: python main.py --client-digest)
+```
+
+Sunucunun kendi kurulumunun özeti her zaman onaylıdır; sunucu başlarken etkin ayarı yazar. Onaysız veya
+değiştirilmiş program `CLIENT_INTEGRITY` olarak kayda geçer ve tehdit analizinde görünür; değiştirilmiş program
+için bilgi güvenliği birimine bildirim gider. `enforce` kipinde yalnızca onaylı özetle oturum açılır.
+Ayrıntılar, sınırlar ve istasyon bilgisayarlarının işletim sistemi sıkılaştırması (AppLocker / WDAC,
+fapolicyd / SELinux / AppArmor, kiosk): **`docs/ISTEMCI_KORUMASI.md`**.
+
 ---
 
 ## 7. Bağlantı kesildiğinde
@@ -291,9 +307,11 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 ---
 
-## 9. Bilinen sınırlar (2. aşamada ele alınacak)
+## 9. Bilinen sınırlar
 
 - Veritabanı içeriği uygulama düzeyinde şifrelenmez; disk ve yedek şifrelemesi işletim sistemi araçlarıyla
   yapılır (bkz. *Veri şifreleme*).
 - Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
   hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.
+- İstemci denetimi istemcinin kendi bildirimine dayanır; asıl koruma sunucu yetkisi ve istasyonun işletim
+  sistemi sıkılaştırmasıdır (bkz. `docs/ISTEMCI_KORUMASI.md`).

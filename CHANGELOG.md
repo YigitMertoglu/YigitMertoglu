@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme (diğer adımlar sürüyor) |
+| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
 | 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
@@ -66,6 +66,21 @@ Yol haritasının 2. aşaması. Tamamlanan adımlar:
   kaydı yazılır. Yedek veritabanı türünden bağımsızdır: **SQLite → PostgreSQL** geçişi bu yolla yapılır.
 - Kurulum belgesine yedekleme ve veri şifreleme (ağ, disk, yedek, PostgreSQL bağlantısı) rehberi eklendi.
 - 4 yeni test (biri PostgreSQL ile).
+
+### İstemci koruması
+- İstemci oturum açarken sürümünü, **program özetini** (kurulu program dosyalarının SHA-256 özetlerinden) ve
+  **kurcalama işaretlerini** (hata ayıklayıcı, kod yükleten Python ortam değişkenleri, kurulum dışından
+  yüklenen paket, taban çizgisi sapması) sunucuya bildirir.
+- Sunucu: `GOKVATAN_MIN_CLIENT` (eski program oturum açamaz, HTTP 426), `GOKVATAN_CLIENT_CHECK`
+  (`report` / `enforce` / `off`), `GOKVATAN_CLIENT_DIGESTS` (ek onaylı özetler). Sapmalar `CLIENT_INTEGRITY`
+  olarak kayda geçer (aynı bulgu saatte bir kez), değiştirilmiş program için bilgi güvenliği birimine
+  bildirim gider; tehdit analizinde dört yeni bulgu türü.
+- `python main.py --client-digest`: kurulumun program özeti ve sıkılaştırma durumu.
+- *Program bütünlüğü* sekmesinde *İstemci koruması* bölümü; istasyon ayarındaki *Bağlantıyı sına* eski
+  programı önceden bildirir.
+- Çekirdek sürücüsü yazılmadı. Yeni belge `docs/ISTEMCI_KORUMASI.md`: katmanlı yaklaşım, AppLocker, WDAC,
+  fapolicyd, SELinux, AppArmor, kiosk kurulumu ve bilinen sınırlar.
+- 7 yeni test.
 
 ---
 

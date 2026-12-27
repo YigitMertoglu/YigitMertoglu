@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Optional
 
 from .audit import AuditLog
-from .store import (Conflict, CosignNeeded, CredentialsError, Forbidden, LocalStore, LoginRequired, Offline, Rejected,
-                    SessionLost, StationDenied, StoreError, get_store)
+from .store import (ClientRejected, Conflict, CosignNeeded, CredentialsError, Forbidden, LocalStore, LoginRequired,
+                    Offline, Rejected, SessionLost, StationDenied, StoreError, get_store)
 from .permissions import ROLES, Actor
 from .policy import DEFAULT_LOCK_SECONDS, DEFAULT_MAX_FAILED, SecurityPolicy, this_station
 
@@ -487,7 +487,7 @@ class AccountStore:
         if purpose == "login":
             try:
                 out = self.store.login(staff_id, pin)
-            except CredentialsError as ex:
+            except (CredentialsError, ClientRejected) as ex:
                 raise AccountError(str(ex)) from None
             except Offline:
                 return self._offline_auth(staff_id, pin, purpose)

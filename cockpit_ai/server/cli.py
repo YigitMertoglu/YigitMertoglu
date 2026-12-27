@@ -43,8 +43,15 @@ def run(db: ServerDB, host: str, port: int, cert: str = "", key: str = "", api_d
     from .db import ServerStore
     set_process_store(ServerStore(db, SERVER_STATION))       # sunucu süreci hiçbir zaman istasyon ayarını kullanmaz
     set_process_station(SERVER_STATION)
-    app = create_app(db, api_docs=api_docs, escalation_interval=60)
-    system_event(db, "SERVER_START", {"db": db.backend, "tls": bool(cert), "port": port})
+    from .clientcheck import ClientPolicy
+    try:
+        clients = ClientPolicy.from_env()
+    except ValueError as ex:
+        sys.exit(f"HATA: {ex}")
+    app = create_app(db, api_docs=api_docs, escalation_interval=60, clients=clients)
+    print(f"İstemci denetimi: {clients.describe()}")
+    system_event(db, "SERVER_START", {"db": db.backend, "tls": bool(cert), "port": port,
+                                      "client_check": clients.mode, "min_client": clients.min_version})
     try:
         uvicorn.run(app, host=host, port=port, ssl_certfile=cert or None, ssl_keyfile=key or None,
                     log_level="info", server_header=False, proxy_headers=False)

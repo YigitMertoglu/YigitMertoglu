@@ -2,6 +2,7 @@
 
 Başlatma:  python main.py
            python main.py --istasyon   (istasyon / merkezi sunucu bağlantı ayarı)
+           python main.py --client-digest (bu kurulumun program özeti; sunucuda onaylamak için)
            python main.py --animasyonsuz (açılış animasyonu olmadan)
 Gereksinimler: pip install -r requirements.txt  (pillow, reportlab; pygame opsiyonel)
 
@@ -20,6 +21,16 @@ import traceback
 
 def main() -> None:
     try:
+        if "--client-digest" in sys.argv[1:]:
+            from cockpit_ai.client_guard import client_info, describe
+            from gokvatan import __version__
+            info = client_info()
+            print(f"Sürüm          : {__version__}\nProgram özeti  : {info['digest'] or 'hesaplanamadı'}")
+            for code in info["signs"]:
+                print(f"Kurcalama işareti: {describe(code)}")
+            for code in info["hardening"]:
+                print(f"Sıkılaştırma   : {describe(code)}")
+            return None
         if "--istasyon" in sys.argv[1:]:
             from gokvatan.ui.station import standalone
             return standalone()

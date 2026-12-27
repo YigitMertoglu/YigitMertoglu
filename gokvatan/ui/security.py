@@ -18,7 +18,7 @@ import tkinter.simpledialog as sd
 from datetime import datetime
 from tkinter import ttk
 
-from cockpit_ai import bridge, integrity, threats
+from cockpit_ai import bridge, client_guard, integrity, threats
 from cockpit_ai.accounts import AccountError, AccountStore
 from cockpit_ai.admin_gui import PermissionMatrix, run_with_cosign
 from cockpit_ai.audit import AuditLog
@@ -552,11 +552,20 @@ class IntegrityTab(_Tab):
         ttk.Button(bar, text="Doğrula", style="Primary.TButton", command=self.verify).pack(side="right", padx=(0, 6))
         self.sub = ttk.Label(self, text="", style="Muted.TLabel")
         self.sub.pack(anchor="w", pady=(0, 6))
-        self.tv = T.tree(self, [("f", "Dosya", 520, "w"), ("st", "Durum", 160, "w")], 14)
+        self.tv = T.tree(self, [("f", "Dosya", 520, "w"), ("st", "Durum", 160, "w")], 10)
         self.tv.holder.pack(fill="both", expand=True)
         T.section(self, "Kayıt zincirleri").pack(fill="x", pady=(12, 4))
         self.chains = ttk.Label(self, text="", style="Value.TLabel")
         self.chains.pack(anchor="w")
+        T.section(self, "İstemci koruması").pack(fill="x", pady=(12, 4))
+        self.client = ttk.Label(self, text="", style="Value.TLabel")
+        self.client.pack(anchor="w")
+        self.signs = ttk.Label(self, text="", style="Value.TLabel", justify="left")
+        self.signs.pack(anchor="w", pady=(2, 0))
+        ttk.Label(self, style="Muted.TLabel", wraplength=900, justify="left",
+                  text="Merkezi sunucu modunda sürüm, program özeti ve işaretler oturum açarken sunucuya bildirilir; "
+                       "sunucu eski veya onaysız programı reddedebilir. Kurulum klasörünün korunması işletim sistemi "
+                       "uygulama denetimiyle yapılır (docs/ISTEMCI_KORUMASI.md).").pack(anchor="w", pady=(4, 0))
         if not self.manage:
             self.b_base.state(["disabled"])
 
@@ -586,6 +595,14 @@ class IntegrityTab(_Tab):
         self.chains.configure(text=f"Denetim kaydı: {'BÜTÜN' if ok else f'KIRIK (#{bad})'} — {total} kayıt      "
                                    f"Görüşme kaydı: {'BÜTÜN' if cok else f'KIRIK (#{cbad})'} — {ctotal} kayıt",
                               foreground=T.OK if ok and cok else T.WARNING)
+        info = client_guard.client_info()
+        dig = info["digest"]
+        self.client.configure(text=f"Sürüm {info['version']}   ·   program özeti "
+                                   f"{dig[:12] + '…' + dig[-6:] if dig else 'hesaplanamadı'}   ·   {info['platform']}")
+        lines = [f"Kurcalama işareti: {client_guard.describe(c)}" for c in info["signs"]]
+        lines += [f"Sıkılaştırma önerisi: {client_guard.describe(c)}" for c in info["hardening"] if c != "source"]
+        self.signs.configure(text="\n".join(lines) or "Kurcalama işareti yok.",
+                             foreground=T.WARNING if info["signs"] else (T.CAUTION if lines else T.OK))
 
     def verify(self) -> None:
         self.soc.integrity_report = integrity.check(audit=AuditLog(), by=self.app.actor_id)

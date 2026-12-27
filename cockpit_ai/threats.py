@@ -114,6 +114,25 @@ def analyze(rows: list[dict], policy: Optional[SecurityPolicy] = None, now: Opti
                                f"kaynak {max(1, int(d.get('seconds', 0)) // 60)} dk engellendi"
                                + (f" (adres {d['address']})." if d.get("address") and d.get("station") else "."),
                                r["ts"]))
+        elif ev == "CLIENT_INTEGRITY":
+            src = d.get("station") or "?"
+            note = " Oturum açması engellendi." if d.get("blocked") else ""
+            status = d.get("status")
+            if status == "tampered":
+                out.append(Finding("YÜKSEK", "İstemci programı değiştirilmiş", src,
+                                   f"Program dosyaları {d.get('version', '?')} sürümünün onaylı kurulumundan farklı "
+                                   f"(özet {d.get('digest', '?')}…).{note}", r["ts"]))
+            elif status == "unknown":
+                out.append(Finding("ORTA", "Onaysız istemci programı", src,
+                                   f"Sunucuda onaylı olmayan program ({d.get('version') or 'sürüm bilinmiyor'}).{note}",
+                                   r["ts"]))
+            elif status == "outdated":
+                out.append(Finding("DÜŞÜK", "Eski istemci sürümü", src,
+                                   f"İstasyonda {d.get('version') or 'bilinmeyen'} sürümü çalışıyor; güncellenmeli.{note}",
+                                   r["ts"]))
+            if d.get("signs"):
+                out.append(Finding("ORTA", "İstemcide kurcalama işareti", src,
+                                   "; ".join(d.get("signs_text") or d.get("signs"))[:300] + ".", r["ts"]))
         elif ev == "BRIDGE_DENIED":
             denied.append((t, d))
         elif ev == "ROLE_CHANGE" and d.get("to") == "admin":

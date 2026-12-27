@@ -10,8 +10,7 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**2.5 — İstemci koruması**: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi, kurcalama
-işaretleri; AppLocker / WDAC / SELinux rehberi. Çekirdek sürücüsü yazılmaz.
+**2.6 — Belgeler, sürüm 5.1, zip** (CHANGELOG, PROJE_OZETI, uçtan uca ekran testi, paket).
 (2. aşama sırası kullanıcı uyurken seçildi; sabah değiştirilebilir.)
 
 ---
@@ -59,7 +58,7 @@ Adımlar:
       e-posta adresleri istemciye yalnızca yetkiliye / kendisine gider
 - [x] 2.3 Dört göz ilkesi: rol değişikliği, güvenlik politikası, hesap silme ikinci yetkilinin onayıyla
 - [x] 2.4 Yedekleme / geri yükleme komutu ve zincir denetimi; veritabanı şifreleme rehberi
-- [ ] 2.5 İstemci koruması: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi,
+- [x] 2.5 İstemci koruması: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi,
       kurcalama işaretleri; AppLocker / WDAC / SELinux rehberi (çekirdek sürücüsü yok)
 - [ ] 2.6 Belgeler, sürüm 5.1, zip
 
@@ -101,3 +100,6 @@ Adımlar:
   ve giderildi (giriş / kilit penceresi kendi zamanlayıcısında kapanıyordu). 164 test (PostgreSQL ile 191).
 - 27.12.2026 — 2.4 tamam: `cockpit_ai/server/backup.py`, `--backup / --check-backup / --restore`, SQLite ↔
   PostgreSQL geçişi denendi, şifreleme rehberi. 167 test (PostgreSQL ile 195).
+- 27.12.2026 — 2.5 tamam: `cockpit_ai/client_guard.py`, `cockpit_ai/server/clientcheck.py`, girişte sürüm /
+  özet / işaret denetimi, `--client-digest`, *İstemci koruması* bölümü, `docs/ISTEMCI_KORUMASI.md`.
+  174 test (PostgreSQL ile 202).

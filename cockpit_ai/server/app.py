@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import time
 from datetime import datetime
 from typing import Optional
 
@@ -29,6 +30,7 @@ from ..policy import PolicyError, SecurityPolicy, station_context
 from ..sessions import SessionRegistry
 from ..store import DOCS, LOGS, Conflict, use_store
 from . import rules
+from .clientcheck import ClientPolicy, ClientVerdict, event_details
 from .db import DocConflict, ServerDB, ServerStore
 from .limits import Limits, LoginGuard, wait_text
 
@@ -151,6 +153,7 @@ def make_who(db: ServerDB, key: str, authorization: str, allow_dead: bool = Fals
 class LoginIn(BaseModel):
     staff_id: str = Field(max_length=16)
     pin: str = Field(max_length=12)
+    client: Optional[dict] = None          # istemci sürümü, program özeti, kurcalama işaretleri
 
 
 class VerifyIn(LoginIn):
@@ -258,8 +261,9 @@ def escalation_tick(db: ServerDB, now: Optional[datetime] = None) -> list[str]:
 
 
 def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = None,
-               escalation_interval: float = 0) -> FastAPI:
-    """escalation_interval > 0 ise sunucu bu aralıkla (sn) onaylanmayan bildirimleri üst kademeye iletir."""
+               escalation_interval: float = 0, clients: Optional[ClientPolicy] = None) -> FastAPI:
+    """escalation_interval > 0 ise sunucu bu aralıkla (sn) onaylanmayan bildirimleri üst kademeye iletir.
+    clients: istemci denetimi (en düşük sürüm, program özeti); verilmezse ortam değişkenlerinden."""
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -280,6 +284,43 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
                   openapi_url="/v2/openapi.json" if api_docs else None)
     app.state.db = db
     guard = app.state.guard = LoginGuard(limits)
+    cpol = app.state.clients = clients or ClientPolicy.from_env()
+    client_seen: dict = {}                 # aynı istasyonun aynı bulgusu saatte bir kez kayda geçer
+    client_lock = threading.Lock()
+
+    def client_check(w: "Who", request: Request, staff_id: str, info: Optional[dict]) -> ClientVerdict:
+        """Oturum açmadan önce istemci denetimi; engellenen istemci PIN denetimine ulaşmaz."""
+        v = cpol.judge(info)
+        blocked = cpol.blocks(v)
+        if v.record:
+            key = (w.station, v.status, v.digest, tuple(v.signs), blocked)
+            now = time.monotonic()
+            with client_lock:
+                fresh = now - client_seen.get(key, -1e9) > 3600
+                if fresh:
+                    if len(client_seen) > 5000:
+                        client_seen.clear()
+                    client_seen[key] = now
+            if fresh:
+                system_event(db, "CLIENT_INTEGRITY", event_details(v, w.station, staff_id.strip()[:16], blocked))
+                if v.status == "tampered":
+                    with use_store(ServerStore(db, SERVER_STATION)), station_context(SERVER_STATION):
+                        try:
+                            notify_mod.post("integrity", f"client:{w.station}:{v.digest[:16]}",
+                                            f"İstemci programı değiştirilmiş: {w.station}",
+                                            f"{w.station} istasyonundaki program dosyaları {v.version} sürümünün "
+                                            f"onaylı kurulumundan farklı (özet {v.digest[:16]}…). "
+                                            + ("Oturum açması engellendi." if blocked else
+                                               "Oturum açmasına izin verildi (denetim kipi: report)."),
+                                            actor="system")
+                        except Exception:          # pragma: no cover - bildirim hatası girişi bozmasın
+                            log.exception("İstemci bütünlüğü bildirimi")
+        if blocked:
+            if v.status == "outdated":
+                raise ApiError(426, v.reason, "client_version")
+            pin_failed(w, _address(request))           # tekrar eden denemeler hız sınırına takılır
+            raise ApiError(403, v.reason, "client")
+        return v
 
     def rate_error(seconds: int, scope: str) -> ApiError:
         whom = {"station": "Bu istasyondan", "address": "Bu ağ adresinden", "key": "Bu ağ adresinden"}[scope]
@@ -357,7 +398,8 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
         data, _ = db.get_doc("accounts")
         return {"station": w.station, "has_accounts": bool((data or {}).get("accounts")), "api": API,
                 "version": VERSION, "time": datetime.now().isoformat(timespec="seconds"),
-                "user": actor_json(w.actor) if w.actor else None}
+                "user": actor_json(w.actor) if w.actor else None,
+                "client": {"min_version": cpol.min_version, "mode": cpol.mode}}
 
     @app.post("/v2/bootstrap")
     def bootstrap(body: BootstrapIn, w: Who = Depends(who)):
@@ -373,6 +415,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
     @app.post("/v2/auth/login")
     def login(body: LoginIn, request: Request, w: Who = Depends(who)):
         address = pin_guard(w, request)
+        client_check(w, request, body.staff_id, body.client)
         with w.domain():
             store = AccountStore()
             try:
