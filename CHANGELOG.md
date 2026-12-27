@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
 | 4.5 | 27.12.2026 | Emniyet Yönetim Sistemi: olay bildirimi, risk matrisi, düzeltici faaliyet, göstergeler |
 | 4.4 | 19.12.2026 | E-posta ile olay bildirimi, onay takibi ve üst kademeye iletme |
@@ -13,6 +14,23 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 4.6.1 — Açılış animasyonu (27.12.2026)
+
+- Program açılırken, giriş ekranından önce **Quinta Software** açılış animasyonu (5,5 sn, sesli) oynatılır.
+  Animasyon ekranın ortasında, videonun zemin rengiyle tam ekran gösterilir.
+- **Tıklama veya herhangi bir tuşla** hemen geçilir; en geç 8 saniyede giriş ekranına geçilir. Dosya yoksa veya
+  açılamazsa program animasyonsuz açılır.
+- **Dosya → Açılış animasyonu…** (Sistem Yöneticisi): animasyonu ve sesini açma / kapama, *Şimdi oynat*.
+  Ayar istasyona özeldir (`config/acilis.json`), değişiklik denetim kaydına (`INTRO_SETTINGS`) yazılır.
+  `python main.py --animasyonsuz` ile tek seferlik kapatılır.
+- Quinta Software logosu koyu temaya uyarlandı; giriş penceresinin altında, oturum açılmamış ekranda ve
+  *GÖKVATAN hakkında* penceresinde ("Geliştiren: Quinta Software") gösterilir.
+- Animasyon programa gömülü biçimde (`gokvatan/assets/intro.webp`, 1280×720, 30 kare/sn) ve ses ayrı dosyada
+  (`intro.wav`) tutulur; ek kütüphane gerekmez (Pillow yeterli).
+- 4 yeni test (toplam **135**).
 
 ---
 

@@ -33,6 +33,7 @@ from ..ops import OpsEngine
 from ..reporting import FlightReport, open_file
 from ..sound import AlertTone
 from . import dialogs, safety, station
+from . import intro as uintro
 from . import printing as uprint
 from . import theme as T
 from .scope import Scope
@@ -158,7 +159,7 @@ class MainWindow:
             self.root.bind_all(seq, self._activity, add="+")
         self.root.protocol("WM_DELETE_WINDOW", self._quit)
         threading.Thread(target=self.ops.load_weather, daemon=True).start()
-        self.root.after(80, self._login)
+        self.root.after(80, lambda: uintro.play(self.root, self._login))
 
     def _reset_state(self) -> None:
         self.scope: Optional[Scope] = None
@@ -190,6 +191,9 @@ class MainWindow:
         self._idle.pack(fill="both", expand=True)
         ttk.Label(self._idle, text=f"GÖKVATAN {__version__}  —  oturum açılmadı", style="Muted.TLabel").place(
             relx=0.5, rely=0.5, anchor="center")
+        lg = uintro.logo(self._idle, 30, bg=T.BG)
+        if lg is not None:
+            lg.place(relx=0.5, rely=1.0, y=-28, anchor="s")
 
     def run(self) -> None:
         self.root.mainloop()
@@ -459,6 +463,7 @@ class MainWindow:
         m.add_separator()
         if a.can("admin.users") or a.can("security.manage"):
             m.add_command(label="İstasyon ve sunucu bağlantısı…", command=self._station_settings)
+            m.add_command(label="Açılış animasyonu…", command=lambda: uintro.IntroSettingsDialog(self))
             m.add_separator()
         m.add_command(label="PIN değiştir…", command=lambda: PinChangeDialog(self.root, self.store, a.staff_id))
         m.add_command(label="Ekranı kilitle", accelerator="Ctrl+L", command=lambda: self.lock_screen("manual"))

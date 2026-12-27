@@ -67,8 +67,17 @@ class CockpitLogin(tk.Toplevel):
             host = socket.gethostname()
         except OSError:
             host = "—"
-        ttk.Label(foot, text=f"İstasyon {host}   ·   {datetime.now():%d.%m.%Y}", style="PanelMuted.TLabel",
-                  font=T.FONTS["small"]).pack(anchor="w", pady=(4, 0))
+        row = ttk.Frame(foot, style="Panel.TFrame")
+        row.pack(fill="x", pady=(4, 0))
+        ttk.Label(row, text=f"İstasyon {host}   ·   {datetime.now():%d.%m.%Y}", style="PanelMuted.TLabel",
+                  font=T.FONTS["small"]).pack(side="left")
+        try:                                   # geliştirici logosu (gokvatan paketi varsa)
+            from gokvatan.ui.intro import logo
+            lg = logo(row, 20, bg=T.PANEL)
+            if lg is not None:
+                lg.pack(side="right")
+        except Exception:
+            pass
         T.center(self)
         self.deiconify()
         self.lift()

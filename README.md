@@ -1,4 +1,4 @@
-# GÖKVATAN v4.6 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v4.6.1 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 GÖKVATAN, Türkiye hava sahasındaki askerî, kargo, yolcu ve sivil uçuşları canlı radar üzerinde izleyen,
 rota ve yakıt planlayan ve uçuş emniyeti için karar desteği veren bir masaüstü uygulamasıdır.
@@ -110,6 +110,11 @@ Ayrıntılı izin listesi uygulamada **Rol ve yetki matrisi** sekmesindedir (`co
 Siber güvenlik rolü güvenlik duvarı, politika, oturum ve bütünlük işlemlerini yapabilir; ancak personel hesabı
 açamaz, rol / PIN atayamaz ve operasyon verisini (harita, uçuşlar, görüşme içerikleri) göremez. Rol değiştiğinde
 personelin açık oturumları kapatılır; yeni yetkiler bir sonraki girişte geçerli olur.
+
+### Açılış animasyonu
+Program açılırken giriş ekranından önce Quinta Software animasyonu oynatılır; tıklama veya bir tuşla geçilir.
+Sistem Yöneticisi *Dosya → Açılış animasyonu…* ile animasyonu veya sesini bu istasyon için kapatabilir;
+`python main.py --animasyonsuz` tek seferlik kapatır.
 
 ### NOTAM
 GÖKVATAN NOTAM yayımlamaz; AIS'in (DHMİ NOTAM ofisi) yayımladığı NOTAM'ları içe aktarır ve operasyona yansıtır.
@@ -299,6 +304,8 @@ gokvatan/            Uygulama paketi
   sms.py             Emniyet Yönetim Sistemi: bildirim, risk matrisi, faaliyet, göstergeler, PDF raporlar
   notam.py           NOTAM çözümleme / içe aktarma, haritaya ve divert hesabına yansıma, uçuş brifingi
   printing.py        Otomatik yazdırma: yazıcı bulma, ağ → USB sırası, yazdırma kaydı
+  intro.py           Açılış animasyonu ayarı, kare çözme, ses
+  assets/            Açılış animasyonu (intro.webp, intro.wav) ve Quinta Software logosu
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
                      records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),

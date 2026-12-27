@@ -532,12 +532,19 @@ class AboutDialog(T.Dialog):
 
     def __init__(self, app):
         super().__init__(app.root, "GÖKVATAN hakkında", f"Uçuş Operasyon ve Emniyet Karar Destek Sistemi — sürüm {__version__}",
-                         size="620x430", modal=True, resizable=False)
+                         size="620x520", modal=True, resizable=False)
         b = self.body
         b.columnconfigure(1, weight=1)
         r = 0
+        from .intro import logo
+        lg = logo(b, 46, bg=T.BG)
+        if lg is not None:
+            lg.grid(row=r, column=0, columnspan=2, sticky="w", pady=(0, 4))
+            ttk.Label(b, text="Geliştiren: Quinta Software", style="Muted.TLabel").grid(
+                row=r + 1, column=0, columnspan=2, sticky="w", pady=(0, 10))
+            r += 2
         for title, rows in (("Proje ekibi", self.TEAM), ("Veri kaynakları", self.SOURCES)):
-            T.section(b, title).grid(row=r, column=0, columnspan=2, sticky="ew", pady=(0 if r == 0 else 12, 4))
+            T.section(b, title).grid(row=r, column=0, columnspan=2, sticky="ew", pady=(0 if r <= 2 else 12, 4))
             r += 1
             for k, v in rows:
                 ttk.Label(b, text=k, style="Muted.TLabel").grid(row=r, column=0, sticky="nw", padx=(0, 14), pady=2)

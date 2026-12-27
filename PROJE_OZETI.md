@@ -20,7 +20,7 @@ Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir
 **Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
 Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 
-**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **4.6.0**.
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **4.6.1**.
 
 ## 2. Nereden nereye geldi?
 
@@ -40,6 +40,7 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 - **v4.6**: **NOTAM içe aktarma** (AIS'in yayımladığı NOTAM'lar; haritaya, divert hesabına, uyarılara, uçuş
   brifingine ve vardiya devrine yansır) ve **otomatik yazdırma** (her PDF önce ağ, yoksa USB yazıcıya; ikisi de
   yoksa kaydedilir ve uygulama içinde bildirilir).
+- **v4.6.1**: Quinta Software açılış animasyonu (tıklama / tuşla geçilir, yönetici kapatabilir) ve logo.
 
 ## 3. Teknoloji
 
@@ -48,7 +49,7 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 - Merkezi sunucu yalnızca standart kütüphane: `http.server` (ThreadingHTTPServer) + **SQLite** (WAL) + `ssl`.
 - E-posta bildirimi standart kütüphane `smtplib` ile kurumun kendi e-posta sunucusu üzerinden gönderilir.
 - `avionics/` paketi yalnızca standart kütüphane kullanır ve arayüzden bağımsızdır.
-- Testler **pytest** (131 test). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
+- Testler **pytest** (135 test). Dış veri: Natural Earth (harita, çevrimdışı gömülü), aviationweather.gov (METAR),
   Open-Meteo (yüksek irtifa rüzgarı); internet yoksa uygulama bunlar olmadan çalışır.
 
 ## 4. Klasör yapısı
@@ -89,6 +90,8 @@ gokvatan/               Uygulama
   sms.py                Emniyet Yönetim Sistemi (olay → risk → faaliyet → kapanış, SPI, PDF)
   notam.py              NOTAM çözümleme, içe aktarma (yapıştır / dosya / gelen klasörü), saha + kapanış yansıması
   printing.py           Otomatik yazdırma (ağ → USB → kaydet), yazıcı bulma (Windows / CUPS)
+  intro.py              Açılış animasyonu (assets/intro.webp + intro.wav), ayar: config/acilis.json
+  assets/               Animasyon, ses ve Quinta Software logosu (koyu / açık zemin)
   reporting.py          PDF uçuş operasyon raporu, yazdırma
   passenger.py          SHY-YOLCU yolcu hakları; mapdata.py çevrimdışı harita; sound.py uyarı tonu
   ui/                   theme, mainwindow (kabuk + konsol), overview, scope (harita), records, security,

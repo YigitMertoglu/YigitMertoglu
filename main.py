@@ -2,6 +2,7 @@
 
 Başlatma:  python main.py
            python main.py --istasyon   (istasyon / merkezi sunucu bağlantı ayarı)
+           python main.py --animasyonsuz (açılış animasyonu olmadan)
 Gereksinimler: pip install -r requirements.txt  (pillow, reportlab; pygame opsiyonel)
 
 Uygulama kodu gokvatan/ paketindedir:
