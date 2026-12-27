@@ -12,6 +12,9 @@ Kullanım:
   python gokvatan_server.py --import-local               # bu bilgisayardaki yerel verileri aktarır
   python gokvatan_server.py --import-v4 eski/gokvatan.db # 4.x sunucusunun verilerini aktarır
   python gokvatan_server.py --verify                     # tüm kayıt zincirlerini doğrular
+  python gokvatan_server.py --backup yedek.zip           # tutarlı yedek (sunucu çalışırken alınabilir)
+  python gokvatan_server.py --check-backup yedek.zip     # yedeği geri yüklemeden denetler
+  python gokvatan_server.py --db <yeni> --restore yedek.zip   # boş veritabanına geri yükler
 
 Veritabanı adresi GOKVATAN_DB_URL ortam değişkeniyle de verilebilir (parola komut satırında görünmesin).
 """
@@ -65,6 +68,9 @@ def main(argv=None) -> None:
     ap.add_argument("--import-local", action="store_true", help="Bu bilgisayardaki yerel verileri sunucuya aktar")
     ap.add_argument("--import-v4", metavar="YOL", help="4.x sunucusunun SQLite veritabanını aktar")
     ap.add_argument("--verify", action="store_true", help="Tüm kayıt zincirlerini doğrula")
+    ap.add_argument("--backup", metavar="DOSYA", help="Yedek al (zip)")
+    ap.add_argument("--check-backup", metavar="DOSYA", help="Yedeği geri yüklemeden denetle")
+    ap.add_argument("--restore", metavar="DOSYA", help="Yedeği boş veritabanına geri yükle")
     a = ap.parse_args(argv)
     db = open_db(a.db)
 
@@ -113,6 +119,24 @@ def main(argv=None) -> None:
         except (OSError, ValueError) as ex:
             sys.exit(str(ex))
         print("\n".join(f"{k}: {v}" for k, v in res.items()) or "Aktarılacak veri yok (sunucu dolu veya kaynak boş).")
+        return
+    if a.backup or a.check_backup or a.restore:
+        from .backup import BackupError, check_file, create_backup, describe, restore_backup
+        try:
+            if a.backup:
+                print(describe(create_backup(db, a.backup)))
+                print(f"\nYedek yazıldı: {a.backup}\nDosya PIN özetleri içerir; şifreli ortamda saklayın.")
+            elif a.check_backup:
+                print(check_file(a.check_backup))
+                print("\nYedek bütün: dosya özetleri ve kayıt zincirleri doğrulandı.")
+            else:
+                print(describe(restore_backup(db, a.restore)))
+                print(f"\nGeri yüklendi: {db.describe()}\nPersonel yeniden giriş yapar; istasyon anahtarları "
+                      "değişmez. E-posta sunucusu ayarını (config klasörü) ayrıca taşıyın.")
+                from .app import system_event
+                system_event(db, "SERVER_RESTORE", {"source": str(a.restore)[-120:]})
+        except BackupError as ex:
+            sys.exit(f"HATA: {ex}")
         return
     if a.verify:
         bad = 0

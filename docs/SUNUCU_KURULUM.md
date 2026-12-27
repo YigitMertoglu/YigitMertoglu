@@ -162,12 +162,47 @@ değişmez. 5.0 sunucusu 4.x ile aynı varsayılan dosyayı açarsa eski verinin
 
 Sunucu açılış ve kapanışı denetim kaydına `SERVER_START` / `SERVER_STOP` olarak yazılır (`station: SUNUCU`).
 
-### Yedekleme
+### Yedekleme ve geri yükleme
 
-- PostgreSQL: `pg_dump -Fc gokvatan > gokvatan_$(date +%F).dump` (zamanlanmış görev olarak günlük önerilir).
-- SQLite: sunucu kapalıyken `gokvatan.db` dosyasının kopyası veya `sqlite3 gokvatan.db ".backup yedek.db"`.
+GÖKVATAN'ın kendi yedeği veritabanı türünden bağımsızdır ve **sunucu çalışırken** alınabilir:
 
-Geri yükleme sonrasında `--verify` ile zincir bütünlüğü denetlenir.
+```bash
+python gokvatan_server.py --backup /yedek/gokvatan_$(date +%F).zip     # yedek al
+python gokvatan_server.py --check-backup /yedek/gokvatan_2026-12-28.zip # geri yüklemeden denetle
+python gokvatan_server.py --db <yeni-veritabanı> --restore /yedek/gokvatan_2026-12-28.zip
+python gokvatan_server.py --db <yeni-veritabanı> --verify
+```
+
+- Yedek tutarlıdır: her kaydın zincir başı önce okunur, kayıtlar o sıraya kadar alınır; zincir bozuksa yedek
+  alınmaz (önce `--verify` ile inceleyin).
+- Arşivde her dosyanın SHA-256 özeti bulunur; `--check-backup` ve `--restore` hem özetleri hem kayıt zincirlerini
+  denetler. Değiştirilmiş veya eksik yedek geri yüklenmez.
+- Geri yükleme yalnızca **boş** veritabanına yapılır (dolu veritabanının üzerine yazılmaz). İstasyon anahtarları
+  değişmez; personel jetonları ve açık oturumlar yedekte yoktur, herkes yeniden giriş yapar. Geri yükleme
+  denetim kaydına `SERVER_RESTORE` olarak yazılır.
+- **SQLite'tan PostgreSQL'e geçiş** aynı yoldan yapılır: SQLite sunucusundan `--backup`, PostgreSQL'e
+  `--db postgresql://… --restore`.
+- E-posta sunucusu ayarı (parola içerir) yedekte yoktur; sunucu bilgisayarındaki `GOKVATAN/config/` klasörü
+  ayrıca ve şifreli olarak yedeklenir.
+- Yedek dosyası hesapların PIN özetlerini içerir ve yalnızca sahibine okunur (0600) yazılır. Yedekler şifreli
+  diskte veya şifreli arşivde (ör. `gpg --symmetric`, BitLocker / LUKS biriminde) saklanmalıdır.
+- Zamanlanmış görev örneği (Linux, her gece 02:15): `15 2 * * * cd /opt/gokvatan && python gokvatan_server.py
+  --backup /yedek/gokvatan_$(date +\%F).zip`. Windows'ta Görev Zamanlayıcı ile aynı komut.
+
+Veritabanının kendi araçları da kullanılabilir (PostgreSQL: `pg_dump -Fc`, SQLite: `sqlite3 gokvatan.db
+".backup yedek.db"`); bu durumda geri yükleme sonrasında `--verify` çalıştırılır.
+
+### Veri şifreleme
+
+GÖKVATAN veritabanı içeriğini ayrıca şifrelemez; şifreleme katmanları şunlardır:
+
+| Katman | Nasıl |
+|---|---|
+| Ağ | İstasyon ↔ sunucu HTTPS (TLS 1.2+). PostgreSQL ayrı bilgisayardaysa sunucu ↔ veritabanı bağlantısında da TLS: adrese `?sslmode=verify-full&sslrootcert=kok.crt` eklenir. |
+| Disk | Sunucu ve veritabanı bilgisayarında tam disk şifreleme: Windows BitLocker, Linux LUKS (dm-crypt). Disk çalınırsa veri okunamaz. |
+| Yedek | Yedek dosyaları şifreli birimde veya `gpg --symmetric --cipher-algo AES256 yedek.zip` ile şifrelenmiş saklanır; parola ayrı kişide tutulur. |
+| PIN'ler | Hiçbir yerde açık tutulmaz: PBKDF2-SHA256 (200 000 tekrar, kişiye özel tuz) özeti. |
+| Erişim | PostgreSQL kullanıcısı yalnızca `gokvatan` veritabanına yetkili; veritabanı portu yalnızca sunucu bilgisayarına açık (`pg_hba.conf`, güvenlik duvarı). |
 
 ### Giriş hız sınırı
 
@@ -258,6 +293,7 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 ## 9. Bilinen sınırlar (2. aşamada ele alınacak)
 
-- Veritabanı şifreleme henüz yok (disk şifreleme önerilir; 2. aşamada rehber eklenecek).
+- Veritabanı içeriği uygulama düzeyinde şifrelenmez; disk ve yedek şifrelemesi işletim sistemi araçlarıyla
+  yapılır (bkz. *Veri şifreleme*).
 - Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
   hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.

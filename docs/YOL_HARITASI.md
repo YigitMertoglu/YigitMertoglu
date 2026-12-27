@@ -10,7 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**2.4 — Yedekleme / geri yükleme** (sunucu komutu, zincir denetimi) ve veritabanı şifreleme rehberi.
+**2.5 — İstemci koruması**: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi, kurcalama
+işaretleri; AppLocker / WDAC / SELinux rehberi. Çekirdek sürücüsü yazılmaz.
 (2. aşama sırası kullanıcı uyurken seçildi; sabah değiştirilebilir.)
 
 ---
@@ -57,7 +58,7 @@ Adımlar:
 - [x] 2.2 E-posta bildirimleri sunucudan gönderilir (SMTP ayarı ve parolası yalnızca sunucuda); personel
       e-posta adresleri istemciye yalnızca yetkiliye / kendisine gider
 - [x] 2.3 Dört göz ilkesi: rol değişikliği, güvenlik politikası, hesap silme ikinci yetkilinin onayıyla
-- [ ] 2.4 Yedekleme / geri yükleme komutu ve zincir denetimi; veritabanı şifreleme rehberi
+- [x] 2.4 Yedekleme / geri yükleme komutu ve zincir denetimi; veritabanı şifreleme rehberi
 - [ ] 2.5 İstemci koruması: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi,
       kurcalama işaretleri; AppLocker / WDAC / SELinux rehberi (çekirdek sürücüsü yok)
 - [ ] 2.6 Belgeler, sürüm 5.1, zip
@@ -98,3 +99,5 @@ Adımlar:
 - 27.12.2026 — 2.3 tamam: politika `four_eyes`, `AccountStore.check_cosign`, `SecurityPolicy.check_change`,
   sunucuda 428 `cosign`, arayüzde `CosignDialog` / `run_with_cosign`. Ekran testinde eski bir Tk hatası bulundu
   ve giderildi (giriş / kilit penceresi kendi zamanlayıcısında kapanıyordu). 164 test (PostgreSQL ile 191).
+- 27.12.2026 — 2.4 tamam: `cockpit_ai/server/backup.py`, `--backup / --check-backup / --restore`, SQLite ↔
+  PostgreSQL geçişi denendi, şifreleme rehberi. 167 test (PostgreSQL ile 195).

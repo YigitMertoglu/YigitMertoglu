@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi (diğer adımlar sürüyor) |
+| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme (diğer adımlar sürüyor) |
 | 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
@@ -57,6 +57,15 @@ Yol haritasının 2. aşaması. Tamamlanan adımlar:
 - Arayüz: *İkinci yetkili onayı* penceresi (işlem özeti, onaylayan sicil, PIN).
 - Giriş ve kilit ekranında, pencerenin kendi zamanlayıcısı içinde kapanmasından doğan Tk hatası giderildi.
 - 5 yeni test (toplam 164; PostgreSQL ile 191).
+
+### Yedekleme ve geri yükleme
+- `--backup DOSYA`: sunucu çalışırken tutarlı yedek (zip: belgeler, istasyonlar, tüm kayıtlar; dosya özetleri ve
+  zincir başlarıyla). Bozuk zincir yedeklenmez. Dosya yalnızca sahibine okunur yazılır.
+- `--check-backup DOSYA`: yedeği geri yüklemeden denetler (özetler ve zincirler).
+- `--restore DOSYA`: yalnızca boş veritabanına geri yükler; istasyon anahtarları korunur, `SERVER_RESTORE`
+  kaydı yazılır. Yedek veritabanı türünden bağımsızdır: **SQLite → PostgreSQL** geçişi bu yolla yapılır.
+- Kurulum belgesine yedekleme ve veri şifreleme (ağ, disk, yedek, PostgreSQL bağlantısı) rehberi eklendi.
+- 4 yeni test (biri PostgreSQL ile).
 
 ---
 
