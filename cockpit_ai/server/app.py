@@ -29,6 +29,7 @@ from ..sessions import SessionRegistry
 from ..store import DOCS, LOGS, Conflict, use_store
 from . import rules
 from .db import DocConflict, ServerDB, ServerStore
+from .limits import Limits, LoginGuard, wait_text
 
 API = 2
 MAX_BODY = 2 * 1024 * 1024
@@ -41,9 +42,9 @@ except Exception:          # pragma: no cover
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str, code: str = ""):
+    def __init__(self, status: int, message: str, code: str = "", headers: Optional[dict] = None):
         super().__init__(message)
-        self.status, self.message, self.code = status, message, code
+        self.status, self.message, self.code, self.headers = status, message, code, headers
 
 
 # ================================================================= istek bağlamı
@@ -211,11 +212,39 @@ def actor_json(a: Actor, acc: Optional[dict] = None) -> dict:
 
 
 # ================================================================= uygulama
-def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
+def _address(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = None) -> FastAPI:
     app = FastAPI(title="GÖKVATAN merkezi sunucusu", version=VERSION,
                   docs_url="/v2/docs" if api_docs else None, redoc_url=None,
                   openapi_url="/v2/openapi.json" if api_docs else None)
     app.state.db = db
+    guard = app.state.guard = LoginGuard(limits)
+
+    def rate_error(seconds: int, scope: str) -> ApiError:
+        whom = {"station": "Bu istasyondan", "address": "Bu ağ adresinden", "key": "Bu ağ adresinden"}[scope]
+        what = "geçersiz istasyon anahtarıyla istek" if scope == "key" else "hatalı giriş denemesi"
+        return ApiError(429, f"{whom} kısa sürede çok sayıda {what} yapıldı. {wait_text(seconds)} sonra tekrar "
+                             "deneyin; durum bilgi güvenliği birimine bildirildi.", "rate",
+                        {"Retry-After": str(seconds)})
+
+    def rate_event(scope: str, station: str, address: str) -> None:
+        rule = {"station": guard.limits.station, "address": guard.limits.address, "key": guard.limits.key}[scope]
+        system_event(db, "LOGIN_RATE_LIMIT", {"scope": scope, "station": station, "address": address,
+                                              "limit": rule.limit, "window_s": rule.window, "seconds": rule.block})
+
+    def pin_guard(w: "Who", request: Request) -> str:
+        address = _address(request)
+        secs, scope = guard.pin_blocked(w.station, address)
+        if secs:
+            raise rate_error(secs, scope)
+        return address
+
+    def pin_failed(w: "Who", address: str) -> None:
+        for scope in guard.pin_failed(w.station, address):
+            rate_event(scope, w.station, address)
 
     # ------------------------------------------------------------ ara katmanlar
     @app.middleware("http")
@@ -230,7 +259,7 @@ def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def _api_error(_req, ex: ApiError):
-        return JSONResponse({"error": ex.message, "code": ex.code}, status_code=ex.status)
+        return JSONResponse({"error": ex.message, "code": ex.code}, status_code=ex.status, headers=ex.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(_req, ex):
@@ -241,11 +270,24 @@ def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
         log.exception("Sunucu hatası")
         return JSONResponse({"error": "Sunucu hatası.", "code": "server"}, status_code=500)
 
-    def who(x_station_key: str = Header(default=""), authorization: str = Header(default="")) -> Who:
-        return make_who(db, x_station_key, authorization)
+    def _who(request: Request, key: str, authorization: str, allow_dead: bool) -> Who:
+        address = _address(request)
+        secs = guard.key.retry_after(address)
+        if secs:
+            raise rate_error(secs, "key")
+        try:
+            return make_who(db, key, authorization, allow_dead=allow_dead)
+        except ApiError as ex:
+            if ex.code == "station" and guard.key.fail(address):
+                rate_event("key", "", address)
+            raise
 
-    def who_any(x_station_key: str = Header(default=""), authorization: str = Header(default="")) -> Who:
-        return make_who(db, x_station_key, authorization, allow_dead=True)
+    def who(request: Request, x_station_key: str = Header(default=""), authorization: str = Header(default="")) -> Who:
+        return _who(request, x_station_key, authorization, False)
+
+    def who_any(request: Request, x_station_key: str = Header(default=""),
+                authorization: str = Header(default="")) -> Who:
+        return _who(request, x_station_key, authorization, True)
 
     # ------------------------------------------------------------ genel
     @app.get("/v2/health")
@@ -271,27 +313,31 @@ def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
 
     # ------------------------------------------------------------ kimlik
     @app.post("/v2/auth/login")
-    def login(body: LoginIn, w: Who = Depends(who)):
+    def login(body: LoginIn, request: Request, w: Who = Depends(who)):
+        address = pin_guard(w, request)
         with w.domain():
             store = AccountStore()
             try:
                 actor = store.authenticate(body.staff_id, body.pin, purpose="login")
             except AccountError as ex:
+                pin_failed(w, address)
                 raise ApiError(401, str(ex), "credentials") from None
             acc = store.accounts.get(actor.staff_id)
         token = db.create_token(actor.staff_id, w.station)
         return {"token": token, "actor": actor_json(actor, acc.__dict__ if acc else None), "station": w.station}
 
     @app.post("/v2/auth/verify")
-    def verify(body: VerifyIn, w: Who = Depends(who)):
+    def verify(body: VerifyIn, request: Request, w: Who = Depends(who)):
         """PIN doğrulama: ekran kilidi, PIN değişikliği, vardiya devrinde devralan personel."""
         me = w.need()
         if body.purpose in ("unlock", "pin_change") and body.staff_id.strip() != me.staff_id:
             raise ApiError(403, "Yalnızca kendi PIN'inizi doğrulayabilirsiniz.", "forbidden")
+        address = pin_guard(w, request)
         with w.domain():
             try:
                 actor = AccountStore().authenticate(body.staff_id, body.pin, purpose=body.purpose)
             except AccountError as ex:
+                pin_failed(w, address)
                 raise ApiError(401, str(ex), "credentials") from None
         return {"actor": actor_json(actor)}
 
@@ -521,17 +567,18 @@ def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
         if not isinstance(body, dict):
             raise ApiError(400, "Kayıt bir nesne olmalı.", "invalid")
         from starlette.concurrency import run_in_threadpool
-        return await run_in_threadpool(_append, name, body, x_station_key, authorization, x_spool_user,
+        return await run_in_threadpool(_append, request, name, body, x_station_key, authorization, x_spool_user,
                                        x_spool_session)
 
-    def _append(name: str, body: dict, key: str, authorization: str, spool_user: str, spool_sid: str) -> dict:
+    def _append(request: Request, name: str, body: dict, key: str, authorization: str, spool_user: str,
+                spool_sid: str) -> dict:
         rule = rules.LOG_RULES[name]
         for k in ("prev", "hash", "pending", "station", "by", "offline", "unverified", "claimed_by", "imported"):
             body.pop(k, None)
         actor_field = body.get("actor")
         anonymous = name in rules.ANONYMOUS_LOGS and actor_field == "anonim"
         if spool_user:                                         # çevrimdışı kuyruktan gelen kayıt
-            w = make_who(db, key, "")
+            w = _who(request, key, "", False)
             if actor_field not in (None, spool_user) and actor_field not in rule["actors"]:
                 raise ApiError(403, "Kayıt başka bir personel adına yazılamaz.", "actor")
             body["offline"] = True
@@ -542,7 +589,7 @@ def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
                     body.update(claimed_by=spool_user[:16], unverified=True)
                 body["station"] = w.station
             return db.append(name, body)
-        w = make_who(db, key, authorization)
+        w = _who(request, key, authorization, False)
         if w.actor is None:
             allowed = rules.STATION_ONLY_APPEND.get(name, set())
             if actor_field not in allowed:

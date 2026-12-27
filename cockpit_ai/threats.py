@@ -105,6 +105,15 @@ def analyze(rows: list[dict], policy: Optional[SecurityPolicy] = None, now: Opti
         elif ev == "ACCOUNT_LOCKED":
             out.append(Finding("YÜKSEK", "Hesap kilitlendi", actor,
                                f"Ardışık hatalı PIN sonrası hesap {int(d.get('seconds', 0)) // 60} dk kilitlendi.", r["ts"]))
+        elif ev == "LOGIN_RATE_LIMIT":
+            src = d.get("station") or d.get("address") or "?"
+            what = {"station": "istasyondan hatalı PIN", "address": "ağ adresinden hatalı PIN",
+                    "key": "ağ adresinden geçersiz istasyon anahtarı"}.get(d.get("scope"), "kaynaktan hatalı deneme")
+            out.append(Finding("YÜKSEK", "Giriş hız sınırı", src,
+                               f"{int(d.get('window_s', 0)) // 60 or 1} dk içinde {d.get('limit', '?')} {what} denemesi; "
+                               f"kaynak {max(1, int(d.get('seconds', 0)) // 60)} dk engellendi"
+                               + (f" (adres {d['address']})." if d.get("address") and d.get("station") else "."),
+                               r["ts"]))
         elif ev == "BRIDGE_DENIED":
             denied.append((t, d))
         elif ev == "ROLE_CHANGE" and d.get("to") == "admin":

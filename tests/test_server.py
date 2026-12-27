@@ -444,3 +444,74 @@ def _not_v4(tmp_path):
     p = tmp_path / "baska.db"
     sqlite3.connect(p).execute("CREATE TABLE x (a)").connection.close()
     return p
+
+
+# ================================================================= giriş hız sınırı
+def test_failure_limiter_window_and_block():
+    from cockpit_ai.server.limits import FailureLimiter, Rule
+    now = [1000.0]
+    lim = FailureLimiter(Rule(3, 60, 120), clock=lambda: now[0])
+    assert not lim.fail("A") and not lim.fail("A")
+    now[0] += 61                                       # pencere dışına düşen denemeler sayılmaz
+    assert not lim.fail("A") and not lim.fail("A")
+    assert lim.fail("A") and lim.retry_after("A") == 121
+    assert lim.retry_after("B") == 0
+    now[0] += 121
+    assert lim.retry_after("A") == 0 and not lim.fail("A")
+    from cockpit_ai.server.limits import Limits
+    os.environ["GOKVATAN_LIMIT_STATION"] = "5/60/30"
+    os.environ["GOKVATAN_LIMIT_KEY"] = "bozuk"
+    try:
+        L = Limits.from_env()
+        assert L.station == Rule(5, 60, 30) and L.key.limit == 20
+    finally:
+        del os.environ["GOKVATAN_LIMIT_STATION"], os.environ["GOKVATAN_LIMIT_KEY"]
+
+
+@pytest.fixture
+def limited(tmp_path):
+    from cockpit_ai.server.limits import Limits, Rule
+    db = ServerDB(tmp_path / "srv" / "g.db")
+    srv = ServerThread(db, limits=Limits(station=Rule(3, 60, 60), address=Rule(5, 60, 60), key=Rule(3, 60, 60))).start()
+    yield db, srv.url
+    srv.stop()
+    db.close()
+
+
+def test_station_login_rate_limit(limited, tmp_path):
+    db, url = limited
+    _setup(tmp_path, db, url, ATC)
+    rs = _station(tmp_path, db, url, "TWR-01")
+    acc = AccountStore(store=rs)
+    for sicil in ("9001", "9002", "9003"):              # sicil taraması: her seferinde farklı sicil
+        with pytest.raises(AccountError):
+            acc.authenticate(sicil, "482915")
+    with pytest.raises(AccountError, match="Bu istasyondan"):
+        acc.authenticate(ATC[0], ATC[3])                # doğru PIN de beklemek zorunda
+    other = AccountStore(store=_station(tmp_path, db, url, "TWR-02"))
+    assert other.authenticate(ATC[0], ATC[3]).staff_id == ATC[0]   # diğer istasyonlar etkilenmez
+    ev = [r for r in db.all_rows("audit") if r["event"] == "LOGIN_RATE_LIMIT"]
+    assert len(ev) == 1 and ev[0]["details"]["scope"] == "station" and ev[0]["details"]["station"] == "TWR-01"
+    from cockpit_ai.threats import analyze
+    found = [f for f in analyze(db.all_rows("audit")) if f.category == "Giriş hız sınırı"]
+    assert found and found[0].severity == "YÜKSEK"
+
+
+def test_address_and_station_key_rate_limit(limited, tmp_path):
+    db, url = limited
+    _setup(tmp_path, db, url, ATC)
+    for st_name in ("A-01", "A-02", "A-03"):            # aynı adresten farklı istasyonlar: adres sınırı (5)
+        acc = AccountStore(store=_station(tmp_path, db, url, st_name))
+        for _ in range(2):
+            with pytest.raises(AccountError):
+                acc.authenticate("9009", "482915")
+    with pytest.raises(AccountError, match="ağ adresinden"):
+        AccountStore(store=_station(tmp_path, db, url, "A-04")).authenticate(ATC[0], ATC[3])
+    bad = RemoteStore(url, "gecersiz", cache_dir=tmp_path / "bad")
+    for _ in range(3):
+        with pytest.raises(st.StationDenied):
+            bad.call("GET", "/v2/status")
+    with pytest.raises(st.CredentialsError, match="istasyon anahtarı"):
+        bad.call("GET", "/v2/status")
+    scopes = [r["details"]["scope"] for r in db.all_rows("audit") if r["event"] == "LOGIN_RATE_LIMIT"]
+    assert scopes == ["address", "key"]

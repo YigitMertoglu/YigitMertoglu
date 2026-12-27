@@ -24,7 +24,8 @@ def main(argv=None) -> None:
 class ServerThread:
     """Testler ve tek bilgisayarlı denemeler için: sunucuyu arka plan iş parçacığında çalıştırır."""
 
-    def __init__(self, db: ServerDB, host: str = "127.0.0.1", port: int = 0, cert: str = "", key: str = ""):
+    def __init__(self, db: ServerDB, host: str = "127.0.0.1", port: int = 0, cert: str = "", key: str = "",
+                 **app_kw):
         import uvicorn
 
         from .app import create_app
@@ -33,7 +34,7 @@ class ServerThread:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind((host, port))
         self.port = self.sock.getsockname()[1]
-        cfg = uvicorn.Config(create_app(db), log_level="warning", ssl_certfile=cert or None, ssl_keyfile=key or None,
+        cfg = uvicorn.Config(create_app(db, **app_kw), log_level="warning", ssl_certfile=cert or None, ssl_keyfile=key or None,
                              server_header=False)
         self.server = uvicorn.Server(cfg)
         self.url = f"{'https' if cert else 'http'}://{host}:{self.port}"

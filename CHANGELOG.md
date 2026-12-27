@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.1 | geliştiriliyor | Güvenlik: giriş hız sınırı (diğer adımlar sürüyor) |
 | 5.0 | 28.12.2026 | Merkezi sunucu yeniden yazıldı: sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği; PostgreSQL |
 | 4.6.1 | 27.12.2026 | Açılış animasyonu (Quinta Software), logo |
 | 4.6 | 27.12.2026 | NOTAM içe aktarma, otomatik yazdırma (ağ → USB → kaydet), arayüz iyileştirmeleri |
@@ -15,6 +16,22 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 5.1 — Güvenlik (geliştiriliyor)
+
+Yol haritasının 2. aşaması. Tamamlanan adımlar:
+
+### Giriş hız sınırı
+- Hesap başına kilitlemeye ek olarak sunucu **istasyon ve ağ adresi başına** hatalı PIN denemelerini ve ağ adresi
+  başına **geçersiz istasyon anahtarı** denemelerini sayar. Sınır aşılınca kaynak bir süre engellenir (doğru PIN de
+  kabul edilmez), personel kalan süreyi görür, diğer istasyonlar etkilenmez.
+- Engel başlangıcı denetim kaydına `LOGIN_RATE_LIMIT` olarak yazılır; tehdit analizinde *Giriş hız sınırı*
+  (YÜKSEK) bulgusu olarak görünür.
+- Varsayılanlar: istasyon 5 dk'da 10 hata → 5 dk; adres 5 dk'da 20 hata → 10 dk; anahtar 5 dk'da 20 hata → 15 dk.
+  `GOKVATAN_LIMIT_STATION|ADDRESS|KEY` ortam değişkenleriyle ayarlanır.
+- 3 yeni test.
 
 ---
 

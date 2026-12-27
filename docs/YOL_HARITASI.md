@@ -10,9 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**1. aşama tamamlandı (sürüm 5.0).** Sıradaki: **2. aşama — Güvenlik**. Başlamadan önce kullanıcıyla
-öncelik sırası konuşulur (önerilen sıra: giriş hız sınırı → e-postanın sunucuya taşınması ve personel
-e-postalarının istemciden gizlenmesi → dört göz ilkesi → yedekleme / geri yükleme → istemci koruması).
+**2.2 — E-posta bildiriminin sunucuya taşınması ve personel e-postalarının gizlenmesi.**
+(2. aşama sırası kullanıcı uyurken seçildi; sabah değiştirilebilir.)
 
 ---
 
@@ -51,14 +50,17 @@ Adımlar:
       iki istasyonla uçtan uca ekran testi
 - [x] 1.5 Belgeler (SUNUCU_KURULUM.md, README, CHANGELOG, PROJE_OZETI), sürüm 5.0, zip
 
-## 2. aşama — Güvenlik (sonra)
-- Kritik işlemlerde dört göz ilkesi (rol değişikliği, politika, uçuş planı silme)
-- Veritabanı şifreleme, yedekleme / geri yükleme
-- E-posta gönderiminin sunucuya taşınması (SMTP parolası yalnızca sunucuda)
-- Personel e-posta adreslerinin istemcilere gönderilmemesi (alıcı çözümleme sunucuda)
-- İstemci koruması: dosya bütünlüğü (imzalı özet), istemci kimliği, sürüm kontrolü,
-  kurcalama belirtileri; kurum için uygulama denetimi kılavuzu (Windows / Linux)
-- Giriş denemesi hız sınırı (istasyon bazında)
+## 2. aşama — Güvenlik (hedef sürüm 5.1)
+
+Adımlar:
+- [x] 2.1 Giriş hız sınırı: istasyon / ağ adresi başına hatalı PIN, ağ adresi başına geçersiz istasyon anahtarı
+- [ ] 2.2 E-posta bildirimleri sunucudan gönderilir (SMTP ayarı ve parolası yalnızca sunucuda); personel
+      e-posta adresleri istemciye yalnızca yetkiliye / kendisine gider
+- [ ] 2.3 Dört göz ilkesi: rol değişikliği, güvenlik politikası, hesap silme ikinci yetkilinin onayıyla
+- [ ] 2.4 Yedekleme / geri yükleme komutu ve zincir denetimi; veritabanı şifreleme rehberi
+- [ ] 2.5 İstemci koruması: sunucuda en düşük istemci sürümü, istemci bütünlük özeti bildirimi,
+      kurcalama işaretleri; AppLocker / WDAC / SELinux rehberi (çekirdek sürücüsü yok)
+- [ ] 2.6 Belgeler, sürüm 5.1, zip
 
 ## 3. aşama — Kurulum ve işletme (sonra)
 - Docker / docker-compose (sunucu + PostgreSQL), Windows ve Linux istemci kurulumu
@@ -87,3 +89,5 @@ Adımlar:
   4.x sunucusundan geçiş eklendi (`--import-v4`; gerçek 4.6.1 sunucu koduyla oluşturulan veritabanıyla
   denendi: eski istasyon anahtarı ve eski PIN ile giriş, eski kayıtlar zincir bütün). 150 test
   (PostgreSQL ile 171). Zip: `GOKVATAN_v5.0.zip` (depoya eklenmedi).
+- 27.12.2026 — 2. aşamaya geçildi (kullanıcının "sabaha kadar devam" talimatıyla). 2.1 giriş hız sınırı tamam:
+  `cockpit_ai/server/limits.py`, `LOGIN_RATE_LIMIT` denetim olayı ve tehdit bulgusu, 3 test (toplam 153).

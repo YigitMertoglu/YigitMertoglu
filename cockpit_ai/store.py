@@ -302,7 +302,7 @@ class RemoteStore(_Base):
             if ex.code == 401 and code.startswith("session:"):
                 self.session_lost = code.split(":", 1)[1]
                 raise SessionLost(msg, self.session_lost) from None
-            if ex.code == 401 and code == "credentials":
+            if (ex.code == 401 and code == "credentials") or ex.code == 429:
                 raise CredentialsError(msg) from None
             if ex.code == 401:
                 raise LoginRequired(msg) from None

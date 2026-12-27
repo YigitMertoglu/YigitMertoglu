@@ -167,6 +167,26 @@ Sunucu açılış ve kapanışı denetim kaydına `SERVER_START` / `SERVER_STOP`
 
 Geri yükleme sonrasında `--verify` ile zincir bütünlüğü denetlenir.
 
+### Giriş hız sınırı
+
+Hesap başına kilitleme (politikadaki *ardışık hatalı deneme* sınırı) tek bir sicile yönelik denemeyi durdurur.
+Sunucu ayrıca **kaynak başına** hatalı denemeleri sayar; böylece bir istasyondan çok sayıda farklı sicile PIN
+denenmesi (sicil taraması) ve geçersiz istasyon anahtarı denemeleri de durur:
+
+| Kaynak | Varsayılan | Ortam değişkeni (`sınır/pencere sn/engel sn`) |
+|---|---|---|
+| İstasyon başına hatalı PIN | 5 dk'da 10 → 5 dk engel | `GOKVATAN_LIMIT_STATION=10/300/300` |
+| Ağ adresi başına hatalı PIN | 5 dk'da 20 → 10 dk engel | `GOKVATAN_LIMIT_ADDRESS=20/300/600` |
+| Ağ adresi başına geçersiz istasyon anahtarı | 5 dk'da 20 → 15 dk engel | `GOKVATAN_LIMIT_KEY=20/300/900` |
+
+Engel süresince o kaynaktan giriş ve PIN doğrulama istekleri `429` alır (doğru PIN dahil); personel ekranda
+kalan süreyi görür. Engel başlayınca denetim kaydına `LOGIN_RATE_LIMIT` yazılır ve Güvenlik operasyon
+merkezinin tehdit analizinde **YÜKSEK** önemde gösterilir. Diğer istasyonlar etkilenmez.
+
+Sayaçlar sunucu sürecinin belleğindedir; sunucu yeniden başlatılınca sıfırlanır. İstasyonlar sunucuya bir ters
+vekil (reverse proxy) üzerinden bağlanıyorsa tüm istasyonlar aynı adresten geliyor görünür; bu durumda adres
+sınırı yüksek tutulmalı veya vekil sunucuda ayrıca sınır uygulanmalıdır.
+
 ---
 
 ## 7. Bağlantı kesildiğinde
@@ -215,6 +235,6 @@ Ayrıntı: `cockpit_ai/server/rules.py`.
 
 - E-posta bildirimleri hâlâ istasyonların e-posta ayarıyla gönderilir; sunucuya taşınacak.
 - Personel e-posta adresleri oturumdaki personele görünür (bildirim alıcıları için); sınırlandırılacak.
-- Kritik işlemler için dört göz ilkesi, veritabanı şifreleme, giriş hız sınırı (IP başına) henüz yok.
+- Kritik işlemler için dört göz ilkesi ve veritabanı şifreleme henüz yok.
 - Kurulum paketi (Docker / Windows hizmeti) henüz yok; sunucu komut satırından veya işletim sisteminin
   hizmet yöneticisiyle (systemd, NSSM) çalıştırılır.
