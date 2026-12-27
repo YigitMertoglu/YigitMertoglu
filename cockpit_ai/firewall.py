@@ -123,10 +123,7 @@ class Firewall:
         self._lock = threading.Lock()
 
     def _reload(self) -> None:
-        try:
-            m = self.path.stat().st_mtime
-        except OSError:
-            m = None
+        m = paths.file_signature(self.path)
         if m != self._mtime:
             self._mtime = m
             self.cfg = FirewallConfig.load(self.path)

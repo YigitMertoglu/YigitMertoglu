@@ -554,13 +554,8 @@ def get_store():
         return ctx
     if _process_store is not None:
         return _process_store
-    mtimes = []
-    for f in (paths.machine_station_file(), paths.station_file()):
-        try:
-            mtimes.append(f.stat().st_mtime)
-        except OSError:
-            mtimes.append(None)
-    key = (str(paths.data_root()), *mtimes)
+    key = (str(paths.data_root()), paths.file_signature(paths.machine_station_file()),
+           paths.file_signature(paths.station_file()))
     if _store is None or key != _store_key:
         cfg = load_station_config()
         if cfg.get("mode") == "server" and cfg.get("url") and cfg.get("key"):

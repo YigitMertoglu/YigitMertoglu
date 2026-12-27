@@ -154,6 +154,17 @@ def smtp_file() -> Path:
     return config_dir() / "eposta_sunucusu.json"
 
 
+def file_signature(path: Path):
+    """Dosyanın değişip değişmediğini anlamak için imza: (değişiklik zamanı ns, boyut, dosya kimliği). Yalnızca
+    zaman yetmez: Windows'ta zaman çözünürlüğü kaba olabilir ve aynı anda yapılan iki kayıt ayırt edilemez;
+    atomik kayıt (geçici dosya + yer değiştirme) dosya kimliğini değiştirir. Dosya yoksa None."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
 def utf8_stdio() -> None:
     """Komut satırı çıktısını UTF-8'e çevirir. Windows'ta çıktı dosyaya / boruya yönlendirildiğinde (hizmet
     günlüğü, kurulum betiği) Python yerel kod sayfasını (cp1252) kullanır; 'ş', 'ğ', 'ı' yazılamaz ve program
