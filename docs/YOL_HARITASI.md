@@ -10,8 +10,8 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**4.1 — Mimari belgesi** (`docs/MIMARI.md`): bileşenler, veri akışı, güven sınırları, kurulum görünümleri
-(tek istasyon, merkezi sunucu, Docker), dış bağımlılıklar.
+**4.2 — Tehdit modeli** (`docs/TEHDIT_MODELI.md`): MIMARI.md'deki güven sınırları (G1–G7) için STRIDE;
+her tehdide karşı önlem (modül + test adı) ve kalan risk.
 (3. aşama 28.12.2026'da tamamlandı, sürüm 5.2. 4. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha
 kadar devam" talimatı uyarınca geçildi; bu aşama yalnızca belge ve ölçümdür, sertifikasyonun kendisi değildir.
 Kapsam sivil havacılıktır. Sıra sabah değiştirilebilir.)
@@ -82,7 +82,7 @@ Sertifikasyonun kendisi (kurum / otorite denetimi) bu projenin dışındadır; b
 belgeleri ve ölçümleri hazırlar. Kapsam sivil havacılık yazılımıdır.
 
 Adımlar:
-- [ ] 4.1 Mimari belgesi: bileşenler, veri akışı, güven sınırları, kurulum görünümleri
+- [x] 4.1 Mimari belgesi: bileşenler, veri akışı, güven sınırları, kurulum görünümleri
 - [ ] 4.2 Tehdit modeli (STRIDE): güven sınırı başına tehditler, karşı önlemler (kod + test), kalan riskler
 - [ ] 4.3 Gereksinim izlenebilirlik tablosu: gereksinim → kod → test; tablodaki testlerin varlığı otomatik
       testte denetlenir
@@ -147,3 +147,6 @@ Adımlar:
   işlerde başarılı. Actions sonuçları ve iş günlükleri bu oturumdan `gh api` ile okunabiliyor.
 - 28.12.2026 — 3.5 tamam: sürüm 5.2.0; CHANGELOG (güncelleme notu), PROJE_OZETI, README, ISTEMCI_KORUMASI.
   182 test (PostgreSQL ile 211). Zip: `GOKVATAN_v5.2.zip` (depoya eklenmedi). 3. aşama tamamlandı.
+- 28.12.2026 — 4.1 tamam: `docs/MIMARI.md` (bileşenler, veri modeli ve şema, oturum / kayıt / çevrimdışı / dört
+  göz / bildirim akışları, güven sınırları G1–G7, yapılandırma, kurulum görünümleri, ölçek sınırı, dış
+  bağımlılıklar). Akışlar kodla karşılaştırılarak yazıldı (uç sayısı, giriş sırası, şema).
