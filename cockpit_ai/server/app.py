@@ -800,6 +800,8 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             raise ApiError(404, "Bulunamadı.", "not_found")
         try:
             body = await request.json()
+        except BodyTooLarge:
+            raise
         except Exception:
             raise ApiError(400, "Geçersiz JSON.", "invalid") from None
         if not isinstance(body, dict):

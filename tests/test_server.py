@@ -219,7 +219,7 @@ def test_chunked_body_is_limited(server):
     _db, url = server
     u = urlparse(url)
 
-    def post(total: int) -> tuple[int, dict]:
+    def post(total: int, path: str = "/v2/auth/login") -> tuple[int, dict]:
         def gen():
             yield b'{"staff_id": "1", "pin": "1", "x": "'
             for _ in range(total // 65536):
@@ -227,15 +227,16 @@ def test_chunked_body_is_limited(server):
             yield b'"}'
         c = http.client.HTTPConnection(u.hostname, u.port, timeout=30)
         try:
-            c.request("POST", "/v2/auth/login", body=gen(), encode_chunked=True,
+            c.request("POST", path, body=gen(), encode_chunked=True,
                       headers={"Content-Type": "application/json"})
             r = c.getresponse()
             return r.status, json.loads(r.read() or b"{}")
         finally:
             c.close()
 
-    status, body = post(3 * 1024 * 1024)
-    assert status == 413 and body["code"] == "too_large"
+    for path in ("/v2/auth/login", "/v2/log/audit"):     # FastAPI gövdesi ve uç noktanın kendi okuması
+        status, body = post(3 * 1024 * 1024, path)
+        assert status == 413 and body["code"] == "too_large", path
     status, body = post(64 * 1024)                       # sınırın altındaki parçalı istek işlenir
     assert status == 401 and body["code"] == "station"
 
