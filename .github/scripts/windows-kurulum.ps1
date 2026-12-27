@@ -31,7 +31,21 @@ $adminSids = @('S-1-5-32-544', 'S-1-5-18')
 # ------------------------------------------------------------------ istasyon
 Write-Host '== İstasyon kurulumu'
 $key = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 43 | ForEach-Object { [char]$_ })
-Invoke-Script "$src\deploy\windows\install-client.ps1" @('-Python', $py, '-Server', 'http://127.0.0.1:18790', '-Key', $key)
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$src\deploy\windows\install-client.ps1" -Python $py -Server 'http://127.0.0.1:18790' -Key $key
+if ($LASTEXITCODE -ne 0) {
+    Write-Host '--- teşhis'
+    whoami /groups /fo list | Select-String -Pattern 'Group Name|Attributes|Mandatory Label'
+    $vp = Join-Path $env:ProgramFiles 'GOKVATAN\venv\Scripts\python.exe'
+    icacls (Join-Path $env:ProgramFiles 'GOKVATAN')
+    icacls (Join-Path $env:ProgramFiles 'GOKVATAN\venv')
+    icacls $vp
+    Get-Content (Join-Path $env:ProgramFiles 'GOKVATAN\venv\pyvenv.cfg')
+    icacls (Split-Path $py -Parent)
+    try { & $vp -c 'print(42)' } catch { Write-Host "powershell: $_" }
+    cmd /c "`"$vp`" -c print(43) & echo cmd cikis %ERRORLEVEL%"
+    Write-Host 'HATA: istasyon kurulumu başarısız'
+    exit 1
+}
 $inst = Join-Path $env:ProgramFiles 'GOKVATAN'
 $app = Join-Path $inst 'app'
 Check (Test-Path "$app\main.py") 'program kuruldu'
