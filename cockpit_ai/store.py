@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import copy
 import hashlib
 import json
@@ -47,6 +49,34 @@ class Conflict(StoreError):
 
 class Offline(StoreError):
     """Merkezi sunucuya ulaşılamıyor."""
+
+
+class StationDenied(StoreError):
+    """İstasyon anahtarı sunucuda tanımlı değil veya iptal edilmiş."""
+
+
+class SessionLost(StoreError):
+    """Personel oturumu sunucuda sonlandırılmış / süresi dolmuş (reason: revoked, expired, closed …)."""
+
+    def __init__(self, msg: str, reason: str = ""):
+        super().__init__(msg)
+        self.reason = reason
+
+
+class LoginRequired(StoreError):
+    """Bu işlem için oturum açılmış olmalı."""
+
+
+class CredentialsError(StoreError):
+    """Sicil no / PIN sunucuda doğrulanamadı (mesaj kullanıcıya gösterilir)."""
+
+
+class Rejected(StoreError):
+    """Sunucu isteği geçersiz buldu (mesaj kullanıcıya gösterilir)."""
+
+
+class Forbidden(StoreError):
+    """Sunucu, personelin rolünün bu işlem için yetkisi olmadığını bildirdi."""
 
 
 def digest(prev: str, body: dict) -> str:
@@ -179,7 +209,17 @@ class LocalStore(_Base):
 
 # ================================================================= sunucu
 class RemoteStore(_Base):
+    """Merkezi sunucu istemcisi (API v2).
+
+    İstasyon anahtarı (X-Station-Key) her istekte, personel jetonu (Authorization: Bearer) oturum
+    açıldıktan sonra gönderilir. Sunucu kimlik doğrulamayı, yetkiyi ve kaydın kimin adına yazıldığını
+    kendisi belirler; istemcinin bu konudaki bildirimlerine güvenmez.
+
+    Sunucuya ulaşılamazsa belgeler son bilinen kopyadan okunur, kayıtlar yerel kuyruğa yazılır ve
+    bağlantı gelince sırasıyla gönderilir (sunucu bunları "çevrimdışı" işaretiyle kabul eder)."""
+
     mode = "server"
+    api = 2
     RETRY_S = 10            # çevrimdışıyken sunucunun yoklanma aralığı (sn)
 
     def __init__(self, url: str, key: str, ca: str = "", cache_dir: Optional[Path] = None, timeout: float = 4.0):
@@ -189,37 +229,86 @@ class RemoteStore(_Base):
         self.cache = Path(cache_dir) if cache_dir else paths.station_cache_dir()
         (self.cache / "docs").mkdir(parents=True, exist_ok=True)
         self.spool = self.cache / "gonderilecek.jsonl"
+        self.dead = self.cache / "gonderilemedi.jsonl"
         self._ctx = None
         if self.url.startswith("https"):
             self._ctx = ssl.create_default_context(cafile=ca or None)
         self._offline_until = 0.0
         self.last_error = ""
         self._rows: dict[str, list] = {}
+        self._cursor: dict[str, int] = {}
         self._lock = threading.RLock()
         self._sync_started = False
         self.denied = False         # sunucu bu istasyonun anahtarını reddetti
+        self._sanitize_cache()
+        self.token = ""             # personel jetonu (oturum açıkken)
+        self.user: Optional[dict] = None
+        self.sid = ""
+        self.session_lost = ""      # sunucu oturumu sonlandırdıysa nedeni
+
+    def _sanitize_cache(self) -> None:
+        """v4.x önbelleğinde hesapların PIN özetleri vardı; istemcide tutulmaz, temizlenir."""
+        p = self._cache_doc("accounts")
+        try:
+            data = json.loads(p.read_text("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        accs = (data or {}).get("accounts", []) if isinstance(data, dict) else []
+        if any("pin_hash" in a or "salt" in a for a in accs if isinstance(a, dict)):
+            clean = {"accounts": [{k: v for k, v in a.items() if k not in ("salt", "pin_hash", "iterations")}
+                                  for a in accs if isinstance(a, dict)]}
+            paths.write_json_atomic(p, clean)
+
+    # ------------------------------------------------------------ oturum
+    def set_session(self, token: str, user: Optional[dict]) -> None:
+        with self._lock:
+            self.token, self.user, self.sid, self.session_lost = token, user, "", ""
+            self._rows.clear()          # yeni personelin yetkisine göre kayıtlar baştan okunur
+            self._cursor.clear()
+
+    def clear_session(self) -> None:
+        self.set_session("", None)
+
+    @property
+    def staff(self) -> str:
+        return (self.user or {}).get("staff_id", "")
 
     # ------------------------------------------------------------ http
-    def _req(self, method: str, path: str, body=None):
+    def _req(self, method: str, path: str, body=None, user: bool = True, headers: Optional[dict] = None):
         if time.time() < self._offline_until:
             raise Offline(self.last_error or "Sunucu çevrimdışı")
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(self.url + path, data=data, method=method,
-                                     headers={"X-Station-Key": self.key, "Content-Type": "application/json"})
+        data = json.dumps(body, ensure_ascii=False, default=str).encode("utf-8") if body is not None else None
+        hdr = {"X-Station-Key": self.key, "Content-Type": "application/json"}
+        if user and self.token:
+            hdr["Authorization"] = f"Bearer {self.token}"
+        hdr.update(headers or {})
+        req = urllib.request.Request(self.url + path, data=data, method=method, headers=hdr)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout, context=self._ctx) as r:
                 out = json.loads(r.read().decode("utf-8") or "null")
         except urllib.error.HTTPError as ex:
             try:
-                msg = json.loads(ex.read().decode("utf-8")).get("error", "")
+                err = json.loads(ex.read().decode("utf-8"))
             except Exception:
-                msg = ""
+                err = {}
+            msg, code = str(err.get("error", "") or f"Sunucu hatası {ex.code}"), str(err.get("code", ""))
             if ex.code == 409:
                 raise Conflict(msg) from None
-            if ex.code in (401, 403):
+            if ex.code == 401 and code == "station":
                 self.denied = True
                 self.last_error = "İstasyon anahtarı sunucuda tanımlı değil veya iptal edilmiş"
-                raise StoreError(self.last_error) from None
+                raise StationDenied(self.last_error) from None
+            if ex.code == 401 and code.startswith("session:"):
+                self.session_lost = code.split(":", 1)[1]
+                raise SessionLost(msg, self.session_lost) from None
+            if ex.code == 401 and code == "credentials":
+                raise CredentialsError(msg) from None
+            if ex.code == 401:
+                raise LoginRequired(msg) from None
+            if ex.code == 403:
+                raise Forbidden(msg) from None
+            if ex.code in (400, 404, 413, 422):
+                raise Rejected(msg) from None
             raise StoreError(f"Sunucu hatası {ex.code}: {msg}") from None
         except (urllib.error.URLError, OSError, TimeoutError) as ex:
             self.last_error = f"Sunucuya ulaşılamıyor ({getattr(ex, 'reason', ex)})"
@@ -232,6 +321,10 @@ class RemoteStore(_Base):
         self.denied = False
         return out
 
+    def call(self, method: str, path: str, body=None, user: bool = True):
+        """Alan işlemleri (giriş, oturum, hesap) için doğrudan API çağrısı."""
+        return self._req(method, path, body, user=user)
+
     @property
     def online(self) -> bool:
         return time.time() >= self._offline_until and not self.last_error
@@ -239,9 +332,28 @@ class RemoteStore(_Base):
     def ping(self) -> bool:
         self._offline_until = 0.0
         try:
-            return bool(self._req("GET", "/v1/health").get("ok"))
+            out = self._req("GET", "/v2/health", user=False)
         except StoreError:
             return False
+        if int(out.get("api", 0)) < self.api:
+            self.last_error = "Sunucu sürümü bu istemciyle uyumlu değil (API v2 gerekli)"
+            return False
+        return bool(out.get("ok"))
+
+    # ------------------------------------------------------------ kimlik
+    def login(self, staff_id: str, pin: str) -> dict:
+        out = self._req("POST", "/v2/auth/login", {"staff_id": staff_id, "pin": pin}, user=False)
+        self.set_session(out["token"], out.get("actor"))
+        return out
+
+    def logout(self, reason: str = "logout") -> None:
+        try:
+            if self.token:
+                self._req("POST", "/v2/auth/logout", {"reason": reason})
+        except StoreError:
+            pass
+        finally:
+            self.clear_session()
 
     # ------------------------------------------------------------ belgeler
     def _cache_doc(self, name: str) -> Path:
@@ -249,7 +361,9 @@ class RemoteStore(_Base):
 
     def get(self, name: str) -> tuple[Optional[dict], str]:
         try:
-            out = self._req("GET", f"/v1/doc/{name}")
+            out = self._req("GET", f"/v2/doc/{name}")
+        except Forbidden:
+            return None, ""
         except StoreError:
             try:
                 return json.loads(self._cache_doc(name).read_text("utf-8")), "cevrimdisi"
@@ -262,20 +376,27 @@ class RemoteStore(_Base):
     def put(self, name: str, data: dict, ver: str) -> str:
         if ver == "cevrimdisi":
             raise Offline(self.last_error or "Sunucu çevrimdışı")
-        out = self._req("PUT", f"/v1/doc/{name}", {"data": data, "version": ver})
+        out = self._req("PUT", f"/v2/doc/{name}", {"data": data, "version": ver or 0})
         paths.write_json_atomic(self._cache_doc(name), data)
         return str(out["version"])
 
     # ------------------------------------------------------------ kayıtlar
     def append(self, log: str, body: dict) -> dict:
         with self._lock:
-            if not self._spooled():
+            offline_session = not self.token and bool(self.staff)     # çevrimdışı doğrulanmış oturum
+            if not self._spooled() and not offline_session:
                 try:
-                    return self._req("POST", f"/v1/log/{log}", body)
-                except (Offline, StoreError):
+                    return self._req("POST", f"/v2/log/{log}", body)
+                except (Forbidden, Rejected, LoginRequired):
+                    raise                       # sunucu kabul etmeyecek: kuyruğa alınmaz, çağırana bildirilir
+                except (Offline, SessionLost, StoreError):
                     pass
+            claimed = self.staff
+            if not claimed and body.get("actor") not in (None, "system", "bridge", "anonim"):
+                claimed = str(body.get("actor"))            # oturum öncesi olay (ör. çevrimdışı hatalı giriş)
+            item = {"log": log, "body": body, "user": claimed, "sid": self.sid}
             with self.spool.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"log": log, "body": body}, ensure_ascii=False, default=str) + "\n")
+                fh.write(json.dumps(item, ensure_ascii=False, default=str) + "\n")
             self._start_sync()
             return dict(body, prev="", hash="", pending=True)
 
@@ -283,33 +404,47 @@ class RemoteStore(_Base):
         return _read_jsonl(self.spool) if self.spool.exists() else []
 
     def flush(self) -> int:
-        """Kuyruktaki kayıtları sırasıyla gönderir; gönderilen sayısını döndürür."""
+        """Kuyruktaki kayıtları sırasıyla gönderir; gönderilen sayısını döndürür. Sunucunun kalıcı
+        olarak reddettiği kayıt gonderilemedi.jsonl dosyasına alınır (kuyruk tıkanmaz)."""
         with self._lock:
             items = self._spooled()
-            sent = 0
+            done = 0
             for it in items:
+                hdr = {"X-Spool-User": it.get("user", ""), "X-Spool-Session": it.get("sid", "")} if it.get("user") else {}
                 try:
-                    self._req("POST", f"/v1/log/{it['log']}", it["body"])
+                    self._req("POST", f"/v2/log/{it['log']}", it["body"], user=False, headers=hdr)
+                except (Forbidden, Rejected, LoginRequired) as ex:
+                    with self.dead.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(dict(it, error=str(ex)), ensure_ascii=False, default=str) + "\n")
                 except StoreError:
                     break
-                sent += 1
-            if sent:
-                rest = items[sent:]
+                done += 1
+            if done:
+                rest = items[done:]
                 tmp = self.spool.with_suffix(".tmp")
-                tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rest), "utf-8")
+                tmp.write_text("".join(json.dumps(r, ensure_ascii=False, default=str) + "\n" for r in rest), "utf-8")
                 tmp.replace(self.spool)
-            return sent
+            return done
 
     def read(self, log: str) -> list[dict]:
         with self._lock:
             rows = self._rows.setdefault(log, [])
             try:
-                new = self._req("GET", f"/v1/log/{log}?after={len(rows)}")
-                rows.extend(new)
+                out = self._req("GET", f"/v2/log/{log}?after={self._cursor.get(log, 0)}")
+                rows.extend(out.get("rows", []))
+                self._cursor[log] = int(out.get("next", self._cursor.get(log, 0)))
+            except (Forbidden, LoginRequired):
+                rows.clear()
+                self._cursor.pop(log, None)
             except StoreError:
                 pass
             pending = [dict(it["body"], prev="", hash="", pending=True) for it in self._spooled() if it.get("log") == log]
             return list(rows) + pending
+
+    def verify_log(self, log: str) -> tuple[bool, Optional[int], int]:
+        """Zincir doğrulaması sunucuda yapılır (istemci yetkisine göre kayıtların bir kısmını görebilir)."""
+        out = self._req("GET", f"/v2/log/{log}/verify")
+        return bool(out.get("ok")), out.get("first_bad"), int(out.get("total", 0))
 
     # ------------------------------------------------------------ eşitleme
     def _start_sync(self) -> None:
@@ -332,7 +467,7 @@ class RemoteStore(_Base):
 
     def status(self) -> dict:
         return {"mode": self.mode, "online": self.online, "pending": len(self._spooled()), "url": self.url,
-                "error": self.last_error, "denied": self.denied}
+                "error": self.last_error, "denied": self.denied, "user": self.staff, "session_lost": self.session_lost}
 
 
 # ================================================================= seçim
@@ -351,11 +486,26 @@ def save_station_config(cfg: dict) -> None:
 
 _store = None
 _store_key = None
+# Sunucu tarafında her istek kendi veritabanı deposunu bu bağlam değişkeniyle verir; böylece hesap, oturum,
+# politika ve bildirim mantığı istemcidekiyle aynı kodla, ama sunucunun veritabanı üzerinde çalışır.
+_ctx_store: contextvars.ContextVar = contextvars.ContextVar("gv_store", default=None)
+
+
+@contextlib.contextmanager
+def use_store(store):
+    token = _ctx_store.set(store)
+    try:
+        yield store
+    finally:
+        _ctx_store.reset(token)
 
 
 def get_store():
-    """Bu istasyonun deposu (station.json'a göre yerel veya sunucu)."""
+    """Bu istasyonun deposu (station.json'a göre yerel veya sunucu). Sunucu içinde: isteğin veritabanı deposu."""
     global _store, _store_key
+    ctx = _ctx_store.get()
+    if ctx is not None:
+        return ctx
     try:
         mtime = paths.station_file().stat().st_mtime
     except OSError:

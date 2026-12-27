@@ -1,0 +1,114 @@
+"""GÖKVATAN merkezi sunucusu — komut satırı.
+
+Kullanım:
+  python gokvatan_server.py                                     # SQLite: GOKVATAN/sunucu/gokvatan.db
+  python gokvatan_server.py --db postgresql://kullanici:parola@db-sunucu:5432/gokvatan
+  python gokvatan_server.py --cert sunucu.crt --key sunucu.key  # HTTPS (üretimde zorunlu)
+
+  python gokvatan_server.py --add-station OPS-01         # istasyon anahtarı üretir (bir kez gösterilir)
+  python gokvatan_server.py --remove-station OPS-01      # anahtarı iptal eder, açık jetonları kapatır
+  python gokvatan_server.py --list-stations
+  python gokvatan_server.py --create-admin 1001 --name "Ad Soyad"   # ilk sistem yöneticisi (PIN sorulur)
+  python gokvatan_server.py --import-local               # bu bilgisayardaki yerel verileri aktarır
+  python gokvatan_server.py --verify                     # tüm kayıt zincirlerini doğrular
+
+Veritabanı adresi GOKVATAN_DB_URL ortam değişkeniyle de verilebilir (parola komut satırında görünmesin).
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import sys
+from typing import Optional
+
+from ..store import LOGS
+from .db import ServerDB
+
+
+def open_db(arg: Optional[str]) -> ServerDB:
+    return ServerDB(arg or os.environ.get("GOKVATAN_DB_URL") or None)
+
+
+def run(db: ServerDB, host: str, port: int, cert: str = "", key: str = "", api_docs: bool = False) -> None:
+    import uvicorn
+
+    from .app import create_app, system_event
+    app = create_app(db, api_docs=api_docs)
+    system_event(db, "SERVER_START", {"db": db.backend, "tls": bool(cert), "port": port})
+    try:
+        uvicorn.run(app, host=host, port=port, ssl_certfile=cert or None, ssl_keyfile=key or None,
+                    log_level="info", server_header=False, proxy_headers=False)
+    finally:
+        system_event(db, "SERVER_STOP", {})
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description="GÖKVATAN merkezi sunucusu")
+    ap.add_argument("--host", default=os.environ.get("GOKVATAN_HOST", "0.0.0.0"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("GOKVATAN_PORT", "8790")))
+    ap.add_argument("--db", help="Veritabanı: dosya yolu (SQLite) veya postgresql://… (varsayılan GOKVATAN_DB_URL)")
+    ap.add_argument("--cert", default=os.environ.get("GOKVATAN_TLS_CERT", ""), help="TLS sertifikası (PEM)")
+    ap.add_argument("--key", default=os.environ.get("GOKVATAN_TLS_KEY", ""), help="TLS özel anahtarı (PEM)")
+    ap.add_argument("--api-docs", action="store_true", help="API belgesini /v2/docs adresinde yayınla")
+    ap.add_argument("--add-station", metavar="AD", help="İstasyon tanımla / anahtarını yenile")
+    ap.add_argument("--remove-station", metavar="AD", help="İstasyon anahtarını iptal et")
+    ap.add_argument("--list-stations", action="store_true")
+    ap.add_argument("--create-admin", metavar="SICIL", help="İlk sistem yöneticisini tanımla")
+    ap.add_argument("--name", default="", help="--create-admin için ad soyad")
+    ap.add_argument("--import-local", action="store_true", help="Bu bilgisayardaki yerel verileri sunucuya aktar")
+    ap.add_argument("--verify", action="store_true", help="Tüm kayıt zincirlerini doğrula")
+    a = ap.parse_args(argv)
+    db = open_db(a.db)
+
+    if a.add_station:
+        key = db.add_station(a.add_station)
+        print(f"İstasyon: {a.add_station}\nAnahtar : {key}\n\nBu anahtar yalnızca şimdi gösterilir. İstasyonda "
+              "Dosya > İstasyon ve sunucu bağlantısı ekranına girin.")
+        return
+    if a.remove_station:
+        print("İptal edildi; istasyonun açık oturumları kapatıldı." if db.remove_station(a.remove_station)
+              else "İstasyon bulunamadı.")
+        return
+    if a.list_stations:
+        rows = db.stations()
+        for name, created, seen in rows:
+            print(f"{name:<20} tanımlandı {created}   son bağlantı {seen or '—'}")
+        if not rows:
+            print("Tanımlı istasyon yok.")
+        return
+    if a.create_admin:
+        from ..accounts import AccountError, AccountStore
+        from ..policy import station_context
+        from ..store import use_store
+        from .db import ServerStore
+        name = a.name.strip() or input("Ad soyad: ").strip()
+        pin = getpass.getpass("PIN (6-12 hane): ")
+        if pin != getpass.getpass("PIN (tekrar): "):
+            sys.exit("PIN'ler eşleşmiyor.")
+        with use_store(ServerStore(db, "SUNUCU")), station_context("SUNUCU"):
+            store = AccountStore()
+            if not store.empty:
+                sys.exit("Sunucuda hesap tanımlı. Yeni hesapları yönetim panelinden oluşturun.")
+            try:
+                store.create(a.create_admin, name, "admin", pin, by="cli-first-run")
+            except AccountError as ex:
+                sys.exit(str(ex))
+        print(f"Sistem yöneticisi tanımlandı: {a.create_admin} {name}")
+        return
+    if a.import_local:
+        res = db.import_local()
+        print("\n".join(f"{k}: {v}" for k, v in res.items()) or "Aktarılacak veri yok (sunucu dolu veya yerel veri yok).")
+        return
+    if a.verify:
+        bad = 0
+        for log in LOGS:
+            ok, first, total = db.verify(log)
+            bad += not ok
+            print(f"{log:<10} {total:>7} kayıt   " + ("BÜTÜN" if ok else f"BOZUK — ilk bozuk kayıt {first}"))
+        sys.exit(1 if bad else 0)
+
+    print(f"GÖKVATAN sunucusu   veritabanı: {db.describe()}   istasyon: {len(db.stations())}")
+    if not a.cert:
+        print("UYARI: TLS kapalı. Üretimde --cert ve --key ile çalıştırın (PIN'ler ağda şifresiz gider).")
+    run(db, a.host, a.port, a.cert, a.key, a.api_docs)

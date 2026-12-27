@@ -1,4 +1,10 @@
-"""Merkezi sunucu: istasyon anahtarları, belge çakışması, zincirli kayıtlar, çevrimdışı kuyruk."""
+"""Merkezi sunucu (API v2): sunucu tarafı kimlik doğrulama, oturum, yetki, kayıt sahipliği, çevrimdışı çalışma.
+
+Varsayılan veritabanı SQLite'tır. GOKVATAN_TEST_PG ortam değişkeni bir PostgreSQL adresi verirse
+(ör. postgresql://kullanici:parola@127.0.0.1:5432/gokvatan_test) aynı testler PostgreSQL ile de çalışır.
+"""
+import json
+import os
 import threading
 
 import pytest
@@ -6,103 +12,367 @@ import pytest
 from cockpit_ai import store as st
 from cockpit_ai.accounts import AccountError, AccountStore
 from cockpit_ai.audit import AuditLog
-from cockpit_ai.server import ServerDB, make_server
-from cockpit_ai.store import Conflict, LocalStore, Offline, RemoteStore, verify_rows
+from cockpit_ai.policy import SecurityPolicy
+from cockpit_ai.server import ServerDB, ServerThread
+from cockpit_ai.sessions import SessionRegistry
+from cockpit_ai.store import (Forbidden, LocalStore, LoginRequired, Offline, Rejected, RemoteStore, SessionLost,
+                              verify_rows)
+
+PG = os.environ.get("GOKVATAN_TEST_PG", "")
+BACKENDS = ["sqlite"] + (["postgresql"] if PG else [])
+
+ADMIN = ("1001", "Ayşe Yılmaz", "admin", "482915")
+ATC = ("2201", "Mert Kaya", "atc", "602915")
+CYBER = ("4401", "Deniz Ak", "cybersecurity", "739164")
+GROUND = ("5501", "Ece Tan", "ground", "284719")
 
 
-@pytest.fixture
-def server(tmp_path):
-    db = ServerDB(tmp_path / "srv" / "gokvatan.db")
-    srv = make_server("127.0.0.1", 0, db)
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
-    t.start()
-    url = f"http://127.0.0.1:{srv.server_address[1]}"
-    yield db, url
-    srv.shutdown()
-    srv.server_close()
+@pytest.fixture(params=BACKENDS)
+def server(request, tmp_path):
+    db = ServerDB(PG if request.param == "postgresql" else tmp_path / "srv" / "gokvatan.db")
+    if request.param == "postgresql":
+        db.reset()
+    srv = ServerThread(db).start()
+    yield db, srv.url
+    srv.stop()
+    db.close()
 
 
-def _remote(tmp_path, db, url, name):
+def _station(tmp_path, db, url, name) -> RemoteStore:
     return RemoteStore(url, db.add_station(name), cache_dir=tmp_path / f"cache-{name}")
 
 
-def test_bad_key_rejected(server, tmp_path):
+def _setup(tmp_path, db, url, *people):
+    """İlk yöneticiyi kurar ve verilen personeli oluşturur; (istasyon deposu, hesap deposu) döndürür."""
+    rs = _station(tmp_path, db, url, "OPS-01")
+    acc = AccountStore(store=rs)
+    assert acc.empty
+    acc.create(ADMIN[0], ADMIN[1], "admin", ADMIN[3], by="first-run")
+    acc.authenticate(ADMIN[0], ADMIN[3])
+    for sid, name, role, pin in people:
+        acc.create(sid, name, role, pin, by=ADMIN[0], must_change_pin=False)
+    return rs, acc
+
+
+def _login(tmp_path, db, url, station, who) -> tuple[RemoteStore, AccountStore]:
+    rs = _station(tmp_path, db, url, station)
+    acc = AccountStore(store=rs)
+    acc.authenticate(who[0], who[3])
+    return rs, acc
+
+
+# ================================================================= temel
+def test_health_and_bad_station_key(server, tmp_path):
     db, url = server
     rs = RemoteStore(url, "yanlis", cache_dir=tmp_path / "c")
-    assert rs.ping()  # sağlık kontrolü anahtarsız
-    data, ver = rs.get("accounts")
-    assert data is None and ver == "cevrimdisi" and rs.status()["denied"]
+    assert rs.ping()                                  # sağlık kontrolü anahtarsız
     acc = AccountStore(store=rs)
-    assert acc.unavailable and not acc.empty
+    assert acc.unavailable and not acc.empty and rs.status()["denied"]
     with pytest.raises(AccountError):
         acc.authenticate("1001", "482915")
+    assert rs.append("audit", {"actor": "system", "event": "X"})["pending"]   # kayıt kaybolmaz, kuyrukta bekler
+    assert db.count("audit") == 0
+
+
+def test_bootstrap_login_and_sanitized_accounts(server, tmp_path):
+    db, url = server
+    rs, acc = _setup(tmp_path, db, url, ATC)
+    with pytest.raises(AccountError):                 # ikinci ilk kurulum yapılamaz
+        AccountStore(store=_station(tmp_path, db, url, "OPS-02")).create("9", "X", "admin", "739164", by="first-run")
+    assert rs.token and rs.staff == ADMIN[0]
+    assert set(acc.accounts) == {ADMIN[0], ATC[0]}
+    assert all(a.pin_hash == "" and a.salt == "" for a in acc.accounts.values())   # PIN özeti istemciye gelmez
+    cache = (rs.cache / "docs" / "accounts.json").read_text("utf-8")
+    assert "pin_hash" not in cache and "salt" not in cache
+    rows = db.all_rows("audit")
+    ok = [r for r in rows if r["event"] == "LOGIN_OK"]
+    assert ok and ok[0]["station"] == "OPS-01" and ok[0]["details"]["host"] == "OPS-01"
+    created = [r for r in rows if r["event"] == "ACCOUNT_CREATE" and r["details"]["staff_id"] == ATC[0]]
+    assert created[0]["by"] == ADMIN[0]               # sunucu, işlemi yapanı kendisi ekler
+
+
+def test_lockout_is_server_side(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    rs = _station(tmp_path, db, url, "TWR-01")
+    acc = AccountStore(store=rs)
+    for _ in range(5):
+        with pytest.raises(AccountError):
+            acc.authenticate(ATC[0], "000001")
+    with pytest.raises(AccountError, match="kilitli"):
+        acc.authenticate(ATC[0], ATC[3])              # doğru PIN de reddedilir
+    events = [(r["event"], r.get("station")) for r in db.all_rows("audit") if r.get("actor") == ATC[0]]
+    assert ("ACCOUNT_LOCKED", "TWR-01") in events
+    other = AccountStore(store=_station(tmp_path, db, url, "TWR-02"))
+    with pytest.raises(AccountError, match="kilitli"):  # kilit başka istasyondan da geçerli
+        other.authenticate(ATC[0], ATC[3])
+
+
+# ================================================================= yetki
+def test_documents_guarded_on_server(server, tmp_path):
+    db, url = server
+    rs, _ = _setup(tmp_path, db, url, ATC, CYBER)
+    with pytest.raises(Forbidden):                    # hesap belgesi genel uçtan yazılamaz (yönetici bile)
+        rs.put("accounts", {"accounts": []}, "1")
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    data, ver = trs.get("policy")
+    with pytest.raises(Forbidden):
+        trs.put("policy", {"max_failed": 9}, ver)
+    crs, _ = _login(tmp_path, db, url, "SOC-01", CYBER)
+    with pytest.raises(Rejected):
+        crs.put("policy", {"max_failed": 99}, ver)    # sunucu doğrular
+    crs.put("policy", {"max_failed": 4}, ver)
+    ch = [r for r in db.all_rows("audit") if r["event"] == "POLICY_CHANGE"]
+    assert ch and ch[-1]["by"] == CYBER[0] and ch[-1]["details"]["max_failed"] == "5 -> 4"
+    pre = RemoteStore(url, db.add_station("KIOSK-01"), cache_dir=tmp_path / "k")
+    assert pre.get("policy")[0]["max_failed"] == 4    # giriş ekranı politikayı oturum açmadan okur
+    assert pre.get("notify") == (None, "cevrimdisi") or pre.get("notify")[0] is None
+
+
+def test_records_cannot_be_forged(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC, GROUND)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    with pytest.raises(Forbidden):                    # başkası adına denetim kaydı
+        trs.append("audit", {"actor": ADMIN[0], "event": "ROLE_CHANGE"})
+    rec = trs.append("comms", {"actor": ATC[0], "event": "GORUSME", "details": {"subject": "x"},
+                               "by": ADMIN[0], "station": "SAHTE", "hash": "sahte", "prev": "sahte"})
+    assert rec["by"] == ATC[0] and rec["station"] == "TWR-01" and rec["prev"] != "sahte"
+    grs, _ = _login(tmp_path, db, url, "APR-01", GROUND)
+    with pytest.raises(Forbidden):                    # yer hizmetleri NOTAM yazamaz
+        grs.append("notam", {"actor": GROUND[0], "event": "NOTAM_EKLE"})
+    with pytest.raises(Forbidden):                    # ... ve okuyamaz
+        grs.call("GET", "/v2/log/notam")
+    assert grs.read("notam") == []
+    assert verify_rows(db.all_rows("comms"))[0]
+
+
+def test_read_scope_own_vs_all(server, tmp_path):
+    db, url = server
+    ars, _ = _setup(tmp_path, db, url, ATC, CYBER)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    AuditLog(store=trs).write(ATC[0], "TEST_KENDI", {})
+    AuditLog(store=ars).write(ADMIN[0], "TEST_YONETICI", {})
+    mine = AuditLog(store=trs).read()
+    assert mine and all(r.get("actor") == ATC[0] or r.get("by") == ATC[0] for r in mine)
+    assert "TEST_YONETICI" not in [r["event"] for r in mine]
+    crs, _ = _login(tmp_path, db, url, "SOC-01", CYBER)
+    assert {"TEST_KENDI", "TEST_YONETICI"} <= {r["event"] for r in AuditLog(store=crs).read()}
+    ok, bad, total = AuditLog(store=trs).verify()     # zincir sunucuda doğrulanır
+    assert ok and total == db.count("audit")
+
+
+def test_role_change_applies_immediately(server, tmp_path):
+    db, url = server
+    _, adm = _setup(tmp_path, db, url, ATC)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    assert trs.call("GET", "/v2/log/notam")["scope"] == "all"
+    adm.set_role(ATC[0], "ground", by=ADMIN[0])
+    with pytest.raises(Forbidden):                    # yeniden giriş gerekmeden yeni rol geçerli
+        trs.call("GET", "/v2/log/notam")
+
+
+def test_disabled_account_loses_access(server, tmp_path):
+    db, url = server
+    _, adm = _setup(tmp_path, db, url, ATC)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    adm.set_active(ATC[0], False, by=ADMIN[0])
+    with pytest.raises(SessionLost) as ei:
+        trs.call("GET", "/v2/log/oplog")
+    assert ei.value.reason == "disabled"
+
+
+def test_token_bound_to_station(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    thief = RemoteStore(url, db.add_station("OPS-07"), cache_dir=tmp_path / "t")
+    thief.token = trs.token                           # jeton başka bir istasyona taşınırsa geçersiz
+    with pytest.raises(SessionLost) as ei:
+        thief.call("GET", "/v2/accounts")
+    assert ei.value.reason == "station"
+
+
+def test_station_only_and_login_required(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url)
+    bridge = RemoteStore(url, db.add_station("BRIDGE-01"), cache_dir=tmp_path / "b")
+    rec = bridge.append("audit", {"actor": "bridge", "event": "BRIDGE_START"})
+    assert rec["station"] == "BRIDGE-01" and "by" not in rec
+    with pytest.raises(LoginRequired):
+        bridge.append("audit", {"actor": ADMIN[0], "event": "X"})
+    with pytest.raises(LoginRequired):
+        bridge.call("GET", "/v2/log/audit")
+
+
+# ================================================================= oturumlar
+def test_session_open_heartbeat_revoke(server, tmp_path):
+    db, url = server
+    ars, adm = _setup(tmp_path, db, url, ATC)
+    trs, tacc = _login(tmp_path, db, url, "TWR-01", ATC)
+    reg = SessionRegistry()
+    reg.store, reg.audit = trs, AuditLog(store=trs)
+    sid = reg.open(tacc.accounts[ATC[0]].actor())
+    assert reg.heartbeat(sid) == "ok"
+    assert [s["sid"] for s in reg.list()] == [sid]   # personel yalnızca kendi oturumunu görür
+    areg = SessionRegistry()
+    areg.store, areg.audit = ars, AuditLog(store=ars)
+    assert sid in [s["sid"] for s in areg.list()]
+    assert areg.revoke(sid, ADMIN[0], "Şüpheli erişim")
+    with pytest.raises(SessionLost):
+        trs.call("GET", "/v2/accounts")
+    assert reg.heartbeat(sid) == "revoked"
+    ev = [r for r in db.all_rows("audit") if r["event"] == "SESSION_REVOKED"]
+    assert ev and ev[0]["by"] == ADMIN[0] and ev[0]["details"]["host"] == "TWR-01"
+    reg.close(sid, "revoked")
+    assert not trs.token
+
+
+def test_verify_purposes(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC, ("2202", "Can Er", "atc", "915273"))
+    trs, tacc = _login(tmp_path, db, url, "TWR-01", ATC)
+    assert tacc.authenticate(ATC[0], ATC[3], purpose="unlock").staff_id == ATC[0]
+    assert tacc.authenticate("2202", "915273", purpose="handover").staff_id == "2202"   # devralan doğrulanır
     with pytest.raises(AccountError):
-        acc.create("1001", "Yönetici", "admin", "482915")
-    rec = rs.append("audit", {"event": "X"})        # reddedilen kayıt kaybolmaz, kuyrukta bekler
-    assert rec["pending"] and db.count("audit") == 0
-
-
-def test_doc_conflict_between_stations(server, tmp_path):
-    db, url = server
-    a, b = _remote(tmp_path, db, url, "OPS-01"), _remote(tmp_path, db, url, "OPS-02")
-    data, ver = a.get("policy")
-    assert data is None and ver == "0"
-    v1 = a.put("policy", {"max_failed": 5}, ver)
-    with pytest.raises(Conflict):
-        b.put("policy", {"max_failed": 9}, ver)
-    assert b.get("policy") == ({"max_failed": 5}, v1)
-
-
-def test_chain_is_server_side_and_tagged(server, tmp_path):
-    db, url = server
-    a, b = _remote(tmp_path, db, url, "OPS-01"), _remote(tmp_path, db, url, "TWR-01")
-    a.append("audit", {"event": "A", "hash": "sahte"})
-    b.append("audit", {"event": "B"})
-    rows = a.read("audit")
-    assert [r["event"] for r in rows] == ["A", "B"]
-    assert [r["station"] for r in rows] == ["OPS-01", "TWR-01"]
-    assert verify_rows(rows) == (True, None, 2)
-    a.append("audit", {"event": "C"})
-    assert [r["event"] for r in a.read("audit")] == ["A", "B", "C"]  # artımlı okuma
-
-
-def test_accounts_shared_across_stations(server, tmp_path):
-    db, url = server
-    a, b = _remote(tmp_path, db, url, "OPS-01"), _remote(tmp_path, db, url, "OPS-02")
-    sa = AccountStore(store=a)
-    sa.create("1001", "Yönetici", "admin", "482915")
-    sb = AccountStore(store=b)
-    actor = sb.authenticate("1001", "482915")
-    assert actor.role == "admin"
-    sa.create("2002", "Kule", "atc", "739164", by="1001")
-    sb.reload()
-    assert "2002" in sb.accounts
-    events = [r["event"] for r in AuditLog(store=a).read()]
-    assert "LOGIN_OK" in events
-
-
-def test_offline_spool_and_flush(server, tmp_path):
-    db, url = server
-    a = _remote(tmp_path, db, url, "OPS-01")
-    sa = AccountStore(store=a)
-    sa.create("1001", "Yönetici", "admin", "482915")
-    good = a.url
-    a.url = "http://127.0.0.1:1"
-    rec = a.append("oplog", {"action": "TEST", "flight_id": "TK1"})
-    assert rec["pending"] and a.status()["pending"] == 1
-    # çevrimdışı: önbellekteki hesapla giriş yapılabilir, hesap değişikliği yapılamaz
-    assert sa.authenticate("1001", "482915").staff_id == "1001"
+        tacc.authenticate("2202", "915273", purpose="unlock")                         # başkasının kilidi açılamaz
+    tacc.change_pin(ATC[0], ATC[3], "731846")
     with pytest.raises(AccountError):
-        sa.set_active("1001", True, by="1001")
-    assert a.read("oplog")[-1]["pending"] is True
-    a.url = good
-    assert a.ping()
-    assert a.flush() >= 1 and a.status()["pending"] == 0
-    rows = a.read("oplog")
-    assert rows[-1]["action"] == "TEST" and not rows[-1].get("pending")
-    assert verify_rows(a.read("audit"))[0]
+        tacc.authenticate(ATC[0], ATC[3], purpose="unlock")
+    assert tacc.authenticate(ATC[0], "731846", purpose="unlock")
 
 
+# ================================================================= çevrimdışı
+def test_offline_spool_marks_records(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    trs, tacc = _login(tmp_path, db, url, "TWR-01", ATC)
+    reg = SessionRegistry()
+    reg.store, reg.audit = trs, AuditLog(store=trs)
+    reg.open(tacc.accounts[ATC[0]].actor())
+    good = trs.url
+    trs.url = "http://127.0.0.1:1"
+    rec = trs.append("oplog", {"timestamp": "t", "flight_id": "TK1", "action": "TEST"})
+    assert rec["pending"] and trs.status()["pending"] == 1
+    trs.url = good
+    assert trs.ping() and trs.flush() == 1
+    row = db.all_rows("oplog")[-1]
+    assert row["offline"] is True and row["by"] == ATC[0] and row["station"] == "TWR-01"
+    # sahte kuyruk kaydı: oturumu bilinmeyen personel adına → doğrulanmamış işaretlenir
+    trs.spool.write_text(json.dumps({"log": "audit", "body": {"actor": ADMIN[0], "event": "SAHTE"},
+                                     "user": ADMIN[0], "sid": "YOK"}) + "\n", "utf-8")
+    assert trs.flush() == 1
+    fake = db.all_rows("audit")[-1]
+    assert fake["event"] == "SAHTE" and fake["unverified"] is True and "by" not in fake
+    assert fake["claimed_by"] == ADMIN[0]
+
+
+def test_offline_login_and_unlock(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    rs = _station(tmp_path, db, url, "TWR-01")
+    acc = AccountStore(store=rs)
+    acc.authenticate(ATC[0], ATC[3])                  # çevrimiçi giriş: yerel doğrulayıcı oluşur
+    creds = json.loads((rs.cache / "cevrimdisi_giris.json").read_text("utf-8"))
+    assert ATC[0] in creds and ATC[3] not in json.dumps(creds)
+    good = rs.url
+    rs.url = "http://127.0.0.1:1"
+    rs._offline_until = 0
+    assert acc.authenticate(ATC[0], ATC[3], purpose="unlock").staff_id == ATC[0]
+    rs.clear_session()
+    off = AccountStore(store=rs)
+    assert not off.unavailable
+    with pytest.raises(AccountError):
+        off.authenticate(ATC[0], "000001")
+    actor = off.authenticate(ATC[0], ATC[3])
+    assert actor.role == "atc" and rs.staff == ATC[0] and not rs.token
+    with pytest.raises(AccountError, match="son"):    # bu istasyonda giriş yapmamış personel
+        off.authenticate(ADMIN[0], ADMIN[3])
+    rs.url = good
+    assert rs.ping() and rs.flush() >= 2
+    rows = [r for r in db.all_rows("audit") if r.get("offline")]
+    assert {"OFFLINE_AUTH", "LOGIN_FAIL"} <= {r["event"] for r in rows}
+    assert all(r.get("unverified") for r in rows if r["event"] == "OFFLINE_AUTH")
+
+
+def test_offline_login_disabled_by_policy(server, tmp_path):
+    db, url = server
+    ars, _ = _setup(tmp_path, db, url, ATC)
+    data, ver = ars.get("policy")
+    ars.put("policy", dict(data or {}, offline_login_hours=0), ver or "0")
+    rs = _station(tmp_path, db, url, "TWR-01")
+    AccountStore(store=rs).authenticate(ATC[0], ATC[3])
+    assert not (rs.cache / "cevrimdisi_giris.json").exists() or \
+        ATC[0] not in json.loads((rs.cache / "cevrimdisi_giris.json").read_text("utf-8"))
+    rs.url = "http://127.0.0.1:1"
+    rs.clear_session()
+    with pytest.raises(AccountError):
+        AccountStore(store=rs).authenticate(ATC[0], ATC[3])
+
+
+def test_offline_error_type(tmp_path):
+    rs = RemoteStore("http://127.0.0.1:1", "k", cache_dir=tmp_path / "c", timeout=1)
+    data, ver = rs.get("policy")
+    assert data is None and ver == "cevrimdisi"
+    with pytest.raises(Offline):
+        rs.put("policy", {}, ver)
+
+
+def test_old_cache_with_pin_hashes_is_sanitized(tmp_path):
+    cache = tmp_path / "c"
+    (cache / "docs").mkdir(parents=True)
+    (cache / "docs" / "accounts.json").write_text(json.dumps({"accounts": [
+        {"staff_id": "1001", "full_name": "A", "role": "admin", "salt": "aa", "pin_hash": "bb", "iterations": 1}]}))
+    RemoteStore("http://127.0.0.1:1", "k", cache_dir=cache)
+    data = json.loads((cache / "docs" / "accounts.json").read_text("utf-8"))
+    assert data["accounts"][0]["staff_id"] == "1001" and "pin_hash" not in data["accounts"][0]
+
+
+# ================================================================= kayıt bütünlüğü
+def test_anonymous_safety_report(server, tmp_path):
+    db, url = server
+    _setup(tmp_path, db, url, ATC)
+    trs, _ = _login(tmp_path, db, url, "APRON-01", ATC)
+    trs.append("sms", {"actor": "anonim", "event": "EYS_BILDIRIM", "details": {"id": "EYS-1"}})
+    trs.append("notify", {"actor": "anonim", "event": "BILDIRIM", "details": {"id": "N1"}})
+    trs.append("sms", {"actor": ATC[0], "event": "EYS_BILDIRIM", "details": {"id": "EYS-2"}})
+    rows = db.all_rows("sms")
+    assert "station" not in rows[0] and "by" not in rows[0]
+    assert rows[1]["station"] == "APRON-01" and rows[1]["by"] == ATC[0]
+    n = db.all_rows("notify")[-1]
+    assert "station" not in n and "by" not in n
+
+
+def test_concurrent_appends_keep_chain(server):
+    db, _ = server
+    def work(k):
+        for i in range(20):
+            db.append("oplog", {"flight_id": f"T{k}", "action": "A", "n": i})
+    ts = [threading.Thread(target=work, args=(k,)) for k in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert db.count("oplog") == 100 and db.verify("oplog") == (True, None, 100)
+
+
+def test_server_detects_tampering(server):
+    db, _ = server
+    for i in range(3):
+        db.append("audit", {"actor": "system", "event": f"E{i}"})
+    from sqlalchemy import delete, update
+    from cockpit_ai.server.db import t_logs
+    with db.engine.begin() as c:
+        row = c.execute(t_logs.select().where(t_logs.c.log == "audit", t_logs.c.seq == 2)).first()
+        rec = json.loads(row.rec)
+        rec["event"] = "DEGISTI"
+        c.execute(update(t_logs).where(t_logs.c.log == "audit", t_logs.c.seq == 2).values(rec=json.dumps(rec)))
+    assert db.verify("audit")[:2] == (False, 2)
+    with db.engine.begin() as c:
+        c.execute(update(t_logs).where(t_logs.c.log == "audit", t_logs.c.seq == 2).values(rec=row.rec))
+        c.execute(delete(t_logs).where(t_logs.c.log == "audit", t_logs.c.seq == 3))
+    assert not db.verify("audit")[0]                  # sondan silme de yakalanır (zincir başı uyuşmaz)
+
+
+# ================================================================= geçiş ve ayar
 def test_get_store_follows_station_config(server, tmp_path):
     db, url = server
     assert isinstance(st.get_store(), LocalStore)
@@ -121,25 +391,13 @@ def test_import_local(server):
     loc.append("audit", {"event": "E2"})
     res = db.import_local(loc)
     assert res["policy"] == "aktarıldı" and res["audit"] == "2 kayıt"
-    assert [r["event"] for r in db.read("audit")] == ["E1", "E2"]
-    assert db.import_local(loc) == {}  # ikinci kez aktarılmaz
+    rows = db.all_rows("audit")
+    assert [r["event"] for r in rows] == ["E1", "E2"] and rows[0]["imported"] is True
+    assert db.import_local(loc) == {}                 # ikinci kez aktarılmaz
 
 
-def test_offline_error_type(tmp_path):
-    rs = RemoteStore("http://127.0.0.1:1", "k", cache_dir=tmp_path / "c", timeout=1)
-    data, ver = rs.get("accounts")
-    assert data is None and ver == "cevrimdisi"
-    with pytest.raises(Offline):
-        rs.put("accounts", {}, ver)
-
-
-def test_anonymous_safety_report_not_tagged_with_station(server, tmp_path):
+def test_server_context_does_not_leak(server, tmp_path):
     db, url = server
-    a = _remote(tmp_path, db, url, "APRON-01")
-    a.append("sms", {"actor": "anonim", "event": "EYS_BILDIRIM", "details": {"id": "EYS-1"}})
-    a.append("sms", {"actor": "2201", "event": "EYS_BILDIRIM", "details": {"id": "EYS-2"}})
-    a.append("audit", {"actor": "anonim", "event": "X"})
-    rows = db.read("sms")
-    assert "station" not in rows[0] and rows[1]["station"] == "APRON-01"
-    assert db.read("audit")[0]["station"] == "APRON-01"       # yalnızca emniyet bildirimi istisnadır
-    assert verify_rows(rows)[0]
+    _setup(tmp_path, db, url)
+    assert isinstance(st.get_store(), LocalStore)      # sunucunun istek deposu test iş parçacığına sızmaz
+    assert SecurityPolicy.load().max_failed == 5

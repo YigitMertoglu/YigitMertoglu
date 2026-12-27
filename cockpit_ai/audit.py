@@ -35,7 +35,14 @@ class AuditLog:
         return rows[-limit:] if limit else rows
 
     def verify(self) -> tuple[bool, Optional[int], int]:
-        """(bütün mü, ilk bozuk kayıt no (1'den), toplam kayıt)."""
+        """(bütün mü, ilk bozuk kayıt no (1'den), toplam kayıt). Merkezi sunucu modunda zinciri sunucu doğrular
+        (personel yetkisine göre kayıtların yalnızca bir kısmını görebilir)."""
+        if hasattr(self.store, "verify_log"):
+            from .store import StoreError
+            try:
+                return self.store.verify_log(self.log)
+            except StoreError:
+                pass
         return verify_rows(self.read())
 
     def export_csv(self, out: Path, rows: Optional[list] = None) -> int:

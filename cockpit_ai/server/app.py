@@ -1,0 +1,574 @@
+"""GÖKVATAN merkezi sunucusu — HTTP API (v2).
+
+Her istek iki kimlikle gelir:
+  X-Station-Key           istasyon anahtarı (sunucuda tanımlı bilgisayar; yalnızca özeti saklanır)
+  Authorization: Bearer   personel jetonu (sicil no + PIN ile girişte verilir; istasyona ve oturuma bağlı)
+
+Kimlik doğrulama, hesap kilitleme, oturumlar, yetki ve kayıt sahipliği sunucudadır. Alan mantığı
+istemcidekiyle aynı koddur (cockpit_ai.accounts / sessions / policy / notify); sunucuda veritabanı
+deposuyla çalışır. İstemcinin gönderdiği "kim yaptı" bilgisine güvenilmez: sunucu her kayda
+doğrulanmış personeli (by) ve istasyonu (station) kendisi ekler.
+"""
+from __future__ import annotations
+
+import contextlib
+import logging
+from datetime import datetime
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Header, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from .. import notify as notify_mod
+from ..accounts import AccountError, AccountStore
+from ..permissions import ROLES, Actor, AuthorizationError, require
+from ..policy import PolicyError, SecurityPolicy, station_context
+from ..sessions import SessionRegistry
+from ..store import DOCS, LOGS, Conflict, use_store
+from . import rules
+from .db import DocConflict, ServerDB, ServerStore
+
+API = 2
+MAX_BODY = 2 * 1024 * 1024
+log = logging.getLogger("gokvatan.server")
+
+try:
+    from gokvatan import __version__ as VERSION
+except Exception:          # pragma: no cover
+    VERSION = "?"
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str, code: str = ""):
+        super().__init__(message)
+        self.status, self.message, self.code = status, message, code
+
+
+# ================================================================= istek bağlamı
+class Who:
+    """İsteğin kimliği: istasyon her zaman, personel jetonla geldiyse."""
+
+    def __init__(self, db: ServerDB, station: str, actor: Optional[Actor] = None, token: str = "",
+                 sid: str = "", session_state: str = ""):
+        self.db, self.station, self.actor, self.token, self.sid = db, station, actor, token, sid
+        self.session_state = session_state
+
+    @property
+    def staff(self) -> str:
+        return self.actor.staff_id if self.actor else ""
+
+    @contextlib.contextmanager
+    def domain(self):
+        """Alan mantığı bu bağlamda sunucunun veritabanında, sunucudaki istasyon adıyla çalışır."""
+        with use_store(ServerStore(self.db, self.station, self.staff)), station_context(self.station):
+            try:
+                yield
+            except AccountError as ex:
+                raise ApiError(400, str(ex), "account") from None
+            except AuthorizationError as ex:
+                raise ApiError(403, str(ex), "forbidden") from None
+            except (PolicyError, notify_mod.NotifyError) as ex:
+                raise ApiError(400, str(ex), "invalid") from None
+            except (Conflict, DocConflict):
+                raise ApiError(409, "Kayıt başka bir istasyonda değiştirildi; yeniden deneyin.", "conflict") from None
+
+    def need(self, *perms: str) -> Actor:
+        if self.actor is None:
+            raise ApiError(401, "Oturum açılmamış.", "login_required")
+        if perms and not any(self.actor.can(p) for p in perms):
+            raise ApiError(403, f"'{self.actor.role_label}' rolünün bu işlem için yetkisi yok.", "forbidden")
+        return self.actor
+
+
+def _bearer(authorization: str) -> str:
+    if authorization[:7].lower() == "bearer ":
+        return authorization[7:].strip()
+    return ""
+
+
+def _session_state(db: ServerDB, sid: str) -> str:
+    """'ok' | 'revoked' | 'expired' | 'unknown'"""
+    data, _ = db.get_doc("sessions")
+    s = (data or {}).get(sid)
+    if s is None:
+        return "unknown"
+    if s.get("revoked"):
+        return "revoked"
+    with use_store(ServerStore(db)):
+        pol = SecurityPolicy.load()
+    import time
+    if time.time() - s.get("started", time.time()) > pol.session_max_hours * 3600:
+        return "expired"
+    return "ok"
+
+
+SESSION_TEXT = {"revoked": "Oturumunuz bilgi güvenliği birimi tarafından sonlandırıldı.",
+                "expired": "Azami oturum süresi doldu.", "closed": "Oturum kapatılmış.",
+                "disabled": "Hesap devre dışı.", "unknown_user": "Hesap bulunamadı.",
+                "station": "Jeton bu istasyona ait değil.", "invalid": "Geçersiz oturum jetonu."}
+
+
+def make_who(db: ServerDB, key: str, authorization: str, allow_dead: bool = False) -> Who:
+    station = db.station_for(key)
+    if station is None:
+        raise ApiError(401, "İstasyon anahtarı sunucuda tanımlı değil veya iptal edilmiş.", "station")
+    tok = _bearer(authorization)
+    if not tok:
+        return Who(db, station)
+    row = db.token(tok)
+
+    def dead(reason: str):
+        raise ApiError(401, SESSION_TEXT.get(reason, "Oturum geçersiz."), f"session:{reason}")
+
+    if row is None:
+        dead("invalid")
+    if row["station"] != station:
+        dead("station")
+    accs, _ = db.get_doc("accounts")
+    acc = next((a for a in (accs or {}).get("accounts", []) if a.get("staff_id") == row["staff_id"]), None)
+    if acc is None:
+        dead("unknown_user")
+    if not acc.get("active", True):
+        dead("disabled")
+    actor = Actor(acc["staff_id"], acc.get("full_name", ""), acc.get("role", ""))
+    state = _session_state(db, row["sid"]) if row["sid"] else "ok"
+    if row["closed"] is not None and not allow_dead:
+        dead(row.get("reason") if row.get("reason") in ("revoked", "expired") else "closed")
+    if state in ("revoked", "expired") and not allow_dead:
+        dead(state)
+    db.touch_token(tok)
+    return Who(db, station, actor, tok, row["sid"] or "", state)
+
+
+# ================================================================= gövde modelleri
+class LoginIn(BaseModel):
+    staff_id: str = Field(max_length=16)
+    pin: str = Field(max_length=12)
+
+
+class VerifyIn(LoginIn):
+    purpose: str = Field(pattern="^(unlock|pin_change|handover)$")
+
+
+class BootstrapIn(LoginIn):
+    full_name: str = Field(max_length=80)
+
+
+class ReasonIn(BaseModel):
+    reason: str = Field(default="logout", max_length=200)
+
+
+class OpenIn(BaseModel):
+    app: str = Field(default="Operasyon konsolu", max_length=60)
+
+
+class RevokeUserIn(BaseModel):
+    staff_id: str = Field(max_length=16)
+    reason: str = Field(max_length=200)
+
+
+class AccountIn(BaseModel):
+    staff_id: str = Field(max_length=16)
+    full_name: str = Field(max_length=80)
+    role: str = Field(max_length=20)
+    pin: str = Field(max_length=12)
+    must_change_pin: bool = True
+
+
+class PinIn(BaseModel):
+    pin: str = Field(max_length=12)
+
+
+class ChangePinIn(BaseModel):
+    old_pin: str = Field(max_length=12)
+    new_pin: str = Field(max_length=12)
+
+
+class ActiveIn(BaseModel):
+    active: bool
+
+
+class RoleIn(BaseModel):
+    role: str = Field(max_length=20)
+
+
+class EmailIn(BaseModel):
+    email: str = Field(default="", max_length=120)
+
+
+class DocIn(BaseModel):
+    data: dict
+    version: str | int = 0
+
+
+def actor_json(a: Actor, acc: Optional[dict] = None) -> dict:
+    out = {"staff_id": a.staff_id, "full_name": a.full_name, "role": a.role}
+    if acc is not None:
+        out.update(must_change_pin=bool(acc.get("must_change_pin")), email=acc.get("email", ""))
+    return out
+
+
+# ================================================================= uygulama
+def create_app(db: ServerDB, api_docs: bool = False) -> FastAPI:
+    app = FastAPI(title="GÖKVATAN merkezi sunucusu", version=VERSION,
+                  docs_url="/v2/docs" if api_docs else None, redoc_url=None,
+                  openapi_url="/v2/openapi.json" if api_docs else None)
+    app.state.db = db
+
+    # ------------------------------------------------------------ ara katmanlar
+    @app.middleware("http")
+    async def limits_and_headers(request: Request, call_next):
+        n = request.headers.get("content-length")
+        if n is not None and (not n.isdigit() or int(n) > MAX_BODY):
+            return JSONResponse({"error": "İstek çok büyük.", "code": "too_large"}, status_code=413)
+        resp = await call_next(request)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_req, ex: ApiError):
+        return JSONResponse({"error": ex.message, "code": ex.code}, status_code=ex.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_req, ex):
+        return JSONResponse({"error": "Geçersiz istek.", "code": "invalid"}, status_code=400)
+
+    @app.exception_handler(Exception)
+    async def _crash(_req, ex):                    # pragma: no cover - beklenmeyen hata
+        log.exception("Sunucu hatası")
+        return JSONResponse({"error": "Sunucu hatası.", "code": "server"}, status_code=500)
+
+    def who(x_station_key: str = Header(default=""), authorization: str = Header(default="")) -> Who:
+        return make_who(db, x_station_key, authorization)
+
+    def who_any(x_station_key: str = Header(default=""), authorization: str = Header(default="")) -> Who:
+        return make_who(db, x_station_key, authorization, allow_dead=True)
+
+    # ------------------------------------------------------------ genel
+    @app.get("/v2/health")
+    def health():
+        return {"ok": True, "api": API, "version": VERSION, "time": datetime.now().isoformat(timespec="seconds")}
+
+    @app.get("/v2/status")
+    def status(w: Who = Depends(who)):
+        data, _ = db.get_doc("accounts")
+        return {"station": w.station, "has_accounts": bool((data or {}).get("accounts")), "api": API,
+                "version": VERSION, "time": datetime.now().isoformat(timespec="seconds"),
+                "user": actor_json(w.actor) if w.actor else None}
+
+    @app.post("/v2/bootstrap")
+    def bootstrap(body: BootstrapIn, w: Who = Depends(who)):
+        """İlk kurulum: sunucuda hiç hesap yoksa ilk sistem yöneticisi tanımlanır."""
+        with w.domain():
+            store = AccountStore()
+            if not store.empty:
+                raise ApiError(409, "Sunucuda hesap tanımlı; ilk kurulum yapılamaz.", "not_empty")
+            store.create(body.staff_id, body.full_name, "admin", body.pin, by="first-run")
+        return {"ok": True}
+
+    # ------------------------------------------------------------ kimlik
+    @app.post("/v2/auth/login")
+    def login(body: LoginIn, w: Who = Depends(who)):
+        with w.domain():
+            store = AccountStore()
+            try:
+                actor = store.authenticate(body.staff_id, body.pin, purpose="login")
+            except AccountError as ex:
+                raise ApiError(401, str(ex), "credentials") from None
+            acc = store.accounts.get(actor.staff_id)
+        token = db.create_token(actor.staff_id, w.station)
+        return {"token": token, "actor": actor_json(actor, acc.__dict__ if acc else None), "station": w.station}
+
+    @app.post("/v2/auth/verify")
+    def verify(body: VerifyIn, w: Who = Depends(who)):
+        """PIN doğrulama: ekran kilidi, PIN değişikliği, vardiya devrinde devralan personel."""
+        me = w.need()
+        if body.purpose in ("unlock", "pin_change") and body.staff_id.strip() != me.staff_id:
+            raise ApiError(403, "Yalnızca kendi PIN'inizi doğrulayabilirsiniz.", "forbidden")
+        with w.domain():
+            try:
+                actor = AccountStore().authenticate(body.staff_id, body.pin, purpose=body.purpose)
+            except AccountError as ex:
+                raise ApiError(401, str(ex), "credentials") from None
+        return {"actor": actor_json(actor)}
+
+    @app.post("/v2/auth/logout")
+    def logout(body: ReasonIn, w: Who = Depends(who_any)):
+        if not w.token:
+            return {"ok": True}
+        if w.sid:
+            with w.domain():
+                SessionRegistry().close(w.sid, body.reason[:40] or "logout")
+        db.close_token(w.token, body.reason[:40] or "logout")
+        return {"ok": True}
+
+    # ------------------------------------------------------------ oturumlar
+    @app.post("/v2/session/open")
+    def session_open(body: OpenIn, w: Who = Depends(who)):
+        me = w.need()
+        with w.domain():
+            sid = SessionRegistry().open(me, body.app)
+        db.bind_token(w.token, sid)
+        return {"sid": sid}
+
+    @app.post("/v2/session/heartbeat")
+    def heartbeat(w: Who = Depends(who_any)):
+        w.need()
+        if not w.sid:
+            return {"state": "unknown"}
+        with w.domain():
+            state = SessionRegistry().heartbeat(w.sid)
+            info = SessionRegistry().get(w.sid) or {}
+        if state in ("revoked", "expired"):
+            db.close_token(w.token, state)
+        return {"state": state, "reason": info.get("reason", ""), "revoked_by": info.get("revoked_by", "")}
+
+    @app.post("/v2/session/close")
+    def session_close(body: ReasonIn, w: Who = Depends(who_any)):
+        w.need()
+        if w.sid:
+            with w.domain():
+                SessionRegistry().close(w.sid, body.reason[:40] or "logout")
+        db.close_token(w.token, body.reason[:40] or "logout")
+        return {"ok": True}
+
+    @app.get("/v2/sessions")
+    def sessions(w: Who = Depends(who)):
+        me = w.need()
+        with w.domain():
+            items = SessionRegistry().list()
+        if not rules.any_of(me, rules.SESSIONS_ALL):
+            items = [s for s in items if s.get("staff_id") == me.staff_id]
+        return {"sessions": items}
+
+    @app.post("/v2/sessions/{sid}/revoke")
+    def revoke(sid: str, body: ReasonIn, w: Who = Depends(who)):
+        me = w.need("session.revoke", "admin.users")
+        if not body.reason.strip() or body.reason == "logout":
+            raise ApiError(400, "Sonlandırma gerekçesi girilmelidir.", "invalid")
+        with w.domain():
+            ok = SessionRegistry().revoke(sid, me.staff_id, body.reason)
+        return {"ok": ok}
+
+    @app.post("/v2/sessions/revoke-user")
+    def revoke_user(body: RevokeUserIn, w: Who = Depends(who)):
+        me = w.need("session.revoke", "admin.users", "accounts.suspend")
+        with w.domain():
+            n = SessionRegistry().revoke_user(body.staff_id, me.staff_id, body.reason)
+        return {"count": n}
+
+    # ------------------------------------------------------------ hesaplar
+    @app.get("/v2/accounts")
+    def accounts(w: Who = Depends(who)):
+        w.need()
+        data, ver = db.get_doc("accounts")
+        return {"data": rules.sanitize_accounts(data), "version": ver}
+
+    @app.post("/v2/accounts")
+    def account_create(body: AccountIn, w: Who = Depends(who)):
+        me = w.need("admin.users")
+        with w.domain():
+            AccountStore().create(body.staff_id, body.full_name, body.role, body.pin, by=me.staff_id,
+                                  must_change_pin=body.must_change_pin)
+        return {"ok": True}
+
+    @app.post("/v2/accounts/{staff_id}/pin")
+    def account_pin(staff_id: str, body: PinIn, w: Who = Depends(who)):
+        me = w.need("admin.users")
+        with w.domain():
+            AccountStore().reset_pin(staff_id, body.pin, by=me.staff_id)
+        return {"ok": True}
+
+    @app.post("/v2/me/pin")
+    def my_pin(body: ChangePinIn, w: Who = Depends(who)):
+        me = w.need()
+        with w.domain():
+            AccountStore().change_pin(me.staff_id, body.old_pin, body.new_pin)
+        return {"ok": True}
+
+    @app.post("/v2/accounts/{staff_id}/active")
+    def account_active(staff_id: str, body: ActiveIn, w: Who = Depends(who)):
+        me = w.need("admin.users", "accounts.suspend")
+        with w.domain():
+            AccountStore().set_active(staff_id, body.active, by=me.staff_id)
+        return {"ok": True}
+
+    @app.post("/v2/accounts/{staff_id}/unlock")
+    def account_unlock(staff_id: str, w: Who = Depends(who)):
+        me = w.need("admin.users", "accounts.unlock")
+        with w.domain():
+            AccountStore().unlock(staff_id, by=me.staff_id)
+        return {"ok": True}
+
+    @app.post("/v2/accounts/{staff_id}/role")
+    def account_role(staff_id: str, body: RoleIn, w: Who = Depends(who)):
+        me = w.need("admin.users")
+        if body.role not in ROLES:
+            raise ApiError(400, f"Geçersiz rol: {body.role}", "invalid")
+        with w.domain():
+            AccountStore().set_role(staff_id, body.role, by=me.staff_id)
+        return {"ok": True}
+
+    @app.post("/v2/accounts/{staff_id}/email")
+    def account_email(staff_id: str, body: EmailIn, w: Who = Depends(who)):
+        me = w.need()
+        if staff_id != me.staff_id:
+            w.need("admin.users")
+        with w.domain():
+            AccountStore().set_email(staff_id, body.email, by=me.staff_id)
+        return {"ok": True}
+
+    @app.delete("/v2/accounts/{staff_id}")
+    def account_delete(staff_id: str, w: Who = Depends(who)):
+        me = w.need("admin.users")
+        with w.domain():
+            AccountStore().delete(staff_id, by=me.staff_id)
+        db.close_tokens(staff_id=staff_id, reason="deleted")
+        return {"ok": True}
+
+    # ------------------------------------------------------------ belgeler
+    @app.get("/v2/doc/{name}")
+    def doc_get(name: str, w: Who = Depends(who)):
+        if name not in DOCS:
+            raise ApiError(404, "Bulunamadı.", "not_found")
+        if name not in rules.DOC_READ_STATION_ONLY:
+            w.need()
+        data, ver = db.get_doc(name)
+        if name == "accounts":
+            data = rules.sanitize_accounts(data)
+        elif name == "sessions":
+            data = rules.filter_sessions(data, w.actor)
+        return {"data": data, "version": ver}
+
+    @app.put("/v2/doc/{name}")
+    def doc_put(name: str, body: DocIn, w: Who = Depends(who)):
+        if name not in DOCS:
+            raise ApiError(404, "Bulunamadı.", "not_found")
+        if name in rules.DOC_DOMAIN_ONLY:
+            raise ApiError(403, "Bu belge yalnızca ilgili işlem uçlarıyla değiştirilebilir.", "domain")
+        w.need(*rules.DOC_WRITE.get(name, {"admin.users"}))
+        data = body.data
+        old, _ = db.get_doc(name)
+        with w.domain():
+            if name == "policy":
+                from dataclasses import asdict
+                known = {f for f in SecurityPolicy.__dataclass_fields__}
+                try:
+                    pol = SecurityPolicy(**{k: v for k, v in data.items() if k in known})
+                except TypeError:
+                    raise ApiError(400, "Geçersiz politika.", "invalid") from None
+                pol.validate()
+                data = asdict(pol)
+            elif name == "notify":
+                data = notify_mod.validate_rules(data)
+        try:
+            ver = db.put_doc(name, data, body.version, by=w.staff)
+        except DocConflict:
+            raise ApiError(409, "Belge başka bir istasyonda değiştirildi.", "conflict") from None
+        _doc_audit(w, name, old or {}, data)
+        return {"version": ver}
+
+    def _doc_audit(w: Who, name: str, old: dict, new: dict) -> None:
+        """Politika ve bildirim kuralı değişikliği sunucuda kayda geçer (istemci bu kaydı atlayamaz)."""
+        st = ServerStore(db, w.station, w.staff)
+        ts = datetime.now().isoformat(timespec="seconds")
+        if name == "policy":
+            base = SecurityPolicy()
+            diff = {k: f"{old.get(k, getattr(base, k, None))} -> {v}" for k, v in new.items()
+                    if old.get(k, getattr(base, k, None)) != v}
+            if diff:
+                st.append("audit", {"ts": ts, "actor": w.staff, "event": "POLICY_CHANGE", "details": diff})
+        elif name == "notify":
+            st.append("audit", {"ts": ts, "actor": w.staff, "event": "NOTIFY_RULES_CHANGE", "details": {
+                "enabled": new.get("enabled"),
+                "active": [c for c, v in (new.get("categories") or {}).items() if v.get("enabled")],
+                "escalation_minutes": new.get("escalation_minutes"),
+                "escalation_roles": new.get("escalation_roles")}})
+
+    # ------------------------------------------------------------ kayıtlar
+    @app.get("/v2/log/{name}")
+    def log_read(name: str, after: int = 0, w: Who = Depends(who)):
+        if name not in LOGS:
+            raise ApiError(404, "Bulunamadı.", "not_found")
+        w.need()
+        scope = rules.log_read_scope(w.actor, name)
+        if scope == "none":
+            raise ApiError(403, "Bu kaydı görme yetkiniz yok.", "forbidden")
+        rows, nxt = db.read(name, max(0, after), own=w.staff if scope == "own" else None)
+        return {"rows": rows, "next": nxt, "scope": scope}
+
+    @app.get("/v2/log/{name}/verify")
+    def log_verify(name: str, w: Who = Depends(who)):
+        if name not in LOGS:
+            raise ApiError(404, "Bulunamadı.", "not_found")
+        w.need()
+        ok, bad, total = db.verify(name)
+        return {"ok": ok, "first_bad": bad, "total": total}
+
+    @app.post("/v2/log/{name}")
+    async def log_append(name: str, request: Request, x_station_key: str = Header(default=""),
+                         authorization: str = Header(default=""), x_spool_user: str = Header(default=""),
+                         x_spool_session: str = Header(default="")):
+        if name not in LOGS:
+            raise ApiError(404, "Bulunamadı.", "not_found")
+        try:
+            body = await request.json()
+        except Exception:
+            raise ApiError(400, "Geçersiz JSON.", "invalid") from None
+        if not isinstance(body, dict):
+            raise ApiError(400, "Kayıt bir nesne olmalı.", "invalid")
+        from starlette.concurrency import run_in_threadpool
+        return await run_in_threadpool(_append, name, body, x_station_key, authorization, x_spool_user,
+                                       x_spool_session)
+
+    def _append(name: str, body: dict, key: str, authorization: str, spool_user: str, spool_sid: str) -> dict:
+        rule = rules.LOG_RULES[name]
+        for k in ("prev", "hash", "pending", "station", "by", "offline", "unverified", "claimed_by", "imported"):
+            body.pop(k, None)
+        actor_field = body.get("actor")
+        anonymous = name in rules.ANONYMOUS_LOGS and actor_field == "anonim"
+        if spool_user:                                         # çevrimdışı kuyruktan gelen kayıt
+            w = make_who(db, key, "")
+            if actor_field not in (None, spool_user) and actor_field not in rule["actors"]:
+                raise ApiError(403, "Kayıt başka bir personel adına yazılamaz.", "actor")
+            body["offline"] = True
+            if not anonymous:
+                if db.session_known(spool_sid, spool_user, w.station):
+                    body["by"] = spool_user
+                else:
+                    body.update(claimed_by=spool_user[:16], unverified=True)
+                body["station"] = w.station
+            return db.append(name, body)
+        w = make_who(db, key, authorization)
+        if w.actor is None:
+            allowed = rules.STATION_ONLY_APPEND.get(name, set())
+            if actor_field not in allowed:
+                raise ApiError(401, "Bu kayıt için oturum açılmalıdır.", "login_required")
+            body["station"] = w.station
+            return db.append(name, body)
+        me = w.actor
+        if not rules.any_of(me, rule["append"]):
+            raise ApiError(403, f"'{me.role_label}' rolü bu kayda yazamaz.", "forbidden")
+        if actor_field not in (None, me.staff_id) and actor_field not in rule["actors"]:
+            raise ApiError(403, "Kayıt başka bir personel adına yazılamaz.", "actor")
+        if not anonymous:
+            body["by"] = me.staff_id
+            body["station"] = w.station
+        return db.append(name, body)
+
+    return app
+
+
+def system_event(db: ServerDB, event: str, details: dict) -> None:
+    """Sunucunun kendi olayları (başlatma vb.) denetim kaydına 'system' olarak yazılır."""
+    try:
+        db.append("audit", {"ts": datetime.now().isoformat(timespec="seconds"), "actor": "system", "event": event,
+                            "details": details, "station": "SUNUCU"})
+    except Exception:          # pragma: no cover
+        log.exception("Sunucu olayı yazılamadı")
+
+
+__all__ = ["create_app", "ApiError", "system_event", "require"]

@@ -7,6 +7,8 @@ değişiklik tüm istasyonlarda bir sonraki girişte geçerli olur.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import socket
 from dataclasses import asdict, dataclass, field, fields
@@ -32,10 +34,27 @@ LIMITS: dict[str, tuple[int, int, str]] = {
     "session_max_hours": (1, 24, "Azami oturum süresi (saat)"),
     "off_hours_start": (0, 23, "Mesai dışı başlangıç saati"),
     "off_hours_end": (0, 23, "Mesai dışı bitiş saati"),
+    "offline_login_hours": (0, 72, "Sunucuya ulaşılamazken çevrimdışı giriş (son çevrimiçi girişten saat, 0 = kapalı)"),
 }
 
 
+_ctx_station: contextvars.ContextVar = contextvars.ContextVar("gv_station", default="")
+
+
+@contextlib.contextmanager
+def station_context(name: str):
+    """Sunucu tarafı: istek, sunucuda tanımlı istasyon adıyla işlenir (istemcinin bildirdiği bilgisayar adı değil)."""
+    token = _ctx_station.set(name)
+    try:
+        yield
+    finally:
+        _ctx_station.reset(token)
+
+
 def this_station() -> str:
+    ctx = _ctx_station.get()
+    if ctx:
+        return ctx
     try:
         return socket.gethostname() or "?"
     except OSError:
@@ -51,12 +70,13 @@ class SecurityPolicy:
     session_max_hours: int = 12
     off_hours_start: int = 22
     off_hours_end: int = 6
+    offline_login_hours: int = 12
     workstation_allowlist: list = field(default_factory=list)
 
     # ------------------------------------------------------------ dosya
     @classmethod
-    def load(cls, path: Optional[Path] = None) -> "SecurityPolicy":
-        """path verilmezse istasyon deposundan (yerel / merkezi sunucu) okunur."""
+    def load(cls, path: Optional[Path] = None, store=None) -> "SecurityPolicy":
+        """path verilmezse istasyon deposundan (yerel / merkezi sunucu) okunur; store verilirse ondan."""
         if path:
             try:
                 raw = json.loads(Path(path).read_text("utf-8"))
@@ -65,7 +85,7 @@ class SecurityPolicy:
         else:
             from .store import get_store
             try:
-                raw = get_store().get("policy")[0]
+                raw = (store or get_store()).get("policy")[0]
             except Exception:
                 raw = None
         if not isinstance(raw, dict):
@@ -102,11 +122,15 @@ class SecurityPolicy:
         if path:
             paths.write_json_atomic(Path(path), asdict(self))
         else:
-            from .store import Offline, get_store
+            from .store import Offline, StoreError, get_store
             try:
                 get_store().update("policy", lambda _old: asdict(self))
             except Offline:
                 raise PolicyError("Merkezi sunucuya ulaşılamıyor; politika bağlantı gelince değiştirilebilir.") from None
+            except StoreError as ex:
+                raise PolicyError(str(ex)) from None
+            if getattr(get_store(), "api", 0) >= 2:
+                audit = None          # sunucu modunda değişikliği sunucu kaydeder (POLICY_CHANGE)
         if audit is not None and diff:
             audit.write(by, "POLICY_CHANGE", {k: f"{a} -> {b}" for k, (a, b) in diff.items()})
         return diff

@@ -10,7 +10,9 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**1.1 — Sunucu çekirdeği (FastAPI + SQLAlchemy, PostgreSQL / SQLite)** — başlandı.
+**1.4 — Arayüz ve uçtan uca test** — istasyon ayarları, sunucu modunda ilk kurulum, oturum
+sonlandırma / çevrimdışı oturum mesajları, iki istasyon + gerçek sunucu ile ekran testi.
+Sonra 1.5 (belgeler, sürüm 5.0).
 
 ---
 
@@ -39,11 +41,11 @@ Mimari kararlar:
   giriş yapmış personel için yerel doğrulayıcı (politika: `offline_login_hours`).
 
 Adımlar:
-- [ ] 1.1 Sunucu çekirdeği: veritabanı katmanı, FastAPI uygulaması, istasyon anahtarı,
+- [x] 1.1 Sunucu çekirdeği: veritabanı katmanı, FastAPI uygulaması, istasyon anahtarı,
       belge / kayıt uçları (v2), komut satırı, testler (SQLite + PostgreSQL)
-- [ ] 1.2 Sunucu tarafı kimlik doğrulama: giriş, PIN doğrulama, jeton, oturum aç / kapat /
+- [x] 1.2 Sunucu tarafı kimlik doğrulama: giriş, PIN doğrulama, jeton, oturum aç / kapat /
       yokla / sonlandır, hesap işlemleri uçları; istemci tarafı uyarlaması
-- [ ] 1.3 Sunucu tarafı yetki: belge ve kayıt okuma / yazma kuralları, kayıt sahipliği,
+- [x] 1.3 Sunucu tarafı yetki: belge ve kayıt okuma / yazma kuralları, kayıt sahipliği,
       hesap bilgisinin temizlenmesi (PIN özeti istemciye gitmez), çevrimdışı kuyruk ve giriş
 - [ ] 1.4 Arayüz: istasyon ayarları, ilk kurulum (sunucu modunda), hata mesajları,
       iki istasyonla uçtan uca ekran testi
@@ -70,3 +72,7 @@ Adımlar:
 ## Çalışma günlüğü
 
 - 27.12.2026 — Yol haritası oluşturuldu; 1. aşamaya başlandı.
+- 27.12.2026 — 1.1–1.3 tamam: `cockpit_ai/server/` (db, app, rules, cli), istemci `RemoteStore` v2,
+  hesap / oturum deposunun sunucu modu, çevrimdışı giriş doğrulayıcısı. `tests/test_server.py`
+  22 test × (SQLite, PostgreSQL). Tüm takım 149 test geçiyor. PostgreSQL testleri için:
+  `GOKVATAN_TEST_PG=postgresql://kullanici:parola@127.0.0.1:5432/veritabani`.

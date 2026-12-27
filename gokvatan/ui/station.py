@@ -32,6 +32,10 @@ def status_text(store=None) -> tuple[str, str]:
         return "Yerel mod", T.MUTED
     if st.get("denied"):
         return "Sunucu: anahtar reddedildi", T.WARNING
+    if st.get("session_lost") in ("revoked", "expired", "disabled"):
+        return "Sunucu: oturum sonlandırıldı", T.WARNING
+    if st.get("user") and not getattr(store or get_store(), "token", "x"):
+        return "Sunucu: çevrimdışı oturum", T.CAUTION
     if not st["online"]:
         pend = f" — {st['pending']} kayıt bekliyor" if st["pending"] else ""
         return f"Sunucu: çevrimdışı{pend}", T.CAUTION
@@ -47,10 +51,12 @@ def check_connection(url: str, key: str, ca: str = "") -> tuple[bool, str]:
         if not rs.ping():
             return False, rs.last_error or "Sunucuya ulaşılamıyor."
         try:
-            rs._req("GET", "/v1/doc/policy")
+            info = rs.call("GET", "/v2/status")
         except StoreError as ex:
             return False, f"Sunucuya ulaşıldı, fakat {ex}".replace("fakat İstasyon", "fakat istasyon")
-    return True, "Bağlantı kuruldu; istasyon anahtarı sunucu tarafından kabul edildi."
+    name = info.get("station", "")
+    extra = "" if info.get("has_accounts") else " Sunucuda henüz hesap yok; ilk girişte sistem yöneticisi tanımlanır."
+    return True, f"Bağlantı kuruldu; istasyon anahtarı kabul edildi (sunucudaki istasyon adı: {name}).{extra}"
 
 
 class StationDialog(T.Dialog):

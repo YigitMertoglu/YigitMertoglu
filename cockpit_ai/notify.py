@@ -18,6 +18,7 @@ arayüz ve operasyon döngüsü hiçbir zaman e-posta sunucusunu beklemez.
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import queue
 import secrets
@@ -148,6 +149,8 @@ def save_rules(rules: dict, actor: Actor) -> dict:
         get_store().update("notify", lambda _old: new)
     except StoreError as ex:
         raise NotifyError(f"Kurallar kaydedilemedi: {ex}") from None
+    if getattr(get_store(), "api", 0) >= 2:
+        return new                   # merkezi sunucu modunda değişikliği sunucu denetim kaydına yazar
     AuditLog().write(actor.staff_id, "NOTIFY_RULES_CHANGE", {
         "enabled": new["enabled"], "active": [c for c, v in new["categories"].items() if v["enabled"]],
         "escalation_minutes": new["escalation_minutes"], "escalation_roles": new["escalation_roles"]})
@@ -424,9 +427,9 @@ _worker_lock = threading.Lock()
 
 def _worker() -> None:
     while True:
-        fn, args, kw = _q.get()
+        ctx, fn, args, kw = _q.get()
         try:
-            fn(*args, **kw)
+            ctx.run(fn, *args, **kw)
         except Exception:       # bildirim hatası operasyonu hiçbir koşulda durdurmamalı
             pass
         finally:
@@ -440,7 +443,7 @@ def _submit(fn, *args, **kw) -> None:
             threading.Thread(target=_worker, daemon=True, name="gv-notify").start()
             _worker_started = True
     try:
-        _q.put_nowait((fn, args, kw))
+        _q.put_nowait((contextvars.copy_context(), fn, args, kw))   # sunucuda isteğin deposu korunur
     except queue.Full:
         pass
 

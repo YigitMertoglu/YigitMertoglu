@@ -1,0 +1,5 @@
+# GÖKVATAN merkezi sunucusu bağımlılıkları (yalnızca sunucu bilgisayarında; istemci için gerekmez)
+fastapi>=0.110
+uvicorn>=0.29
+sqlalchemy>=2.0
+psycopg[binary]>=3.1          # PostgreSQL sürücüsü (SQLite ile çalışılacaksa gerekmez)

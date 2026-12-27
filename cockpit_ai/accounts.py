@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Optional
 
 from .audit import AuditLog
-from .store import Conflict, LocalStore, StoreError, get_store
+from .store import (Conflict, CredentialsError, Forbidden, LocalStore, LoginRequired, Offline, Rejected, SessionLost,
+                    StationDenied, StoreError, get_store)
 from .permissions import ROLES, Actor
 from .policy import DEFAULT_LOCK_SECONDS, DEFAULT_MAX_FAILED, SecurityPolicy, this_station
 
@@ -103,16 +104,24 @@ class AccountStore:
         self._policy = policy
         self._ver = ""
         self.accounts: dict[str, Account] = {}
+        self._has_accounts = False
         self._load()
 
+    @property
+    def remote(self) -> bool:
+        """Merkezi sunucu (API v2): doğrulama ve hesap işlemleri sunucuda yapılır."""
+        return getattr(self.store, "api", 0) >= 2
+
     def policy(self) -> SecurityPolicy:
-        return self._policy or SecurityPolicy.load()
+        return self._policy or SecurityPolicy.load(store=self.store)
 
     def reload(self) -> None:
         self._load()
 
     # ------------------------------------------------------------ depo
     def _load(self) -> None:
+        if self.remote:
+            return self._load_remote()
         raw, self._ver = self.store.get("accounts")
         st = self.store.status()
         if st.get("denied"):
@@ -153,6 +162,8 @@ class AccountStore:
     @property
     def empty(self) -> bool:
         """Hiç hesap tanımlı değil (ilk kurulum). Sunucuya ulaşılamıyorsa boş sayılmaz."""
+        if self.remote:
+            return not self._has_accounts and not self.accounts and not self.unavailable
         return not self.accounts and not self.unavailable
 
     def create(self, staff_id: str, full_name: str, role: str, pin: str, by: str = "system",
@@ -166,6 +177,14 @@ class AccountStore:
         if role not in ROLES:
             raise AccountError(f"Geçersiz rol: {role}")
         validate_pin(pin)
+        if self.remote:
+            if not self.store.token and by == "first-run":
+                self._call("POST", "/v2/bootstrap", {"staff_id": staff_id, "full_name": full_name, "pin": pin})
+            else:
+                self._call("POST", "/v2/accounts", {"staff_id": staff_id, "full_name": full_name, "role": role,
+                                                    "pin": pin, "must_change_pin": must_change_pin})
+            self._load()
+            return self.accounts.get(staff_id) or Account(staff_id, full_name, role, "", "")
         salt = secrets.token_bytes(16)
         pin_hash = _hash_pin(pin, salt)
 
@@ -186,6 +205,8 @@ class AccountStore:
         Sunucu çevrimdışıysa son bilinen hesap kopyasıyla doğrulanır (hatalı deneme
         sayacı bağlantı gelene kadar güncellenemez, olaylar kuyruğa yazılır)."""
         staff_id = staff_id.strip()
+        if self.remote:
+            return self._authenticate_remote(staff_id, pin, purpose)
         pol = self.policy()
         host = this_station()
         ctx = {"host": host} if purpose == "login" else {"host": host, "purpose": purpose}
@@ -273,11 +294,20 @@ class AccountStore:
         if old_pin == new_pin:
             raise AccountError("Yeni PIN mevcut PIN ile aynı olamaz.")
         validate_pin(new_pin)
+        if self.remote:
+            self._call("POST", "/v2/me/pin", {"old_pin": old_pin, "new_pin": new_pin})
+            self._forget_offline(staff_id)
+            self._load()
+            return
         self.authenticate(staff_id, old_pin, purpose="pin_change")
         self.reset_pin(staff_id, new_pin, by=staff_id)
 
     def reset_pin(self, staff_id: str, new_pin: str, by: str) -> None:
         validate_pin(new_pin)
+        if self.remote:
+            self._call("POST", f"/v2/accounts/{staff_id}/pin", {"pin": new_pin})
+            self._forget_offline(staff_id)
+            return self._load()
         salt = secrets.token_bytes(16)
         pin_hash = _hash_pin(new_pin, salt)
 
@@ -291,6 +321,12 @@ class AccountStore:
         self.audit.write(by, "PIN_RESET", {"staff_id": staff_id})
 
     def set_active(self, staff_id: str, active: bool, by: str) -> None:
+        if self.remote:
+            self._call("POST", f"/v2/accounts/{staff_id}/active", {"active": bool(active)})
+            if not active:
+                self._forget_offline(staff_id)
+            return self._load()
+
         def fn():
             acc = self._get(staff_id)
             if not active and acc.role == "admin" and self._active_admins() <= 1:
@@ -300,6 +336,10 @@ class AccountStore:
         self.audit.write(by, "ACCOUNT_ENABLE" if active else "ACCOUNT_DISABLE", {"staff_id": staff_id})
 
     def unlock(self, staff_id: str, by: str) -> None:
+        if self.remote:
+            self._call("POST", f"/v2/accounts/{staff_id}/unlock", {})
+            return self._load()
+
         def fn():
             acc = self._get(staff_id)
             acc.failed, acc.locked_until = 0, 0.0
@@ -309,6 +349,10 @@ class AccountStore:
     def set_role(self, staff_id: str, role: str, by: str) -> None:
         if role not in ROLES:
             raise AccountError(f"Geçersiz rol: {role}")
+        if self.remote:
+            self._call("POST", f"/v2/accounts/{staff_id}/role", {"role": role})
+            self._forget_offline(staff_id)
+            return self._load()
 
         def fn():
             acc = self._get(staff_id)
@@ -320,6 +364,11 @@ class AccountStore:
         self.audit.write(by, "ROLE_CHANGE", {"staff_id": staff_id, "from": old, "to": role})
 
     def delete(self, staff_id: str, by: str) -> None:
+        if self.remote:
+            self._call("DELETE", f"/v2/accounts/{staff_id}")
+            self._forget_offline(staff_id)
+            return self._load()
+
         def fn():
             acc = self._get(staff_id)
             if acc.role == "admin" and self._active_admins() <= 1:
@@ -332,6 +381,9 @@ class AccountStore:
         email = email.strip()
         if email and not valid_email(email):
             raise AccountError("Geçersiz e-posta adresi.")
+        if self.remote:
+            self._call("POST", f"/v2/accounts/{staff_id}/email", {"email": email})
+            return self._load()
 
         def fn():
             self._get(staff_id).email = email
@@ -354,3 +406,155 @@ class AccountStore:
 
     def _active_admins(self) -> int:
         return sum(1 for a in self.accounts.values() if a.role == "admin" and a.active)
+
+    # ================================================================= merkezi sunucu (API v2)
+    def _call(self, method: str, path: str, body=None) -> dict:
+        try:
+            return self.store.call(method, path, body)
+        except Offline:
+            raise AccountError("Merkezi sunucuya ulaşılamıyor; hesap işlemleri bağlantı gelince yapılabilir.") from None
+        except StationDenied:
+            raise AccountError("Bu istasyonun merkezi sunucu anahtarı geçersiz veya iptal edilmiş. "
+                               "Bilgi güvenliği birimine başvurun.") from None
+        except SessionLost:
+            raise AccountError("Oturumunuz sunucuda sonlandırılmış; yeniden oturum açın.") from None
+        except (CredentialsError, Rejected, Forbidden, LoginRequired, Conflict) as ex:
+            raise AccountError(str(ex)) from None
+        except StoreError as ex:
+            raise AccountError(f"Sunucu hatası: {ex}") from None
+
+    def _load_remote(self) -> None:
+        """Sunucudan hesap listesi (PIN özeti olmadan). Oturum açılmadıysa yalnızca 'hesap var mı' bilgisi."""
+        self.unavailable = ""
+        self.accounts = {}
+        known = set(Account.__dataclass_fields__)
+        try:
+            if self.store.token or self.store.staff:
+                data, self._ver = self.store.get("accounts")      # sunucuda temizlenmiş liste; çevrimdışıysa önbellek
+                if self.store.denied:
+                    raise StationDenied("")
+                raw = (data or {}).get("accounts", [])
+                for d in raw:
+                    a = Account(**{"salt": "", "pin_hash": "", **{k: v for k, v in d.items() if k in known}})
+                    self.accounts[a.staff_id] = a
+                self._has_accounts = bool(raw) or self._ver == "cevrimdisi"
+                if self._ver != "cevrimdisi" and raw:
+                    self._prune_offline()
+            else:
+                st = self.store.call("GET", "/v2/status")
+                self._has_accounts = bool(st.get("has_accounts"))
+        except StationDenied:
+            self.unavailable = ("Bu istasyonun merkezi sunucu anahtarı geçersiz veya iptal edilmiş. "
+                                "Bilgi güvenliği birimine başvurun.")
+        except (Offline, SessionLost, StoreError):
+            self._has_accounts = True
+            if not self._offline_creds():
+                self.unavailable = ("Merkezi sunucuya ulaşılamıyor ve bu istasyonda çevrimdışı giriş bilgisi yok. "
+                                    "Ağ bağlantısını ve istasyon ayarını kontrol edin.")
+
+    def _authenticate_remote(self, staff_id: str, pin: str, purpose: str) -> Actor:
+        if purpose == "login":
+            try:
+                out = self.store.login(staff_id, pin)
+            except CredentialsError as ex:
+                raise AccountError(str(ex)) from None
+            except Offline:
+                return self._offline_auth(staff_id, pin, purpose)
+            except StationDenied:
+                raise AccountError("Bu istasyonun merkezi sunucu anahtarı geçersiz veya iptal edilmiş. "
+                                   "Bilgi güvenliği birimine başvurun.") from None
+            except StoreError as ex:
+                raise AccountError(f"Sunucu hatası: {ex}") from None
+            a = out["actor"]
+            actor = Actor(a["staff_id"], a.get("full_name", ""), a.get("role", ""))
+            self._remember_offline(actor, pin)
+            self._load()
+            return actor
+        try:
+            out = self.store.call("POST", "/v2/auth/verify", {"staff_id": staff_id, "pin": pin, "purpose": purpose})
+        except Offline:
+            if purpose == "unlock":             # ağ kesintisi ekran kilidindeki personeli dışarıda bırakmasın
+                return self._offline_auth(staff_id, pin, purpose)
+            raise AccountError("Merkezi sunucuya ulaşılamıyor; PIN doğrulanamadı.") from None
+        except CredentialsError as ex:
+            raise AccountError(str(ex)) from None
+        except SessionLost:
+            raise AccountError("Oturumunuz sunucuda sonlandırılmış; yeniden oturum açın.") from None
+        except StoreError as ex:
+            raise AccountError(str(ex)) from None
+        a = out["actor"]
+        return Actor(a["staff_id"], a.get("full_name", ""), a.get("role", ""))
+
+    # ------------------------------------------------------------ çevrimdışı giriş
+    # İstemcide PIN özeti tutulmaz. Yalnızca bu istasyonda çevrimiçi giriş yapmış personel için,
+    # girişte bu istasyona özel rastgele tuzla üretilen bir doğrulayıcı saklanır. Politikadaki süre
+    # (offline_login_hours) geçince kullanılamaz; hatalı denemede yerel kilit uygulanır.
+    def _offline_path(self):
+        return self.store.cache / "cevrimdisi_giris.json"
+
+    def _offline_creds(self) -> dict:
+        import json
+        try:
+            d = json.loads(self._offline_path().read_text("utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _write_offline(self, creds: dict) -> None:
+        from . import paths as _paths
+        try:
+            _paths.write_json_atomic(self._offline_path(), creds)
+        except (OSError, AttributeError):
+            pass
+
+    def _remember_offline(self, actor: Actor, pin: str) -> None:
+        if self.policy().offline_login_hours <= 0:
+            return self._forget_offline(actor.staff_id)
+        salt = secrets.token_bytes(16)
+        creds = self._offline_creds()
+        creds[actor.staff_id] = {"full_name": actor.full_name, "role": actor.role, "salt": salt.hex(),
+                                 "hash": _hash_pin(pin, salt), "iterations": ITERATIONS, "at": time.time(),
+                                 "failed": 0, "locked_until": 0.0}
+        self._write_offline(creds)
+
+    def _forget_offline(self, staff_id: str) -> None:
+        creds = self._offline_creds()
+        if creds.pop(staff_id, None) is not None:
+            self._write_offline(creds)
+
+    def _prune_offline(self) -> None:
+        """Sunucuda artık olmayan / devre dışı / rolü değişen personelin doğrulayıcısı silinir."""
+        creds = self._offline_creds()
+        keep = {k: v for k, v in creds.items()
+                if k in self.accounts and self.accounts[k].active and self.accounts[k].role == v.get("role")}
+        if keep != creds:
+            self._write_offline(keep)
+
+    def _offline_auth(self, staff_id: str, pin: str, purpose: str) -> Actor:
+        pol = self.policy()
+        creds = self._offline_creds()
+        c = creds.get(staff_id)
+        hours = pol.offline_login_hours
+        if hours <= 0:
+            raise AccountError("Merkezi sunucuya ulaşılamıyor; çevrimdışı giriş politika gereği kapalı.")
+        if c is None or time.time() - c.get("at", 0) > hours * 3600:
+            raise AccountError("Merkezi sunucuya ulaşılamıyor. Çevrimdışı giriş yalnızca bu istasyonda son "
+                               f"{hours} saat içinde oturum açmış personel için mümkündür.")
+        now = time.time()
+        if c.get("locked_until", 0) > now:
+            raise AccountError("Çok sayıda hatalı deneme; çevrimdışı giriş geçici olarak kilitlendi.")
+        if not hmac.compare_digest(_hash_pin(pin, bytes.fromhex(c["salt"]), int(c.get("iterations", ITERATIONS))),
+                                   c["hash"]):
+            c["failed"] = int(c.get("failed", 0)) + 1
+            if c["failed"] >= pol.max_failed:
+                c["failed"], c["locked_until"] = 0, now + pol.lock_seconds
+            self._write_offline(creds)
+            self.audit.write(staff_id, "LOGIN_FAIL", {"host": this_station(), "reason": "pin", "offline": True})
+            raise AccountError("Sicil no veya PIN hatalı (çevrimdışı doğrulama).")
+        c["failed"], c["locked_until"] = 0, 0.0
+        self._write_offline(creds)
+        if purpose == "login":          # çevrimdışı oturum: jeton yok, kayıtlar "doğrulanmamış" olarak gönderilir
+            self.store.set_session("", {"staff_id": staff_id, "full_name": c.get("full_name", ""),
+                                        "role": c.get("role", "")})
+        self.audit.write(staff_id, "OFFLINE_AUTH", {"host": this_station(), "purpose": purpose})
+        return Actor(staff_id, c.get("full_name", ""), c.get("role", ""))

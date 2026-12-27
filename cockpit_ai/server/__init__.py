@@ -1,0 +1,58 @@
+"""GÖKVATAN merkezi sunucusu (FastAPI + PostgreSQL / SQLite).
+
+  db.py     veritabanı katmanı ve sunucu içi depo (ServerStore)
+  app.py    HTTP API v2: istasyon anahtarı, personel jetonu, giriş, oturum, hesap, belge, kayıt
+  rules.py  sunucu tarafı yetki kuralları
+  cli.py    komut satırı (gokvatan_server.py)
+
+Sunucu bağımlılıkları yalnızca sunucu bilgisayarında gerekir: pip install -r requirements-server.txt
+"""
+from __future__ import annotations
+
+import socket
+import threading
+import time
+
+from .db import ServerDB, ServerStore
+
+
+def main(argv=None) -> None:
+    from .cli import main as _main
+    _main(argv)
+
+
+class ServerThread:
+    """Testler ve tek bilgisayarlı denemeler için: sunucuyu arka plan iş parçacığında çalıştırır."""
+
+    def __init__(self, db: ServerDB, host: str = "127.0.0.1", port: int = 0, cert: str = "", key: str = ""):
+        import uvicorn
+
+        from .app import create_app
+        self.db = db
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind((host, port))
+        self.port = self.sock.getsockname()[1]
+        cfg = uvicorn.Config(create_app(db), log_level="warning", ssl_certfile=cert or None, ssl_keyfile=key or None,
+                             server_header=False)
+        self.server = uvicorn.Server(cfg)
+        self.url = f"{'https' if cert else 'http'}://{host}:{self.port}"
+        self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": [self.sock]}, daemon=True)
+
+    def start(self) -> "ServerThread":
+        self.thread.start()
+        end = time.time() + 10
+        while not self.server.started and time.time() < end:
+            time.sleep(0.02)
+        return self
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=5)
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+__all__ = ["ServerDB", "ServerStore", "ServerThread", "main"]
