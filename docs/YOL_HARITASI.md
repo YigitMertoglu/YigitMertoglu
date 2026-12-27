@@ -1,0 +1,72 @@
+# GÖKVATAN — Yol haritası ve çalışma durumu
+
+Bu dosya, birden fazla oturuma yayılan büyük işlerde "nerede kalındı" sorusunun cevabıdır.
+Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce bu dosya ve
+`PROJE_OZETI.md` okunur, sonra "Sıradaki adım" satırından devam edilir.
+
+Çalışma dalı: `claude/modest-hopper-ca0zy5`
+
+---
+
+## Sıradaki adım
+
+**1.1 — Sunucu çekirdeği (FastAPI + SQLAlchemy, PostgreSQL / SQLite)** — başlandı.
+
+---
+
+## 1. aşama — Merkezi sunucu ve sunucu tarafı yetki (hedef sürüm 5.0)
+
+Sorun: v4.x sunucusu yalnızca bir veri deposudur. PIN doğrulaması, yetki kontrolü ve kaydın
+kimin adına yazıldığı istemcide belirlenir. İstasyon anahtarını ele geçiren biri kendini
+yönetici yapan bir hesap belgesi yazabilir veya başkası adına kayıt düşebilir.
+
+Hedef: kimlik doğrulama, oturum, yetki ve kayıt sahipliği sunucuda; istemci yalnızca istekte bulunur.
+
+Mimari kararlar:
+- Sunucu: FastAPI + uvicorn, veritabanı SQLAlchemy Core üzerinden PostgreSQL (üretim) veya
+  SQLite (tek makine / test). İstemci yeni bağımlılık almaz (urllib).
+- Alan mantığı (hesaplar, kilitleme, oturumlar, politika, bildirim) yeniden yazılmaz: mevcut
+  `cockpit_ai` sınıfları sunucuda, veritabanı deposuyla çalışır (`store.use_store` bağlam
+  değişkeni, `policy.this_station` sunucudaki istasyon adını verir).
+- Kimlik: istasyon anahtarı (X-Station-Key) + kullanıcı jetonu (Authorization: Bearer).
+  Jeton sunucuda yalnızca SHA-256 özetiyle tutulur, istasyona ve oturuma bağlıdır.
+- Rol her istekte sunucudaki hesaptan okunur: rol değişikliği ve hesap askısı anında geçerli.
+- Kayıt sahipliği: sunucu her kayda doğrulanmış kullanıcıyı (`by`) ve istasyonu ekler.
+  Başkası adına kayıt reddedilir. İstisnalar: `system`, `bridge`, anonim emniyet bildirimi.
+- Çevrimdışı: kuyruğa alınan kayıtlar sonradan gönderilir; jeton doğrulanamazsa kayıt
+  `unverified` işaretiyle kabul edilir (kayıt kaybolmaz, ama doğrulanmış sayılmaz).
+- Çevrimdışı giriş: istemcide PIN özeti tutulmaz. Yalnızca bu istasyonda son N saatte çevrimiçi
+  giriş yapmış personel için yerel doğrulayıcı (politika: `offline_login_hours`).
+
+Adımlar:
+- [ ] 1.1 Sunucu çekirdeği: veritabanı katmanı, FastAPI uygulaması, istasyon anahtarı,
+      belge / kayıt uçları (v2), komut satırı, testler (SQLite + PostgreSQL)
+- [ ] 1.2 Sunucu tarafı kimlik doğrulama: giriş, PIN doğrulama, jeton, oturum aç / kapat /
+      yokla / sonlandır, hesap işlemleri uçları; istemci tarafı uyarlaması
+- [ ] 1.3 Sunucu tarafı yetki: belge ve kayıt okuma / yazma kuralları, kayıt sahipliği,
+      hesap bilgisinin temizlenmesi (PIN özeti istemciye gitmez), çevrimdışı kuyruk ve giriş
+- [ ] 1.4 Arayüz: istasyon ayarları, ilk kurulum (sunucu modunda), hata mesajları,
+      iki istasyonla uçtan uca ekran testi
+- [ ] 1.5 Belgeler (SUNUCU_KURULUM.md, README, CHANGELOG, PROJE_OZETI), sürüm 5.0, zip
+
+## 2. aşama — Güvenlik (sonra)
+- Kritik işlemlerde dört göz ilkesi (rol değişikliği, politika, uçuş planı silme)
+- Veritabanı şifreleme, yedekleme / geri yükleme
+- E-posta gönderiminin sunucuya taşınması (SMTP parolası yalnızca sunucuda)
+- Personel e-posta adreslerinin istemcilere gönderilmemesi (alıcı çözümleme sunucuda)
+- İstemci koruması: dosya bütünlüğü (imzalı özet), istemci kimliği, sürüm kontrolü,
+  kurcalama belirtileri; kurum için uygulama denetimi kılavuzu (Windows / Linux)
+- Giriş denemesi hız sınırı (istasyon bazında)
+
+## 3. aşama — Kurulum ve işletme (sonra)
+- Docker / docker-compose (sunucu + PostgreSQL), Windows ve Linux istemci kurulumu
+- Sağlık / izleme ekranı, kayıt arşivleme, GitHub Actions ile otomatik test
+
+## 4. aşama — Sertifikasyona hazırlık belgeleri (sonra)
+- Gereksinim izlenebilirlik tablosu, mimari belgesi, tehdit modeli, test kapsamı raporu
+
+---
+
+## Çalışma günlüğü
+
+- 27.12.2026 — Yol haritası oluşturuldu; 1. aşamaya başlandı.
