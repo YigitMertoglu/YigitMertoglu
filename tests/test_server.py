@@ -258,6 +258,73 @@ def test_chunked_body_is_limited(server):
     assert status == 401 and body["code"] == "station"
 
 
+def test_token_reuse_after_logout_or_account_removal(server, tmp_path):
+    """Çıkıştan sonra jeton yeniden kullanılamaz; uydurma jeton ve silinen hesabın jetonu reddedilir."""
+    db, url = server
+    _, adm = _setup(tmp_path, db, url, ATC, CYBER)
+    trs, _ = _login(tmp_path, db, url, "TWR-01", ATC)
+    stolen = trs.token
+    trs.logout()
+    assert not trs.token
+    thief = _station(tmp_path, db, url, "TWR-01b")
+    thief.key = trs.key                                    # aynı istasyondan, çıkıştan sonra
+    thief.token = stolen
+    with pytest.raises(SessionLost) as ei:
+        thief.call("GET", "/v2/accounts")
+    assert ei.value.reason == "closed"
+    thief.token = "uydurma-" + "x" * 40
+    with pytest.raises(SessionLost) as ei:
+        thief.call("GET", "/v2/accounts")
+    assert ei.value.reason == "invalid"
+    crs, _ = _login(tmp_path, db, url, "SOC-01", CYBER)
+    adm.delete(CYBER[0], by=ADMIN[0])
+    with pytest.raises(SessionLost) as ei:
+        crs.call("GET", "/v2/accounts")
+    assert ei.value.reason == "unknown_user"
+
+
+def test_admin_unlock_reset_and_revoke_user_on_server(server, tmp_path):
+    """Kilit açma, PIN sıfırlama ve personelin tüm oturumlarını sonlandırma sunucuda yetkiyle yapılır."""
+    db, url = server
+    ars, adm = _setup(tmp_path, db, url, ATC, CYBER)
+    rs = _station(tmp_path, db, url, "TWR-01")
+    tacc = AccountStore(store=rs)
+    for _ in range(5):
+        with pytest.raises(AccountError):
+            tacc.authenticate(ATC[0], "000001")
+    _, cacc = _login(tmp_path, db, url, "SOC-01", CYBER)
+    with pytest.raises(AccountError):                       # siber güvenlik rolü PIN sıfırlayamaz
+        cacc.reset_pin(ATC[0], "583926", by=CYBER[0])
+    adm.unlock(ATC[0], by=ADMIN[0])
+    assert tacc.authenticate(ATC[0], ATC[3]).staff_id == ATC[0]
+    adm.reset_pin(ATC[0], "583926", by=ADMIN[0])
+    with pytest.raises(AccountError):
+        AccountStore(store=_station(tmp_path, db, url, "TWR-02")).authenticate(ATC[0], ATC[3])
+    t1, a1 = _login(tmp_path, db, url, "TWR-03", (ATC[0], ATC[1], ATC[2], "583926"))
+    reg = SessionRegistry()
+    reg.store, reg.audit = t1, AuditLog(store=t1)
+    reg.open(a1.accounts[ATC[0]].actor())
+    areg = SessionRegistry()
+    areg.store, areg.audit = ars, AuditLog(store=ars)
+    assert areg.revoke_user(ATC[0], ADMIN[0], "Hesap incelemesi") >= 1
+    with pytest.raises(SessionLost) as ei:
+        t1.call("GET", "/v2/accounts")
+    assert ei.value.reason == "revoked"
+
+
+def test_spool_cannot_claim_another_actor(server, tmp_path):
+    """Çevrimdışı kuyruktan gelen kayıt, kuyruğun sahibinden başka bir personel adına yazılamaz."""
+    db, url = server
+    _setup(tmp_path, db, url, ATC, CYBER)
+    rs = _station(tmp_path, db, url, "TWR-01")
+    with pytest.raises(Forbidden):
+        rs._req("POST", "/v2/log/audit", {"actor": CYBER[0], "event": "X"}, user=False,
+                headers={"X-Spool-User": ATC[0], "X-Spool-Session": ""})
+    rec = rs._req("POST", "/v2/log/audit", {"actor": ATC[0], "event": "X"}, user=False,
+                  headers={"X-Spool-User": ATC[0], "X-Spool-Session": ""})
+    assert rec["offline"] is True and "by" not in rec and rec.get("unverified")
+
+
 def test_station_only_and_login_required(server, tmp_path):
     db, url = server
     _setup(tmp_path, db, url)

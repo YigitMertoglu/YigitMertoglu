@@ -240,5 +240,6 @@ riskler).
 - GitHub Actions (`.github/workflows/test.yml`), her gönderimde: Linux Python 3.11 / 3.12 / 3.13 + PostgreSQL,
   pyflakes; Windows testler ve kurulum betikleri (istasyon, NSSM hizmeti, oturum, durdurma, kaldırma, dosya
   izinleri); Linux systemd kurulumu (`systemd-analyze security`); program özetinin Windows ve Linux'ta aynı
-  olması; docker compose ile uçtan uca oturum.
+  olması; docker compose ile uçtan uca oturum; Python 3.12 işinde sanal ekranda arayüz duman testleri ve kapsam
+  ölçümü.
 - Test kapsamı: `docs/TEST_KAPSAMI.md`.

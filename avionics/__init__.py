@@ -25,4 +25,3 @@ AIP Türkiye, NOTAM, onaylı uçuş planlama sistemleri ve üretici
 dokümanları esas alınmalıdır.
 """
 
-__version__ = "4.0.0"

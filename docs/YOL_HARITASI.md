@@ -10,9 +10,9 @@ Her adım bitince güncellenir ve GitHub'a gönderilir. Yeni bir oturumda önce 
 
 ## Sıradaki adım
 
-**4.4 — Test kapsamı raporu** (`docs/TEST_KAPSAMI.md`): `coverage` ile satır ve dal kapsamı (SQLite +
-PostgreSQL), paket bazında tablo, kapsanmayan kritik yollar; gerekirse eksik testler. Ölçüm otomatik testte
-(Linux, Python 3.12) yapılır ve rapor iş çıktısı olarak saklanır.
+**4.5 — Belgeler, sürüm 5.3, zip**: sürüm 5.3.0 (`gokvatan/__init__.py`, `pyproject.toml`), CHANGELOG 5.3 tarihi,
+PROJE_OZETI (sürüm, test sayıları, yeni belgeler: MIMARI, TEHDIT_MODELI, IZLENEBILIRLIK, TEST_KAPSAMI), README;
+zip'in kendi testleri; otomatik test yeşil. Bu adımla 4. aşama ve onaylanan 4 aşamalı plan tamamlanır.
 (3. aşama 28.12.2026'da tamamlandı, sürüm 5.2. 4. aşamaya, kullanıcının onayladığı 4 aşamalı plan ve "sabaha
 kadar devam" talimatı uyarınca geçildi; bu aşama yalnızca belge ve ölçümdür, sertifikasyonun kendisi değildir.
 Kapsam sivil havacılıktır. Sıra sabah değiştirilebilir.)
@@ -87,7 +87,7 @@ Adımlar:
 - [x] 4.2 Tehdit modeli (STRIDE): güven sınırı başına tehditler, karşı önlemler (kod + test), kalan riskler
 - [x] 4.3 Gereksinim izlenebilirlik tablosu: gereksinim → kod → test; tablodaki testlerin varlığı otomatik
       testte denetlenir
-- [ ] 4.4 Test kapsamı raporu: coverage ölçümü otomatik testte, paket bazında rapor, kapsanmayan kritik yollar
+- [x] 4.4 Test kapsamı raporu: coverage ölçümü otomatik testte, paket bazında rapor, kapsanmayan kritik yollar
 - [ ] 4.5 Belgeler, sürüm 5.3, zip
 
 ---
@@ -158,3 +158,10 @@ Adımlar:
 - 28.12.2026 — 4.3 tamam: `docs/IZLENEBILIRLIK.md` (67 gereksinim, 185 doğrulama başvurusu; her test bir
   gereksinime bağlı) ve `tests/test_traceability.py` (3 denetim; yanlış başvuru, eksik dosya, yinelenen numara
   ve bağlanmamış test durumlarında başarısız olduğu elle denendi).
+- 28.12.2026 — 4.4 tamam: `docs/TEST_KAPSAMI.md`, `.github/scripts/kapsam_raporu.py`, otomatik testte kapsam
+  ölçümü (grup başına alt sınır, iş özeti, `test-kapsami` çıktısı). Arayüz duman testleri depoya alındı
+  (`tests/test_gui.py`, sanal ekranda, kendi süreçlerinde). Kapsam incelemesinde test edilmemiş bulunan yollar
+  için 8 test eklendi (divert sıralamasında meydan havası, sunucu jetonunun yeniden kullanımı, kilit açma / PIN
+  sıfırlama / oturum iptali, çevrimdışı kuyrukta başka personel adına yazım, sunucu komut satırı, köprü girdi
+  denetimi, tek sürüm kaynağı). Alt paketlerdeki eski `4.0.0` sürüm dizeleri kaldırıldı. Arayüz dışındaki kod
+  %86, arayüz %60, tümü %75.

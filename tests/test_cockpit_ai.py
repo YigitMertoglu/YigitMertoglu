@@ -200,3 +200,29 @@ def test_bridge_live_state_and_tools(bridge):
     assert div and div[0]["reachable"]
     code, ftl = _req(base + "/api/ftl", tok, {"report": "06:00", "sectors": 2, "minutes": 600})
     assert ftl["max_fdp_min"] == 780
+
+
+def test_bridge_rejects_bad_input(bridge):
+    """Köprü: 64 KB üstü gövde 413, bozuk JSON 400, eksik alan 400, bilinmeyen uç 404; rota aracı çalışır."""
+    base, tok = bridge
+
+    def raw(path, data: bytes):
+        req = urllib.request.Request(base + path, data=data, method="POST",
+                                     headers={"X-Bridge-Token": tok, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status
+        except urllib.error.HTTPError as ex:
+            return ex.code
+
+    assert raw("/api/fuel-plan", b'{"x": "' + b"a" * 70_000 + b'"}') == 413
+    assert raw("/api/fuel-plan", b"{bozuk") == 400
+    assert raw("/api/fuel-plan", json.dumps({"origin": "ESB"}).encode()) == 400        # model yok
+    assert raw("/api/fuel-plan", json.dumps({"model_name": "Airbus A320", "origin": "XXX",
+                                             "dest": "IST"}).encode()) == 400          # bilinmeyen meydan
+    assert raw("/api/ftl", json.dumps({"report": "sabah", "minutes": 600}).encode()) == 400
+    assert raw("/api/yok", b"{}") == 404
+    code, routes = _req(base + "/api/route", tok, {"start": [39.9, 32.8], "end": [41.0, 28.9], "alt_ft": 30000})
+    assert code == 200 and routes
+    code, adv = _req(base + "/api/advisories", tok)
+    assert code == 200 and "advisories" in adv

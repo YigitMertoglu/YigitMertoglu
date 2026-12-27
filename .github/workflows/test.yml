@@ -47,7 +47,35 @@ jobs:
       - name: pyflakes
         run: python -m pyflakes $(git ls-files '*.py')
       - name: Testler
+        if: matrix.python != '3.12'
         run: python -m pytest tests -p no:cacheprovider
+      # Python 3.12: arayüz duman testleri (sanal ekran) dahil tüm testler, kapsam ölçümüyle
+      - name: Sanal ekran
+        if: matrix.python == '3.12'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libtk8.6 > /dev/null
+      # Arayüz testleri kendi süreçlerinde çalışır (tests/conftest.py); kapsam iki çalıştırmadan birleştirilir.
+      - name: Testler, arayüz testleri ve kapsam
+        if: matrix.python == '3.12'
+        run: |
+          python -m pip install coverage
+          python -m coverage run -m pytest tests -p no:cacheprovider
+          GOKVATAN_GUI_TESTS=1 xvfb-run -a -s "-screen 0 1440x900x24" \
+            python -m coverage run --append -m pytest tests/test_gui.py -p no:cacheprovider -rs
+          python -m coverage json -q -o coverage.json
+          python -m coverage html -q -d kapsam-html
+          python .github/scripts/kapsam_raporu.py coverage.json --md kapsam.md \
+            --esik havacilik=85 sunucu=85 erisim=80 uygulama=80 arayuz=50
+          cat kapsam.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Kapsam raporu
+        if: matrix.python == '3.12' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-kapsami
+          path: |
+            kapsam.md
+            coverage.json
+            kapsam-html/
+          if-no-files-found: ignore
 
   windows:
     name: Windows · Python 3.12 · testler ve kurulum betikleri

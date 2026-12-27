@@ -128,3 +128,46 @@ def test_pin_from_stdin_tolerates_shell_encodings():
     for raw in (b"740318\n", b"740318\r\n", b"\xef\xbb\xbf740318\r\n", "740318\r\n".encode("utf-16")):
         assert read_pin_line(io.BytesIO(raw)) == "740318"
     assert read_pin_line(io.BytesIO(b"")) == ""
+
+
+def test_cli_administration_commands(tmp_path, monkeypatch, capsys):
+    """Komut satırı: istasyon tanımlama / listeleme / iptal, ilk yönetici (PIN standart girdiden), zincir
+    doğrulama, durum, yedek, yedek denetimi ve yalnızca boş veritabanına geri yükleme."""
+    import io
+    import sys
+
+    from cockpit_ai.server import cli
+    src, dst = f"sqlite:///{tmp_path / 'a.db'}", f"sqlite:///{tmp_path / 'b.db'}"
+    backup = str(tmp_path / "yedek.zip")
+
+    def run(db, *args, stdin=b""):
+        monkeypatch.setattr(sys, "stdin", type("Girdi", (), {"buffer": io.BytesIO(stdin)})())
+        try:
+            cli.main(["--db", db, *args])
+            code = 0
+        except SystemExit as ex:
+            code = ex.code
+        return code, capsys.readouterr().out
+
+    code, out = run(src, "--add-station", "TWR-01")
+    key = next(line.split(":", 1)[1].strip() for line in out.splitlines() if line.startswith("Anahtar"))
+    assert code == 0 and ServerDB(src).station_for(key) == "TWR-01"
+    assert "TWR-01" in run(src, "--list-stations")[1]
+    code, out = run(src, "--create-admin", "1001", "--name", "Ayşe Yılmaz", "--pin-stdin", stdin=b"482915\r\n")
+    assert code == 0 and "Sistem yöneticisi tanımlandı: 1001" in out
+    code, _ = run(src, "--create-admin", "1002", "--name", "İkinci", "--pin-stdin", stdin=b"582916\n")
+    assert "hesap tanımlı" in str(code)                              # ikinci ilk yönetici olmaz
+    code, out = run(src, "--verify")
+    assert code == 0 and "BOZUK" not in out and "BÜTÜN" in out
+    code, out = run(src, "--status")
+    assert code == 0 and "TWR-01" in out
+    code, out = run(src, "--backup", backup)
+    assert code == 0 and "Yedek yazıldı" in out
+    assert "Yedek bütün" in run(src, "--check-backup", backup)[1]
+    code, out = run(dst, "--restore", backup)
+    assert code == 0 and "Geri yüklendi" in out and ServerDB(dst).station_for(key) == "TWR-01"
+    code, _ = run(dst, "--restore", backup)
+    assert str(code).startswith("HATA")                              # dolu veritabanına geri yüklenmez
+    assert "İptal edildi" in run(src, "--remove-station", "TWR-01")[1]
+    assert ServerDB(src).station_for(key) is None
+    assert "bulunamadı" in run(src, "--remove-station", "TWR-01")[1]

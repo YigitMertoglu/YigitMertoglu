@@ -88,3 +88,18 @@ def test_pdf_report(tmp_path):
     p = FlightReport().make(f, d.get_model(f.model), {"name": "Test"}, {"incident_type": "Rötar", "delay_min": 20},
                             out_dir=tmp_path)
     assert p.exists() and p.stat().st_size > 2000
+
+
+def test_version_has_a_single_source():
+    """Ürün sürümü tek yerde tanımlı: gokvatan/__init__.py ile pyproject.toml aynı; başka pakette ayrı sürüm dizesi
+    yok (sunucu, istemci denetimi ve yedek manifestosu bu değeri kullanır)."""
+    import re
+    from pathlib import Path
+
+    import gokvatan
+    root = Path(__file__).resolve().parent.parent
+    declared = re.search(r'^version = "([^"]+)"', (root / "pyproject.toml").read_text("utf-8"), re.M).group(1)
+    assert declared == gokvatan.__version__
+    others = [str(p.relative_to(root)) for pkg in ("avionics", "cockpit_ai", "gokvatan") for p in (root / pkg).rglob("*.py")
+              if p != root / "gokvatan" / "__init__.py" and re.search(r"^__version__\s*=", p.read_text("utf-8"), re.M)]
+    assert not others, others

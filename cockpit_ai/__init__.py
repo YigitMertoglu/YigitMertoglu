@@ -16,7 +16,6 @@ from typing import Optional
 from .permissions import Actor, AuthorizationError, require
 
 __all__ = ["Actor", "AuthorizationError", "require", "open_cockpit_ai"]
-__version__ = "4.0.0"
 
 
 def open_cockpit_ai(parent, actor: Optional[Actor], context=None):

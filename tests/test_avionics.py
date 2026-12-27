@@ -209,6 +209,32 @@ def test_diversion_fuel_limits():
     assert not any(o.reachable for o in opts)
 
 
+def test_diversion_weather_and_crosswind_lower_the_score():
+    """METAR varken: LIFR, oraj ve limit dışı yan rüzgar meydanın puanını düşürür; uygun hava not edilir."""
+    pos = (40.6, 31.5)
+    base = diversion.advise(pos, 420, 2800, "Motor arızası", fob_kg=6000, burn_kgh=6000, top=100)
+    assert base[0].airport.icao == "LTAC"                     # hava bilgisi yokken ilk sıradaki meydan
+    bad = weather.parse_metar("LTAC 271250Z 12040G55KT 0300 +TSRA VV002 08/07 Q0995")   # pist 03/21, yan ~40 kt
+    good = weather.parse_metar("LTBQ 271250Z 07008KT 9999 FEW040 10/02 Q1018")
+    assert bad.category == "LIFR" and bad.has_hazard
+    opts = diversion.advise(pos, 420, 2800, "Motor arızası", fob_kg=6000, burn_kgh=6000, top=100,
+                            metars={"LTAC": bad, "LTBQ": good})
+    by = {o.airport.icao: o for o in opts}
+    assert opts[0].airport.icao == "LTBQ"
+    assert "LTAC" in by and by["LTAC"].score < {o.airport.icao: o for o in base}["LTAC"].score - 60
+    assert any("limit dışı" in n for n in by["LTAC"].notes) and any("Oraj" in n for n in by["LTAC"].notes)
+    assert any(n.startswith("VFR, en iyi pist 07") for n in by["LTBQ"].notes)
+
+
+def test_nearest_airports_filters():
+    pos = (40.6, 31.5)
+    rows = airports.nearest(pos, 3, min_rwy_m=3000, exclude_military=True)
+    assert [a.icao for a, _ in rows][0] == "LTAC"
+    assert all(a.longest_rwy_m >= 3000 and not a.military for a, _ in rows)
+    assert [d for _, d in rows] == sorted(d for _, d in rows)
+    assert any(a.military for a, _ in airports.nearest(pos, 10))
+
+
 # ---------------------------------------------------------------- fatigue
 def test_fdp_table():
     assert fatigue.max_fdp_minutes(datetime(2026, 1, 1, 8, 0), 2) == 13 * 60

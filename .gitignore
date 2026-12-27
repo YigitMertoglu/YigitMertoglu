@@ -17,3 +17,7 @@ tile_cache/
 .env
 tls/
 yedek/
+.coverage
+.coverage.*
+htmlcov/
+coverage.json

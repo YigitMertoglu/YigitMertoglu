@@ -141,7 +141,8 @@ def test_tampered_client_reported_then_enforced(srv, monkeypatch):
 
 def test_tamper_signs_reach_the_audit_log(srv, monkeypatch):
     db, rs, acc = srv(ClientPolicy(approved={cg.build_digest(): __version__}))
-    acc.authenticate(ADMIN[0], ADMIN[3])
+    _client(monkeypatch)                                        # işaretsiz istemci (ölçüm aracı izleyici olarak
+    acc.authenticate(ADMIN[0], ADMIN[3])                        # bağlıysa gerçek denetim "debugger" görür)
     assert not _events(db, "CLIENT_INTEGRITY")                  # onaylı ve işaretsiz giriş kaydı şişirmez
     _client(monkeypatch, signs=["env:PYTHONPATH", "debugger"], hardening=["elevated"])
     acc.authenticate(ADMIN[0], ADMIN[3])

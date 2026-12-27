@@ -33,11 +33,31 @@ otorite denetimi) bu projenin dışındadır.
   doğrulayan test ve kalan risk. Kalan riskler açıkça yazıldı (ör. çevrimdışı doğrulayıcının kaba kuvvete açık
   olması, veritabanı yöneticisinin zinciri baştan hesaplayabilmesi, hız sınırının süreç başına olması).
 - Belge sürüm çakışması için test eklendi (`test_document_version_conflict`).
-- `docs/IZLENEBILIRLIK.md`: 67 gereksinim (havacılık hesapları, operasyon, EYS, bildirim, kimlik ve erişim, kayıt
-  bütünlüğü, merkezi sunucu, kurulum) → kod → test; kaynak düzenleme sütunuyla (ICAO Annex 3 / 6 / 10 / 11 / 15 /
-  19, Doc 9859, EASA ORO.FTL, SHY-YOLCU). `tests/test_traceability.py` her gönderimde denetler: belgelerdeki her
+- `docs/IZLENEBILIRLIK.md`: 73 gereksinim (havacılık hesapları, operasyon, EYS, bildirim, kimlik ve erişim, kayıt
+  bütünlüğü, merkezi sunucu, kurulum, arayüz, belgeler) → kod → test; kaynak düzenleme sütunuyla (ICAO Annex 3 /
+  6 / 10 / 11 / 15 / 19, Doc 9859, EASA ORO.FTL, SHY-YOLCU). `tests/test_traceability.py` her gönderimde denetler: belgelerdeki her
   test başvurusu ve dosya gerçekten var, `tests/` altındaki her test bir gereksinime bağlı, gereksinim numaraları
   tekil ve her birinin doğrulaması var.
+- `docs/TEST_KAPSAMI.md`: satır ve dal kapsamı (SQLite + PostgreSQL + arayüz), grup ve modül tablosu,
+  kapsanmayan yolların gerekçesi. Otomatik testte (Linux, Python 3.12) her gönderimde ölçülür; rapor işin özetine
+  yazılır, `test-kapsami` iş çıktısında saklanır, grup başına alt sınırın altına düşülürse iş başarısız olur
+  (`.github/scripts/kapsam_raporu.py`).
+
+### Testler
+- **Arayüz duman testleri** (`tests/test_gui.py`): sanal ekranda her rolde tüm modül sayfaları, gerçek giriş
+  penceresiyle oturum açma, ana pencereler ve emniyet araçları; sunucu kipinde giriş, güvenlik merkezindeki
+  sunucu durumu ve zincir doğrulaması. Arayüzdeki her yakalanmamış hata testi düşürür. Arayüz kodunun birim
+  testi kapsamı %0 iken bu testlerle ölçülebilir hale geldi. Kendi süreçlerinde çalışırlar (`tests/conftest.py`).
+- Kapsam incelemesinde test edilmediği görülen yollar için yeni testler: divert sıralamasında meydan havası
+  (LIFR, oraj, limit dışı yan rüzgar puanı düşürür), en yakın meydan süzgeci, sunucuda çıkış sonrası / uydurma /
+  silinmiş hesaba ait jeton, sunucuda kilit açma / PIN sıfırlama / personelin tüm oturumlarını sonlandırma,
+  çevrimdışı kuyrukta başka personel adına yazım, sunucu komut satırı (istasyon, ilk yönetici, doğrulama, durum,
+  yedek, geri yükleme), köprünün gövde sınırı ve hatalı istek yanıtları.
+- Sürüm tek kaynaktan: `avionics` ve `cockpit_ai` paketlerinde kalan eski `4.0.0` sürüm dizeleri (kullanılmıyordu)
+  kaldırıldı; `pyproject.toml` ile `gokvatan/__init__.py` aynı olmalı ve başka pakette ayrı sürüm dizesi
+  bulunmamalı (`test_version_has_a_single_source`).
+- `test_tamper_signs_reach_the_audit_log` ölçüm aracından bağımsız hale getirildi (kapsam aracı izleyici olarak
+  bağlanınca istemci denetimi bunu doğru biçimde "hata ayıklayıcı" işareti saydı).
 
 ### Güvenlik düzeltmesi
 - **Oturuma bağlanmamış sunucu jetonunun süresi dolmuyordu.** Girişte alınan jeton, istemci oturum açmadan
