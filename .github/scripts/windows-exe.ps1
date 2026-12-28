@@ -94,6 +94,7 @@ $fromRepo = Get-Digest (& $Python "$src\main.py" --client-digest)
 Check ($installed -ne '' -and $installed -eq $fromRepo) "kurulan programın özeti depodakiyle aynı ($installed)"
 $reg = Get-ItemProperty $uninstKey
 Check ($reg.DisplayVersion -eq $version -and $reg.InstallLocation -eq $inst) "Ayarlar > Uygulamalar kaydı ($($reg.DisplayName) $($reg.DisplayVersion))"
+Check ($reg.Publisher -eq 'Quinta Software Inc.') "Uygulamalar listesinde yayıncı ($($reg.Publisher))"
 Check ($reg.EstimatedSize -gt 30000) "kayıttaki boyut Python dahil ($([math]::Round($reg.EstimatedSize / 1024)) MB)"
 $shell = New-Object -ComObject WScript.Shell
 foreach ($lnk in @((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\GOKVATAN.lnk'), (Join-Path $env:PUBLIC 'Desktop\GOKVATAN.lnk'))) {

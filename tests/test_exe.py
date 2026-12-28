@@ -153,6 +153,7 @@ def test_inno_script_matches_payload_and_install_script():
     for n in arac.KUCUK_BOYUTLAR:
         assert f"kucuk-{n}.png" in iss
     assert re.search(r"^AppId=\{\{[0-9A-F-]{36}\}$", iss, re.M)
+    assert re.search(r"^AppPublisher=Quinta Software Inc\.$", iss, re.M)
     for satir in ("ArchitecturesAllowed=x64compatible", "PrivilegesRequired=admin", "Uninstallable=no",
                   "CreateUninstallRegKey=no", 'MessagesFile: "compiler:Languages\\Turkish.isl"',
                   "OutputBaseFilename=GOKVATAN-Kurulum-{#AppVersion}"):
@@ -163,6 +164,7 @@ def test_inno_script_matches_payload_and_install_script():
     for param in re.findall(r"' -(\w+) '", iss) + ["AutoUpdate", "NoDesktopShortcut"]:
         assert re.search(rf"\[(string|switch)\]\${param}\b", ps), param
     assert "$env:PIP_NO_INDEX = '1'" in ps and "$env:PIP_FIND_LINKS" in ps
+    assert "Publisher = 'Quinta Software Inc.'" in ps      # Uygulamalar listesindeki yayıncı
     # Sessiz kurulum parametreleri belgelenmiş ve kodda okunuyor; anahtar komut satırında değil dosyada
     for p in ("SUNUCU", "ANAHTARDOSYASI", "KOKSERTIFIKA", "OTOMATIKGUNCELLEME", "MASAUSTU", "ESKISURUM"):
         assert f"/{p}=" in iss and f"{{param:{p}|" in iss, p

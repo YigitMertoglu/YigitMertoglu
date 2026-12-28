@@ -806,7 +806,7 @@ class Wizard:
                  font=theme.FONTS["small"]).pack(anchor="w", padx=24, pady=(0, 22))
         self.steps_box = tk.Frame(side, background=theme.PANEL)
         self.steps_box.pack(anchor="w", fill="x")
-        tk.Label(side, text="GÖKVATAN Projesi", background=theme.PANEL, foreground=theme.DIM,
+        tk.Label(side, text="Quinta Software Inc.", background=theme.PANEL, foreground=theme.DIM,
                  font=theme.FONTS["small"]).pack(side="bottom", anchor="w", padx=24, pady=14)
 
         main = ttk.Frame(root)

@@ -314,7 +314,7 @@ New-Item -Path $UninstallKey -Force | Out-Null
 $props = [ordered]@{
     DisplayName = 'GÖKVATAN'
     DisplayVersion = [string]$status.etkin
-    Publisher = 'GÖKVATAN Projesi'
+    Publisher = 'Quinta Software Inc.'
     InstallLocation = $InstallDir
     UninstallString = $uninstallCmd
     QuietUninstallString = $uninstallCmd
