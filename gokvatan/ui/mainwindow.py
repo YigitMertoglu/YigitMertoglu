@@ -178,6 +178,7 @@ class MainWindow:
         self._last_input = time.time()
         self._last_hb = time.time()
         self._last_snapshot = 0.0
+        self._link_online: Optional[bool] = None
         self._last_static = time.time()
         self._last_badge = 0.0
         self._last_notify_check = time.time()
@@ -496,6 +497,8 @@ class MainWindow:
             m.add_separator()
             m.add_command(label="Bölgeyi sığdır", accelerator="Home", command=lambda: self.scope and self.scope.fit_region())
             m.add_command(label="Seçili uçuşu ortala", command=self._center_selected)
+            m.add_command(label="Veri bloklarını otomatik yerleştir",
+                          command=lambda: self.scope and self.scope.reset_labels())
             m.add_separator()
             self.sound_var = tk.BooleanVar(value=self.tone.enabled)
             m.add_checkbutton(label="Sesli uyarı", variable=self.sound_var,
@@ -584,14 +587,12 @@ class MainWindow:
         self.lbl_count.pack(side="right")
         self.tv = T.tree(left, [("id", "Uçuş", 74, "w"), ("typ", "Tip", 44, "w"), ("rt", "Rota", 72, "w"),
                                 ("fl", "FL", 36, "e"), ("gs", "GS", 36, "e"), ("ph", "Faz", 76, "w")], 16)
-        self.tv.holder.pack(fill="both", expand=True)
         self.tv.bind("<<TreeviewSelect>>", self._tree_select)
         self.tv.bind("<Double-1>", lambda _e: self._center_selected())
 
         # Seçili uçuş
-        T.section(left, "Seçili uçuş").pack(fill="x", pady=(10, 4))
+        sec = T.section(left, "Seçili uçuş")
         det = ttk.Frame(left)
-        det.pack(fill="x")
         self.det = {}
         rows = [("cs", "Çağrı işareti"), ("ac", "Hava aracı"), ("rt", "Rota"), ("st", "Durum / faz"),
                 ("lv", "Seviye"), ("spd", "Yer sürati / dikey"), ("eta", "Kalan / ETA"), ("fuel", "Yakıt (FOB)"),
@@ -602,7 +603,6 @@ class MainWindow:
             v.grid(row=r, column=1, sticky="w", pady=1)
             self.det[key] = v
         btns = ttk.Frame(left)
-        btns.pack(fill="x", pady=(10, 0))
         manage = self.actor.can("flights.manage")
         self.btn_edit = ttk.Button(btns, text="Planı düzenle", command=self._edit_selected,
                                    state="normal" if manage else "disabled")
@@ -617,6 +617,12 @@ class MainWindow:
         self.btn_emg.grid(row=1, column=1, sticky="ew", padx=(3, 0), pady=2)
         btns.columnconfigure(0, weight=1)
         btns.columnconfigure(1, weight=1)
+        # Yerleşim sırası: düğmeler ve ayrıntılar alttan yerleşir, trafik listesi kalan yükseklikte kalır. Pencere
+        # kısa olduğunda (ör. 1366×768 ekran) önce liste kısalır; işlem düğmeleri her zaman görünür (QC A-1).
+        btns.pack(side="bottom", fill="x", pady=(10, 0))
+        det.pack(side="bottom", fill="x")
+        sec.pack(side="bottom", fill="x", pady=(10, 4))
+        self.tv.holder.pack(fill="both", expand=True)
 
         # Scope + uyarılar
         scope_holder = ttk.Frame(center)
@@ -1043,10 +1049,26 @@ class MainWindow:
             pass
 
     def _link_status(self) -> None:
+        online = bool(getattr(self.store.store, "online", True))
+        if self._link_online is False and online and self.actor is not None:
+            self._on_reconnect()
+        self._link_online = online
         if self.lbl_link is not None and self.lbl_link.winfo_exists():
             text, color = station.status_text(self.store.store)
             if self.lbl_link.cget("text") != text:
                 self.lbl_link.configure(text=text, fg=color)
+
+    def _on_reconnect(self) -> None:
+        """Sunucu bağlantısı geri geldi: açık sayfa çevrimdışıyken eksik okunmuş olabilir, verisini yeniden oku.
+        (Diğer sayfalar zaten açıldıkları anda yeniden okunur.) Yazılmakta olan form alanlarına dokunulmaz."""
+        page = self.pages.get(self.current) if self.current else None
+        fn = getattr(page, "refresh", None) or getattr(page, "on_show", None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:           # yenileme başarısızsa kullanıcı "Yenile" ile tekrar dener
+                pass
+        self._badges()
 
     def _station_settings(self) -> None:
         def saved():

@@ -1,6 +1,6 @@
 # GÖKVATAN — Gereksinim izlenebilirlik tablosu
 
-Sürüm 5.3 (geliştiriliyor) itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
+Sürüm 5.3.1 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
 bağlanmıştır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, mimari `docs/MIMARI.md` dosyasındadır.
 
 **Otomatik denetim** (`tests/test_traceability.py`, her gönderimde GitHub Actions'ta çalışır):
@@ -14,7 +14,7 @@ Yeni bir test veya gereksinim eklendiğinde bu tablo aynı değişiklikte günce
 Kaynak sütunu gereksinimin dayandığı düzenlemeyi gösterir. Sistem bir karar destek aracıdır; düzenlemeye
 uygunluk beyanı değildir. *İç gereksinim*: kurumun / projenin kendi gereksinimi.
 
-Özet: 73 gereksinim, 198 doğrulama başvurusu.
+Özet: 76 gereksinim, 201 doğrulama başvurusu.
 
 ---
 
@@ -139,6 +139,9 @@ düşürür. Görsel tasarımın kendisi ekran görüntüleriyle elle denetlenir
 | ARY-01 | Her rol yalnızca yetkili olduğu modülleri görür; her modül sayfası hatasız açılır; giriş penceresiyle oturum açılır | İç gereksinim (en az yetki) | `gokvatan/ui/mainwindow.py`, `cockpit_ai/ui.py` | `tests/test_gui.py::test_every_module_opens_for_every_role` |
 | ARY-02 | Uçuş planı, operasyon, asistan, görüşme kaydı, kurum, yazıcı, açılış ve istasyon pencereleri açılır; emniyet araçları (yakıt, METAR, divert, trafik, kuş, FTL, motor) hesap yapar | İç gereksinim | `gokvatan/ui/dialogs.py`, `gokvatan/ui/safety.py`, `gokvatan/ui/station.py`, `gokvatan/ui/printing.py` | `tests/test_gui.py::test_main_dialogs_and_tools_open` |
 | ARY-03 | Sunucu kipinde giriş penceresiyle sunucuya oturum açılır; güvenlik merkezinde sunucu durumu ve zincir doğrulaması çalışır; oturum kapatılır | İç gereksinim | `gokvatan/ui/security.py`, `cockpit_ai/store.py` | `tests/test_gui.py::test_server_mode_login_and_security_center` |
+| ARY-04 | Sunucu bağlantısı geri gelince açık sayfa kendiliğinden yeniden okunur (çevrimdışıyken boş açılan liste dolar) | İç gereksinim (QC 5.3) | `gokvatan/ui/mainwindow.py`, `cockpit_ai/store.py` | `tests/test_gui.py::test_reconnect_refreshes_open_page` |
+| ARY-05 | 1366×768 ve 1280×720 ekranda operasyon konsolunun işlem düğmeleri (acil durum / divert dahil) pencere içinde kalır | İç gereksinim (QC A-1) | `gokvatan/ui/mainwindow.py` | `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
+| ARY-06 | Haritada veri blokları birbirine ve başka iz sembollerine binmez; yeniden çizimde yer değiştirmez; operatör bloğu sürükleyerek taşıyabilir, taşınan blok yerinde kalır | ICAO Doc 4444 / Doc 8126 ATC ekran ilkeleri (okunabilirlik), QC A-2 | `gokvatan/ui/scope.py` | `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
 
 ## Belgeler
 

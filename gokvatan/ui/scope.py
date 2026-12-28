@@ -48,6 +48,11 @@ class Scope(tk.Canvas):
         self._moved = False
         self._pick_cb: Optional[Callable[[float, float], None]] = None
         self._hit: list[tuple[str, float, float, tuple]] = []
+        # Veri bloğu konumları (sembole göre ofset): operatörün sürükleyerek verdiği konum kalıcıdır;
+        # otomatik konum bir sonraki çizimde tercih edilir (bloklar her çizimde yer değiştirmesin).
+        self.label_offsets: dict[str, tuple[float, float]] = {}
+        self._auto_off: dict[str, int] = {}          # iz → son seçilen aday konumun sırası
+        self._lbl_drag: Optional[tuple[str, float, float, float, float]] = None
         self._size = (0, 0)
         self._fitted = False
         self.bind("<Configure>", self._on_configure)
@@ -134,9 +139,10 @@ class Scope(tk.Canvas):
 
     def _hit_test(self, x: float, y: float) -> Optional[str]:
         best, bd = None, 14.0
+        top = self._label_at(x, y)
+        if top:
+            return top[0]
         for ident, tx, ty, box in self._hit:
-            if box and box[0] <= x <= box[2] and box[1] <= y <= box[3]:
-                return ident
             d = math.hypot(tx - x, ty - y)
             if d < bd:
                 best, bd = ident, d
@@ -152,6 +158,17 @@ class Scope(tk.Canvas):
             return
         self._drag = (e.x, e.y)
         self._moved = False
+        hit = self._label_at(e.x, e.y)
+        self._lbl_drag = None
+        if hit:
+            ident, tx, ty, box = hit
+            self._lbl_drag = (ident, e.x, e.y, box[0] - tx, box[1] - ty)
+
+    def _label_at(self, x: float, y: float):
+        for ident, tx, ty, box in reversed(self._hit):        # üstte çizilen önce
+            if box and box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                return ident, tx, ty, box
+        return None
 
     def _motion_drag(self, e) -> None:
         if not self._drag:
@@ -160,6 +177,11 @@ class Scope(tk.Canvas):
         if not self._moved and abs(dx) + abs(dy) < 4:
             return
         self._moved = True
+        if self._lbl_drag:                  # veri bloğu taşınıyor (harita kaydırılmaz)
+            ident, x0, y0, ox, oy = self._lbl_drag
+            self.label_offsets[ident] = (ox + e.x - x0, oy + e.y - y0)
+            self.draw_dynamic()
+            return
         self.move("all", dx, dy)
         self.clat += dy / (60 * self.scale)
         self.clon -= dx / (60 * COS0 * self.scale)
@@ -173,10 +195,17 @@ class Scope(tk.Canvas):
             self.selected = ident
             self.on_select(ident)
             self.draw_dynamic()
-        elif self._moved:
+        elif self._moved and not self._lbl_drag:
             self._clamp()
             self.redraw()
         self._drag = None
+        self._lbl_drag = None
+
+    def reset_labels(self) -> None:
+        """Operatörün taşıdığı veri bloklarını otomatik yerleşime döndürür."""
+        self.label_offsets.clear()
+        self._auto_off.clear()
+        self.draw_dynamic()
 
     def _double(self, e) -> None:
         ident = self._hit_test(e.x, e.y)
@@ -374,11 +403,15 @@ class Scope(tk.Canvas):
                              text=f"{a.t_cpa_s:.0f}s {abs(a.vsep_cpa_ft):.0f}ft", anchor="s", fill=col,
                              font=T.FONTS["mono_s"], tags="dyn")
 
-        placed: list[tuple[float, float, float, float]] = []
-        # Seçili ve uyarılı izler en son (üstte) çizilir
-        order = sorted(flights, key=lambda f: (f.ident == sel, ops.worst_level(f.ident) is not None))
-        for f in order:
-            self._draw_track(f, pos[f.ident], placed, f.ident == sel)
+        tracks = []
+        for f in flights:
+            t = self._draw_track(f, pos[f.ident], f.ident == sel)
+            if t is not None:
+                tracks.append(t)
+        self._layout_blocks(tracks, w, h)
+        # Bloklar önem sırasının tersine çizilir: seçili ve uyarılı izlerin blokları en üstte kalır
+        for t in sorted(tracks, key=lambda t: (t["rank"], t["ident"]), reverse=True):
+            self._draw_block(t)
 
         self._draw_scale(w, h)
         if self._pick_cb is not None:
@@ -388,11 +421,15 @@ class Scope(tk.Canvas):
             r = self.create_rectangle(x1 - 10, y1 - 4, x2 + 10, y2 + 4, fill=T.PRIMARY, outline="", tags="dyn")
             self.tag_lower(r, tid)
 
-    def _draw_track(self, f, xy, placed, selected: bool) -> None:
+    # Önem sırası: küçük olan önce yerleşir (en iyi yeri alır) ve en üstte çizilir
+    _RANK = {"RA": 1, "LOSS": 1, "MAYDAY_FUEL": 1, "TA": 2, "AIRSPACE": 2, "MINIMUM_FUEL": 2, "LOW_FUEL": 2}
+
+    def _draw_track(self, f, xy, selected: bool) -> Optional[dict]:
+        """İz sembolü, geçmiş noktaları ve hız vektörünü çizer; veri bloğu bilgisini döndürür (blok sonra yerleşir)."""
         x, y = xy
         w, h = self.wh
         if not (-60 <= x <= w + 60 and -60 <= y <= h + 60):
-            return
+            return None
         ops = self.ops
         S = T.SCOPE
         st = ops.sim.state.get(f.ident)
@@ -415,7 +452,7 @@ class Scope(tk.Canvas):
             self.create_line(x - s, y - s, x + s, y + s, fill=col, tags="dyn")
         if not shown:
             self._hit.append((f.ident, x, y, None))
-            return
+            return None
 
         gs = st.gs_kt if st and st.gs_kt else f.speed
         trk = ops.sim.ground_track(f) if st else f.heading
@@ -424,7 +461,7 @@ class Scope(tk.Canvas):
             a = math.radians(trk)
             self.create_line(x, y, x + math.sin(a) * L, y - math.cos(a) * L, fill=col, tags="dyn")
 
-        # Veri bloğu
+        # Veri bloğu içeriği
         alt = st.alt if st else f.altitude
         afl = int(round(alt / 100))
         vs = st.vs_fpm if st else 0
@@ -450,28 +487,36 @@ class Scope(tk.Canvas):
         cw = self._char_w()
         bw = max(len(t) for t, _ in lines) * cw + 6
         bh = lh * len(lines) + (lh if alert_txt else 0)
-        bx, by = self._place(x, y, bw, bh, placed)
-        placed.append((bx, by, bx + bw, by + bh))
-        # bağlantı (leader) çizgisi: sembolden bloğun en yakın köşesine
-        cxn = bx if bx > x else bx + bw
-        cyn = by if by > y else by + bh
-        self.create_line(x, y, cxn, cyn, fill=col if selected else S["label_dim"], tags="dyn")
-        ty = by
-        if alert_txt:
-            acol = T.LEVEL_COLORS.get(level, T.CAUTION)
-            self.create_rectangle(bx, ty, bx + len(alert_txt) * cw + 6, ty + lh, fill=acol, outline="", tags="dyn")
-            self.create_text(bx + 3, ty, text=alert_txt, anchor="nw", fill="#000000", font=T.FONTS["mono_b"],
-                             tags="dyn")
-            ty += lh
         tcol = col if level else (S["select"] if selected else S["label"])
         if landed:
             tcol = S["label_dim"]
-        for text, font in lines:
-            self.create_text(bx + 3, ty, text=text, anchor="nw", fill=tcol, font=font, tags="dyn")
+        rank = 0 if selected else (4 if landed else self._RANK.get(level or "", 3))
+        return {"ident": f.ident, "x": x, "y": y, "bw": bw, "bh": bh, "lh": lh, "lines": lines, "alert": alert_txt,
+                "level": level, "col": col, "tcol": tcol, "selected": selected, "rank": rank}
+
+    def _draw_block(self, t: dict) -> None:
+        S = T.SCOPE
+        x, y, (bx, by, bx2, by2) = t["x"], t["y"], t["box"]
+        cw, lh = self._char_w(), t["lh"]
+        # Bağlantı (leader) çizgisi: sembolden bloğun en yakın noktasına
+        cx, cy = min(max(x, bx), bx2), min(max(y, by), by2)
+        if math.hypot(cx - x, cy - y) > 6:
+            self.create_line(x, y, cx, cy, fill=t["col"] if t["selected"] else S["label_dim"], tags="dyn")
+        ty = by
+        if t["alert"]:
+            acol = T.LEVEL_COLORS.get(t["level"], T.CAUTION)
+            self.create_rectangle(bx, ty, bx + len(t["alert"]) * cw + 6, ty + lh, fill=acol, outline="", tags="dyn")
+            self.create_text(bx + 3, ty, text=t["alert"], anchor="nw", fill="#000000", font=T.FONTS["mono_b"],
+                             tags="dyn")
             ty += lh
-        if selected:
-            self.create_rectangle(bx - 1, by - 1, bx + bw + 1, by + bh + 1, outline=S["select"], tags="dyn")
-        self._hit.append((f.ident, x, y, (bx, by, bx + bw, by + bh)))
+        for text, font in t["lines"]:
+            self.create_text(bx + 3, ty, text=text, anchor="nw", fill=t["tcol"], font=font, tags="dyn")
+            ty += lh
+        if t["selected"]:
+            self.create_rectangle(bx - 1, by - 1, bx2 + 1, by2 + 1, outline=S["select"], tags="dyn")
+        elif t["ident"] in self.label_offsets:        # elle taşınmış blok: ince çerçeve
+            self.create_rectangle(bx - 1, by - 1, bx2 + 1, by2 + 1, outline=S["label_dim"], tags="dyn")
+        self._hit.append((t["ident"], x, y, t["box"]))
 
     _cw = 0
 
@@ -481,15 +526,89 @@ class Scope(tk.Canvas):
             Scope._cw = max(tkfont.Font(font=T.FONTS["mono_b"]).measure("0"), 6)
         return Scope._cw
 
+    # ------------------------------------------------------------ veri bloğu yerleşimi
+    def _layout_blocks(self, tracks: list[dict], w: int, h: int) -> None:
+        """Veri bloklarını çakışmayacak yerlere koyar (QC A-2).
+
+        Önem sırasıyla (seçili, RA/ayrım kaybı, TA ve diğer uyarılar, diğerleri, inmiş) her blok için sembolün
+        çevresindeki 40 aday konum (8 yön × 5 uzaklık) denenir. Bedel: yerleşmiş bloklarla, diğer iz sembolleriyle
+        ve harita yazılarıyla (saha, meydan, göç koridoru adları) örtüşen alan ve ekran dışında kalan kısım;
+        uzak konumlar ve konum değiştirmek küçük bir ek bedel taşır (bloklar her çizimde yer değiştirmesin).
+        Operatörün sürükleyerek taşıdığı blok olduğu yerde kalır ve diğerleri onu engel sayar."""
+        statics = []
+        for item in self.find_withtag("map"):
+            if self.type(item) == "text":
+                b = self.bbox(item)
+                if b:
+                    statics.append(b)
+        syms = [(t["x"] - 6, t["y"] - 6, t["x"] + 6, t["y"] + 6, t["ident"]) for t in tracks]
+        placed: list[tuple] = []
+        keep: dict[str, tuple[float, float]] = {}
+        for t in sorted(tracks, key=lambda t: (t["rank"], t["ident"])):
+            ident = t["ident"]
+            if ident in self.label_offsets:
+                dx, dy = self.label_offsets[ident]
+            else:
+                k = self._best_offset(t, placed, syms, statics, w, h, self._auto_off.get(ident))
+                dx, dy, _pen = self._candidates(t["bw"], t["bh"])[k]
+                keep[ident] = k
+            bx, by = t["x"] + dx, t["y"] + dy
+            t["box"] = (bx, by, bx + t["bw"], by + t["bh"])
+            placed.append(t["box"])
+        self._auto_off = keep
+
     @staticmethod
-    def _place(x, y, bw, bh, placed) -> tuple[float, float]:
-        cands = [(14, -bh - 8), (14, 8), (-bw - 14, -bh - 8), (-bw - 14, 8),
-                 (14, -bh - 30), (-bw - 14, 30), (30, -bh / 2), (-bw - 30, -bh / 2)]
-        for dx, dy in cands:
-            bx, by = x + dx, y + dy
-            if not any(bx < p[2] + 4 and bx + bw + 4 > p[0] and by < p[3] + 2 and by + bh + 2 > p[1] for p in placed):
-                return bx, by
-        return x + cands[0][0], y + cands[0][1]
+    def _candidates(bw: float, bh: float) -> list[tuple[float, float, float]]:
+        """(dx, dy, ek bedel). İlk aday sağ üst (alışılmış veri bloğu yeri)."""
+        out = []
+        for ring, d in enumerate((12, 34, 62, 95, 130)):
+            k = d * 0.5
+            dirs = [(d, -bh - k), (d, k), (-bw - d, -bh - k), (-bw - d, k),
+                    (d + 4, -bh / 2), (-bw - d - 4, -bh / 2), (-bw / 2, -bh - d - 4), (-bw / 2, d + 4)]
+            for i, (dx, dy) in enumerate(dirs):
+                out.append((dx, dy, ring * 160 + i * 3))
+        return out
+
+    @staticmethod
+    def _best_offset(t: dict, placed, syms, statics, w: int, h: int, prev: Optional[int]) -> int:
+        """En düşük bedelli aday konumun sırası (Scope._candidates)."""
+        x, y, bw, bh, me = t["x"], t["y"], t["bw"], t["bh"], t["ident"]
+        reach = bw + bh + 90
+        near_p = [p for p in placed if abs(p[0] - x) < reach + 60 and abs(p[1] - y) < reach]
+        near_s = [s for s in syms if s[4] != me and abs(s[0] - x) < reach and abs(s[1] - y) < reach]
+        near_t = [s for s in statics if abs(s[0] - x) < reach + 120 and abs(s[1] - y) < reach]
+
+        def overlap(bx, by) -> float:
+            x1, y1, x2, y2 = bx - 2, by - 1, bx + bw + 2, by + bh + 1
+            c = 0.0
+            for p in near_p:
+                ox, oy = min(x2, p[2]) - max(x1, p[0]), min(y2, p[3]) - max(y1, p[1])
+                if ox > 0 and oy > 0:
+                    c += 4 * ox * oy + 1500      # başka blokla örtüşme: en uzak halkadan bile pahalı
+            for p in near_s:
+                ox, oy = min(x2, p[2]) - max(x1, p[0]), min(y2, p[3]) - max(y1, p[1])
+                if ox > 0 and oy > 0:
+                    c += 3 * ox * oy + 700
+            for p in near_t:
+                ox, oy = min(x2, p[2]) - max(x1, p[0]), min(y2, p[3]) - max(y1, p[1])
+                if ox > 0 and oy > 0:
+                    c += ox * oy + 40
+            out = max(0, -x1) + max(0, x2 - w) + max(0, -y1) + max(0, y2 - h)
+            return c + out * bh * 2
+
+        SWITCH = 40.0                       # konum değiştirmenin bedeli (titremeyi önler)
+        cands = Scope._candidates(bw, bh)
+        best, best_cost = 0, float("inf")
+        if prev is not None and 0 <= prev < len(cands):
+            dx, dy, pen = cands[prev]
+            best, best_cost = prev, overlap(x + dx, y + dy) + pen - SWITCH
+        for k, (dx, dy, pen) in enumerate(cands):
+            if best_cost <= pen:            # adaylar ek bedele göre sıralı: daha iyisi kalmadı
+                break
+            c = overlap(x + dx, y + dy) + pen
+            if c < best_cost:
+                best, best_cost = k, c
+        return best
 
     def _draw_scale(self, w, h) -> None:
         S = T.SCOPE

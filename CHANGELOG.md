@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.3.1 | 28.12.2026 | QC düzeltmeleri: bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, çakışmasız harita etiketleri |
 | 5.3 | 28.12.2026 | Sertifikasyona hazırlık: mimari, tehdit modeli, izlenebilirlik, test kapsamı; iki güvenlik düzeltmesi |
 | 5.2 | 28.12.2026 | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
 | 5.1 | 27.12.2026 | Güvenlik: giriş hız sınırı, e-posta bildirimi sunucuda, dört göz ilkesi, yedekleme, istemci denetimi |
@@ -18,6 +19,46 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 4.1 | 18.12.2026 | Arayüz baştan tasarlandı: ATC tarzı operasyon konsolu, çevrimdışı harita |
 | 4.0 | 18.12.2026 | Havacılık hesap çekirdeği (`avionics`), güvenli erişim katmanı (`cockpit_ai`), VS Code projesi |
 | 3.3 | — | Orijinal sürüm |
+
+---
+
+## 5.3.1 — Kalite kontrol düzeltmeleri (28.12.2026)
+
+5.3 kalite kontrol raporundaki iki orta önemli düzen bulgusu (A-1, A-2) ve eğitim videoları çekilirken görülen
+bir bağlantı hatası giderildi. Veritabanı şeması, sunucu ve kurulum değişmedi; yalnızca istemci güncellenir.
+İstemci denetimi `enforce` kipindeyse yeni özet sunucuda onaylanır (`docs/ISTEMCI_KORUMASI.md`).
+
+### Düzeltmeler
+- **Bağlantı dönünce açık sayfa yenilenmiyordu.** Sunucuya bir an ulaşılamazken (ör. 4 saniyelik zaman aşımı)
+  açılan sayfa eksik okunuyor, bağlantı geri geldiğinde de boş kalıyordu; kullanıcı başka sayfaya geçip dönene
+  kadar Emniyet Yönetim Sistemi olay listesi boş görünüyordu. Ana pencere artık bağlantının çevrimdışından
+  çevrimiçine dönüşünü izler ve açık sayfayı (ve modül sayaçlarını) yeniden okur. Yazılmakta olan form alanlarına
+  dokunulmaz. Test: `test_reconnect_refreshes_open_page` (düzeltme olmadan başarısız olduğu doğrulandı).
+- **A-1 — Küçük ekranda konsol düğmeleri görünmüyordu.** Pencerenin iç yüksekliği 800 pikselin altındayken
+  (1366×768 ve 1280×720 ekranlar) “Seçili uçuş” panelinin dört işlem düğmesi (Planı düzenle, Operasyon kaydı,
+  Rapor, Acil durum / divert) pencerenin dışında kalıyordu. Sol sütun alttan yerleşir: düğmeler ve uçuş
+  ayrıntıları her zaman görünür, kısalan trafik listesidir (kaydırılabilir). Ölçüm: 600 ile 1040 piksel arası
+  dokuz pencere boyunun hepsinde düğmeler pencere içinde. Önerilen en küçük ekran 1366×768'e indi.
+- **A-2 — Harita veri blokları üst üste biniyordu.** Yoğun bölgede bloklar birbirinin, iz sembollerinin ve
+  saha / meydan yazılarının üzerine çiziliyordu. Yeni yerleşim:
+  - önem sırası: seçili iz, RA / ayrım kaybı / MAYDAY FUEL, TA ve diğer uyarılar, diğerleri, inmiş uçaklar; önce
+    yerleşen en iyi yeri alır ve en üstte çizilir;
+  - her blok için sembol çevresinde 40 aday konum (8 yön × 5 uzaklık); bedel, yerleşmiş bloklarla, iz
+    sembolleriyle ve harita yazılarıyla örtüşme ve ekran dışına taşmadır; uzak bloklar bağlantı çizgisiyle
+    sembole bağlanır;
+  - blok her çizimde yer değiştirmez (konum değiştirmenin bedeli vardır);
+  - operatör bloğu fareyle sürükleyerek taşıyabilir; taşınan blok uçakla birlikte hareket eder ve diğerleri onu
+    engel sayar. *Görünüm → Veri bloklarını otomatik yerleştir* taşınan blokları sıfırlar;
+  - harita üzerinde tıklamada üstte çizilen blok seçilir.
+
+  Ölçüm (1366×768, 15 iz): bölge görünümünde blok–blok çakışması 4 → 0, bloğun başka sembolü örtmesi 5 → 0,
+  bloğun harita yazısına binmesi 9 → 2; 10 izlik yapay yoğun kümede blok–blok 12 → 0, blok–sembol 16 → 0. Çizim
+  süresi 2,2 → 5,3 ms (yenileme aralığı 500 ms).
+
+### Testler
+- `tests/test_gui.py` 3 → 5 test: bağlantı dönüşünde sayfa yenileme; 1366×700 ve 1280×650 pencerede düğmelerin
+  pencere içinde olması, yoğun kümede çakışmasız bloklar, yeniden çizimde sabit konum, blok sürükleme.
+- İzlenebilirlik: ARY-04, ARY-05, ARY-06 eklendi (76 gereksinim).
 
 ---
 

@@ -243,6 +243,77 @@ def test_main_dialogs_and_tools_open(app):
     assert not mw.errors, "\n".join(mw.errors)
 
 
+def _overlap(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def test_console_layout_small_screen_and_data_blocks(app):
+    """QC A-1: 1366×768 ekranda (pencere iç yüksekliği 700 piksel) seçili uçuş düğmeleri pencere içinde kalır.
+    QC A-2: yoğun kümede veri blokları birbirine ve başka iz sembollerine binmez; sürüklenen blok yerinde kalır."""
+    import random
+
+    from cockpit_ai.accounts import AccountStore
+    store = AccountStore()
+    store.create("1001", "Ayşe Yılmaz", "admin", "740318", by="test")
+    mw = app()
+    seen = {}
+
+    def script():
+        yield from _login_with_dialog(mw, "1001", "740318")
+        mw.open_module("console")
+        root = mw.root
+        for w, h in ((1366, 700), (1280, 650)):
+            root.geometry(f"{w}x{h}+0+0")
+            yield 0.6
+            root.update_idletasks()
+            for b in (mw.btn_edit, mw.btn_ops, mw.btn_rpt, mw.btn_emg):
+                bottom = b.winfo_rooty() + b.winfo_height() - root.winfo_rooty()
+                assert b.winfo_ismapped() and bottom <= root.winfo_height(), \
+                    f"{w}x{h}: '{b.cget('text')}' düğmesi pencere dışında ({bottom} > {root.winfo_height()})"
+        root.geometry("1440x880+0+0")
+        yield 0.6
+        # Yoğun küme: 10 iz yaklaşık 0,5° × 0,7° içinde
+        sc = mw.scope
+        rnd = random.Random(7)
+        for f in mw.ops.data.flights[:10]:
+            f.lat, f.lon = 39.0 + rnd.uniform(-0.25, 0.25), 35.0 + rnd.uniform(-0.35, 0.35)
+            mw.ops.sim.state.pop(f.ident, None)
+        sc.center_on(39.0, 35.0, 300)
+        sc.draw_dynamic()
+        w, h = sc.wh
+        hits = [(i, x, y, b) for i, x, y, b in sc._hit if b and 0 <= x <= w and 0 <= y <= h]
+        boxes = [(i, b) for i, x, y, b in hits]
+        bad = [(a[0], b[0]) for k, a in enumerate(boxes) for b in boxes[k + 1:] if _overlap(a[1], b[1])]
+        assert not bad, f"üst üste binen veri blokları: {bad}"
+        on_sym = [(i, j) for i, b in boxes for j, x, y, _b in hits
+                  if j != i and _overlap(b, (x - 4, y - 4, x + 4, y + 4))]
+        assert not on_sym, f"başka iz sembolünü örten bloklar: {on_sym}"
+        # Konum her çizimde değişmez (titreme yok)
+        before = dict(boxes)
+        sc.draw_dynamic()
+        after = {i: b for i, x, y, b in sc._hit if b}
+        assert all(after[i] == b for i, b in before.items()), "veri blokları yeniden çizimde yer değiştirdi"
+        # Operatör bir bloğu sürükler: blok bırakıldığı yerde kalır, harita kaymaz
+        ident, x, y, b = hits[0]
+        center = (sc.clat, sc.clon)
+        px, py = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        sc.event_generate("<ButtonPress-1>", x=int(px), y=int(py))
+        sc.event_generate("<B1-Motion>", x=int(px) + 30, y=int(py) + 40)
+        sc.event_generate("<B1-Motion>", x=int(px) + 60, y=int(py) + 80)
+        sc.event_generate("<ButtonRelease-1>", x=int(px) + 60, y=int(py) + 80)
+        yield 0.2
+        sc.draw_dynamic()
+        nb = next(bb for i, _x, _y, bb in sc._hit if i == ident and bb)
+        seen["moved"] = (round(nb[0] - b[0]), round(nb[1] - b[1]))
+        seen["map_still"] = (sc.clat, sc.clon) == center
+        sc.reset_labels()
+        assert not sc.label_offsets
+
+    drive(mw.root, script, timeout=90)
+    assert not mw.errors, "\n".join(mw.errors)
+    assert seen == {"moved": (60, 80), "map_still": True}
+
+
 def test_server_mode_login_and_security_center(app, tmp_path):
     """Sunucu kipi: gerçek giriş penceresiyle sunucuya oturum, güvenlik merkezinde sunucu durumu ve zincir
     doğrulaması, tüm sekmeler, oturumu kapatma."""
@@ -289,5 +360,53 @@ def test_server_mode_login_and_security_center(app, tmp_path):
         assert result["stations"] == 2
         logins = [r for r in db.all_rows("audit") if r["event"] == "LOGIN_OK" and r.get("actor") == "1001"]
         assert logins and logins[-1]["station"] == "TWR-01"
+    finally:
+        srv.stop()
+
+
+def test_reconnect_refreshes_open_page(app, tmp_path):
+    """Sunucuya bir an ulaşılamazken açılan sayfa eksik okunur; bağlantı geri gelince açık sayfa kendiliğinden yeniden
+    okunmalıdır (QC: Emniyet Yöneticisi girişinde olay listesinin boş açılması)."""
+    from datetime import datetime, timedelta
+
+    from cockpit_ai.accounts import AccountStore
+    from cockpit_ai.server import ServerDB, ServerThread
+    from cockpit_ai.store import RemoteStore, save_station_config
+    from gokvatan import sms as S
+    db = ServerDB(tmp_path / "sunucu.db")
+    srv = ServerThread(db).start()
+    try:
+        key = db.add_station("OPS-01")
+        rs = RemoteStore(srv.url, key, cache_dir=tmp_path / "c0")
+        AccountStore(store=rs).create("1001", "Ayşe Yılmaz", "admin", "740318", by="first-run")
+        save_station_config({"mode": "server", "url": srv.url, "key": key})
+        mw = app()
+        seen = {}
+
+        def script():
+            from gokvatan.ui.sms import CasesTab
+            yield from _login_with_dialog(mw, "1001", "740318")
+            S.submit(mw.actor, datetime.now() - timedelta(hours=1), "LTAC", S.CATEGORIES[0], "Deneme bildirimi",
+                     "Bağlantı kesintisi testi için örnek olay.")
+            store = mw.store.store
+            assert isinstance(store, RemoteStore)
+            # Kesinti: istemci çevrimdışı kipte, önbellek boş (yeni oturumdaki gibi)
+            store._offline_until, store.last_error = time.time() + 3600, "test: sunucuya ulaşılamıyor"
+            store._rows.clear()
+            store._cursor.clear()
+            mw.open_module("sms", "cases")
+            yield 0.6
+            cases = find(mw.pages["sms"], CasesTab)
+            seen["offline"] = len(cases.tv.get_children())
+            # Bağlantı geri geldi (arka plandaki eşitleme yoklamasının yaptığı gibi)
+            store._offline_until, store.last_error = 0.0, ""
+            yield (lambda: len(cases.tv.get_children()) > 0, "bağlantı dönünce olay listesinin yenilenmesi")
+            seen["online"] = len(cases.tv.get_children())
+            mw._end_session("logout")
+            yield 0.3
+
+        drive(mw.root, script, timeout=60)
+        assert not mw.errors, "\n".join(mw.errors)
+        assert seen == {"offline": 0, "online": 1}
     finally:
         srv.stop()

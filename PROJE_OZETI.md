@@ -58,6 +58,9 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   denetimli), test kapsamı raporu (`docs/TEST_KAPSAMI.md`, her gönderimde ölçülür), arayüz duman testleri. Bu
   çalışmada iki güvenlik hatası bulunup giderildi (oturuma bağlanmamış jetonun süresiz geçerli olması, parçalı
   aktarımla gövde sınırının atlanması).
+- **v5.3.1**: QC raporundaki bulguların düzeltmesi. Sunucu bağlantısı dönünce açık sayfa kendiliğinden yeniden
+  okunur; 1366×768 ekranda konsolun işlem düğmeleri görünür (A-1); harita veri blokları çakışmasız yerleşir ve
+  operatör tarafından sürüklenebilir (A-2).
 
 ## 3. Teknoloji
 
@@ -227,7 +230,7 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
   gelir, uygulamadan değiştirilemez, bozuksa program açılmaz.
 - Kurulum belgeleri: `docs/SUNUCU_KURULUM.md`, `docs/ISTASYON_KURULUM.md`, `docs/ISTEMCI_KORUMASI.md`.
 - 5.3 belgeler: `docs/MIMARI.md` (bileşenler, şema, akışlar, güven sınırları G1–G7), `docs/TEHDIT_MODELI.md`
-  (STRIDE, karşı önlem → test, kalan riskler), `docs/IZLENEBILIRLIK.md` (73 gereksinim; `tests/test_traceability.py`
+  (STRIDE, karşı önlem → test, kalan riskler), `docs/IZLENEBILIRLIK.md` (76 gereksinim; `tests/test_traceability.py`
   her testin bir gereksinime bağlı ve her başvurunun geçerli olduğunu denetler), `docs/TEST_KAPSAMI.md`.
 
 ## 7. Çalıştırma

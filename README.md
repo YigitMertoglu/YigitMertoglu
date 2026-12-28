@@ -1,4 +1,4 @@
-# GÖKVATAN v5.3 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.3.1 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
 
@@ -16,7 +16,8 @@ yeniden yazılmıştır: PIN doğrulama, oturum, yetki ve kayıt sahipliği art�
 Docker, Linux / Windows hizmet ve istasyon kurulum betikleri, sunucu durumu ekranı ve her değişiklikte Linux,
 Windows ve Docker üzerinde otomatik test eklenmiştir. v5.3 ile sertifikasyona hazırlık belgeleri yazılmıştır:
 mimari (`docs/MIMARI.md`), tehdit modeli (`docs/TEHDIT_MODELI.md`), gereksinim izlenebilirliği
-(`docs/IZLENEBILIRLIK.md`) ve test kapsamı (`docs/TEST_KAPSAMI.md`). Sürümler arası değişiklikler için
+(`docs/IZLENEBILIRLIK.md`) ve test kapsamı (`docs/TEST_KAPSAMI.md`). v5.3.1 kalite kontrol bulgularını
+giderir (bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, harita veri bloklarının çakışması). Sürümler arası değişiklikler için
 `CHANGELOG.md`, projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama

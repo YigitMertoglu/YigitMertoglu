@@ -144,7 +144,8 @@ Kapsam incelemesinde test edilmediği görülen güvenlik yolları için:
 - `tests/test_backup.py::test_cli_administration_commands`: sunucu komut satırı (istasyon, ilk yönetici, doğrulama,
   durum, yedek, geri yükleme).
 - `tests/test_cockpit_ai.py::test_bridge_rejects_bad_input`: köprünün gövde sınırı ve hatalı istek yanıtları.
-- `tests/test_gui.py` (3 test): arayüz duman testleri, otomatik testte sanal ekranda.
+- `tests/test_gui.py` (5 test): arayüz duman testleri, otomatik testte sanal ekranda; 5.3.1 ile bağlantı dönüşünde
+  sayfa yenileme, küçük ekranda konsol düğmeleri ve harita veri bloklarının çakışmaması da sınanır.
 
 Kapsam ölçümü bir de **ortam varsayımı** ortaya çıkardı: `test_tamper_signs_reach_the_audit_log`, testin
 izleyicisiz çalıştığını varsayıyordu. Ölçüm aracı izleyici olarak bağlanınca istemci denetimi bunu doğru biçimde
