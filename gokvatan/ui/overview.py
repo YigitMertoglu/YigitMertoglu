@@ -200,10 +200,15 @@ class Overview(ttk.Frame):
         audit = AuditLog()
         rows = audit.read()
         if "flights" in t:
-            act = [f for f in ops.data.flights if f.status == "ACTIVE" and
-                   not (ops.sim.state.get(f.ident) and ops.sim.state[f.ident].phase == "LANDED")]
-            warn = sum(1 for f in act if ops.worst_level(f.ident))
-            t["flights"].set(str(len(act)), f"{warn} uyarılı · toplam {len(ops.data.flights)} plan")
+            if ops.is_live:
+                act = [f for f in ops.traffic() if f.phase != "GROUND"]
+                warn = sum(1 for f in act if ops.worst_level(f.ident))
+                t["flights"].set(str(len(act)), f"{warn} uyarılı · gözetim · {sum(1 for f in act if f.plan)} planlı")
+            else:
+                act = [f for f in ops.data.flights if f.status == "ACTIVE" and
+                       not (ops.sim.state.get(f.ident) and ops.sim.state[f.ident].phase == "LANDED")]
+                warn = sum(1 for f in act if ops.worst_level(f.ident))
+                t["flights"].set(str(len(act)), f"{warn} uyarılı · toplam {len(ops.data.flights)} plan")
             n = len(ops.alerts)
             worst = ops.sorted_alerts()[0].level if n else None
             t["alerts"].set(str(n), ops.sorted_alerts()[0].title if n else "uyarı yok",

@@ -110,6 +110,13 @@ def app(monkeypatch):
     monkeypatch.setattr(sd, "askstring", lambda *a, **k: None)
 
     created = []
+    # Otomatik çöp toplama test boyunca kapalı: toplama hangi iş parçacığında bellek ayrılırken tetiklenirse orada
+    # çalışır. Önceki pencerelerin Tk nesneleri testin sunucu iş parçacığında toplanırsa her değişken ana döngüyü
+    # bir saniye bekler; sunucu isteği istemcinin 4 sn zaman aşımını geçer (aralıklı hata, 5.3.1'de de vardı).
+    # Toplama yalnızca test sonunda, ana iş parçacığında yapılır.
+    import gc
+    gc.collect()
+    gc.disable()
 
     def make():
         from gokvatan.ui import mainwindow as MW
@@ -126,6 +133,11 @@ def app(monkeypatch):
         try:
             if mw.session_id:
                 mw._end_session("logout")
+            mw.ops.stop()
+            # Bekleyen `after` işleri iptal edilir: Tcl olay döngüsü süreç genelidir; kapanan pencerenin işleri
+            # sonraki testin ana döngüsünde çalışmaya kalkar ("invalid command name", bgerror) ve onu yavaşlatır.
+            for job in mw.root.tk.splitlist(mw.root.tk.call("after", "info")):
+                mw.root.after_cancel(job)
             mw.root.destroy()
         except Exception:
             pass
@@ -137,9 +149,9 @@ def app(monkeypatch):
     # süreçte çalışır (conftest.py) ve her testin sonunda depo önbelleği bırakılıp çöp toplanır.
     from cockpit_ai.store import reset_store
     reset_store()
-    import gc
     gc.collect()
     gc.collect()
+    gc.enable()
     from cockpit_ai import notify
     notify.wait_idle()
 
@@ -346,7 +358,9 @@ def test_server_mode_login_and_security_center(app, tmp_path):
             # İlk yükleme sürerken yeni istek yok sayılır (sekme meşgul); bitmesini bekle, sonra doğrula.
             yield (lambda: tab.loaded and not tab.busy, "sunucu durumunun ilk yüklemesi")
             tab.load(verify=True)
-            yield (lambda: any(r["event"] == "SERVER_VERIFY" for r in db.all_rows("audit")), "zincir doğrulaması")
+            yield (lambda: any(r["event"] == "SERVER_VERIFY" for r in db.all_rows("audit")),
+                   lambda: f"zincir doğrulaması (meşgul: {tab.busy}, durum: {tab.lbl_time.cget('text')!r}, "
+                           f"uyarı: {tab.lbl_warn.cget('text')!r})")
             yield 0.6
             result["stations"] = len(page.tabs["server"].tv_st.get_children())
             for k in list(page.tabs):
@@ -410,3 +424,76 @@ def test_reconnect_refreshes_open_page(app, tmp_path):
         assert seen == {"offline": 0, "online": 1}
     finally:
         srv.stop()
+
+
+def test_live_traffic_from_recording(app, tmp_path):
+    """5.4: kayıttan oynatılan ADS-B verisi haritada ve trafik listesinde. Planla eşleşen iz plan kimliğiyle, eşleşmeyen
+    iz çağrı işaretiyle görünür; 7700 kodu acil durum uyarısı verir; plan işlemleri planı olmayan izde kapalıdır; tüm
+    modüller canlı kaynakla açılır; kaynak ayar penceresinden simülasyona dönülür."""
+    from avionics import adsb
+    from cockpit_ai.accounts import AccountStore
+    from gokvatan import traffic
+    from gokvatan.models import DataMgr
+    from gokvatan.ui import safety, trafficsrc
+    store = AccountStore()
+    store.create("1001", "Ayşe Yılmaz", "admin", "740318", by="test")
+    (tmp_path / "plan").mkdir()
+    d = DataMgr(tmp_path / "plan")
+
+    def extra(t, i):
+        out = [adsb.sbs_line(3, "4BFFF0", t, alt_ft=17000, lat=39.3 + i * 0.002, lon=34.0),
+               adsb.sbs_line(4, "4BFFF0", t, gs_kt=420, track_deg=0, vs_fpm=0)]
+        if i % 5 == 0:
+            out.append(adsb.sbs_line(1, "4BFFF0", t, callsign="ACL77"))
+        if i % 10 == 0:
+            out.append(adsb.sbs_line(6, "4BFFF0", t, alt_ft=17000, squawk="7700"))
+        return out
+    path = tmp_path / "kayit.log"
+    traffic.write_synthetic_recording(path, d.flights, d.models, duration_s=90, t0=time.time() - 3600, extra=extra)
+    traffic.save_config({"source": "replay", "file": str(path), "speed": 30})
+    mw = app()
+    seen = {}
+
+    def script():
+        assert mw.ops.is_live
+        yield from _login_with_dialog(mw, "1001", "740318")
+        mw.open_module("console")
+        yield (lambda: mw.ops.source.finished and "ACL77" in mw.ops.live, "kaydın oynatılması")
+        yield 1.2
+        live = mw.ops.live
+        seen["planned"] = sum(1 for f in live.values() if f.plan is not None)
+        assert mw.tv.exists("ACL77") and mw.tv.exists("TK-1846")
+        assert mw.tv.item("ACL77", "values")[2] == "A7700"
+        assert any(a.level == "EMERG" and a.ident == "ACL77" for a in mw.ops.alerts.values())
+        assert mw.alerts_tv.exists("EM:4BFFF0")
+        assert any(i == "ACL77" for i, *_ in mw.scope._hit)
+        assert "Kayıttan oynatma" in mw.sb["src"].cget("text")
+        mw.select("ACL77")
+        assert "eşleşmedi" in mw.det["rt"].cget("text") and "7700" in mw.det["st"].cget("text")
+        assert mw.btn_edit.instate(["disabled"]) and not mw.btn_emg.instate(["disabled"])
+        mw._edit_selected()
+        assert mw.notes and "Uçuş planı yok" in mw.notes[-1][1][0]
+        mw._open_safety_dialog("divert", mw._sel_flight())
+        yield 0.5
+        tool = find(mw.root, safety.DivertTool)
+        assert tool is not None and tool.tv.get_children(), "canlı iz için alternatif meydan listesi boş"
+        mw.select("TK-1846")
+        assert not mw.btn_edit.instate(["disabled"])
+        for w in toplevels(mw.root):
+            w.destroy()
+        for mod in list(mw.modules):
+            mw.open_module(mod.key)
+            yield 0.15
+        mw.open_module("console")
+        dlg = trafficsrc.TrafficSourceDialog(mw.root, mw.actor_id, mw._apply_traffic)
+        dlg.src.set("sim")
+        dlg._sync()
+        dlg._save()
+        yield 0.6
+        assert not mw.ops.is_live and mw.tv.exists("TK-1846") and not mw.tv.exists("ACL77")
+        assert "simülasyon" in mw.sb["src"].cget("text")
+        assert traffic.load_config()["source"] == "sim"
+
+    drive(mw.root, script, timeout=120)
+    assert not mw.errors, "\n".join(mw.errors)
+    assert seen["planned"] >= 10

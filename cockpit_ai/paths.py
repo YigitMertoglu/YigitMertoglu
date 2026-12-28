@@ -129,6 +129,24 @@ def machine_station_file() -> Path:
     return Path("/etc/gokvatan/station.json")
 
 
+def traffic_file() -> Path:
+    """Trafik kaynağı ayarı (simülasyon / ADS-B alıcısı / kayıttan oynatma)."""
+    return config_dir() / "trafik.json"
+
+
+def machine_traffic_file() -> Path:
+    """Bilgisayar geneli trafik kaynağı ayarı: bilgisayar geneli istasyon ayarıyla aynı klasörde. Varsa kullanıcı
+    ayarına üstün gelir ve uygulamadan değiştirilemez."""
+    return machine_station_file().parent / "trafik.json"
+
+
+def surveillance_dir() -> Path:
+    """Gözetim verisi kayıtları (kayıttan oynatma ve doğrulama için)."""
+    p = data_root() / "gozetim_kayitlari"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def station_cache_dir() -> Path:
     p = data_root() / "istasyon_onbellek"
     p.mkdir(parents=True, exist_ok=True)

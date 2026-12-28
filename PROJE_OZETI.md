@@ -20,7 +20,7 @@ Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir
 **Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
 Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 
-**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.1**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.4**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
 
 ## 2. Nereden nereye geldi?
 
@@ -61,6 +61,13 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 - **v5.3.1**: QC raporundaki bulguların düzeltmesi. Sunucu bağlantısı dönünce açık sayfa kendiliğinden yeniden
   okunur; 1366×768 ekranda konsolun işlem düğmeleri görünür (A-1); harita veri blokları çakışmasız yerleşir ve
   operatör tarafından sürüklenebilir (A-2).
+- **v5.4**: Gerçek trafik verisi. Trafik kaynağı simülasyon, ADS-B alıcısı (SBS-1 TCP 30003 veya aircraft.json)
+  ya da kayıttan oynatma olabilir (*Dosya → Trafik kaynağı*, yönetici / siber güvenlik; bilgisayar geneli
+  `trafik.json` ile kilitlenebilir). `avionics/adsb.py` ayrıştırma ve iz birleştirme (makullük denetimi, son
+  konum, iz sınırı); `gokvatan/traffic.py` alıcı bağlantısı, kayıt, oynatma; `OpsEngine` canlı kipte planlarla
+  çağrı işaretinden eşleştirir ve STCA, saha, NOTAM, acil durum kodu (7500/7600/7700), **GÖZETİM VERİSİ YOK**
+  uyarıları üretir; `python -m gokvatan.surveillance_check` kayıt doğrulama raporu (QC K-1 aracı). Gerçek antenle
+  deneme yapılmadı; testler yerel sunucu ve kayıtlarla.
 
 ## 3. Teknoloji
 
@@ -230,8 +237,13 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
   gelir, uygulamadan değiştirilemez, bozuksa program açılmaz.
 - Kurulum belgeleri: `docs/SUNUCU_KURULUM.md`, `docs/ISTASYON_KURULUM.md`, `docs/ISTEMCI_KORUMASI.md`.
 - 5.3 belgeler: `docs/MIMARI.md` (bileşenler, şema, akışlar, güven sınırları G1–G7), `docs/TEHDIT_MODELI.md`
-  (STRIDE, karşı önlem → test, kalan riskler), `docs/IZLENEBILIRLIK.md` (76 gereksinim; `tests/test_traceability.py`
+  (STRIDE, karşı önlem → test, kalan riskler), `docs/IZLENEBILIRLIK.md` (85 gereksinim; `tests/test_traceability.py`
   her testin bir gereksinime bağlı ve her başvurunun geçerli olduğunu denetler), `docs/TEST_KAPSAMI.md`.
+- 5.4 gözetim verisi: `avionics/adsb.py` (`parse_sbs`, `parse_json`, `Tracker`, kayıt biçimi `format_record` /
+  `read_records`), `gokvatan/traffic.py` (`SbsSource`, `JsonSource`, `ReplaySource`, `Recorder`, ayar
+  `load_config` / `save_config`, bilgisayar geneli `trafik.json`), `gokvatan/ops.py` (`LiveFlight`,
+  `OpsEngine.set_source` / `traffic()` / `state()` / `get()`; canlı kipte simülasyon ilerlemez, plan nesneleri
+  değişmez), `gokvatan/ui/trafficsrc.py`, `gokvatan/surveillance_check.py`. Güven sınırı G8.
 
 ## 7. Çalıştırma
 
@@ -281,7 +293,9 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
    süresi, TLS zorunluluğu, hız sınırının tek süreçte tutulması).
 2. **Windows kurulum paketi**: Python kurmadan çalışan imzalı kurulum (MSI); WDAC / AppLocker için yayıncı kuralı.
 3. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
-4. **ADS-B entegrasyonu**: simülasyon yerine gerçek / kayıttan oynatılan ADS-B verisiyle trafik.
+4. **Gözetim verisi, ikinci adım** (ADS-B 5.4'te yapıldı): gerçek alıcı kaydıyla QC K-1 karşılaştırması;
+   kurumun onaylı gözetim verisi ASTERIX CAT021 / CAT062 (resmi şartname ve örnek veri gerekir); MLAT ile çapraz
+   doğrulama.
 5. **Kapı ve apron planlama**: park pozisyonu atama, çakışma kontrolü, yer hizmetleri ile koordinasyon.
 6. İstasyon bazlı yetki (ör. kule istasyonundan yalnızca kule rolü) ve kayıt arşivleme (zincir kanıtıyla).
 7. SMS bildirimi (kurum bir SMS sağlayıcısıyla anlaşırsa `notify.py` içine ikinci kanal olarak eklenir).

@@ -1,7 +1,7 @@
 # GÖKVATAN — Tehdit modeli
 
-Sürüm 5.3 (geliştiriliyor) itibarıyla geçerlidir. Yöntem: **STRIDE**, `docs/MIMARI.md` bölüm 5'teki güven
-sınırları (G1–G7) üzerinde. Her tehdit için karşı önlem (kod), onu doğrulayan test ve kalan risk verilmiştir.
+Sürüm 5.4 itibarıyla geçerlidir. Yöntem: **STRIDE**, `docs/MIMARI.md` bölüm 5'teki güven
+sınırları (G1–G8) üzerinde. Her tehdit için karşı önlem (kod), onu doğrulayan test ve kalan risk verilmiştir.
 Kapsam sivil havacılık yazılımıdır.
 
 STRIDE: **S** kimlik sahteciliği · **T** kurcalama · **R** inkâr · **I** bilgi sızması · **D** hizmet dışı
@@ -22,6 +22,7 @@ gerçek makinelerde çalışan kurulum denetimleridir.
 | İstasyon anahtarları | Sunucuya hangi bilgisayarın bağlanabileceğini belirler |
 | Sunucu gizlileri (veritabanı parolası, TLS anahtarı, SMTP parolası) | Tüm verilere veya kimliğe erişim |
 | Program dosyaları | Değiştirilirse uyarılar, kayıtlar ve hesaplar güvenilmez olur |
+| Haritadaki trafik görüntüsü | Personel çatışma, acil durum ve saha uyarılarına göre hareket eder |
 
 ## G1 — Personel ↔ istasyon programı
 
@@ -91,6 +92,20 @@ gerçek makinelerde çalışan kurulum denetimleridir.
 |---|---|---|---|---|---|
 | G7-1 | S | Yerel bir süreç köprüyü yetkisiz kullanır | Yalnızca 127.0.0.1; `X-Bridge-Token` sabit zamanlı karşılaştırma; IP izin listesi, istek sınırı, acil kilit; anahtar yenilenebilir | `tests/test_cockpit_ai.py::test_bridge_health_and_auth`, `tests/test_security.py::test_firewall_rules`, `tests/test_security.py::test_bridge_token_rotation_and_lockdown` | Aynı işletim sistemi kullanıcısıyla çalışan her süreç anahtar dosyasını okuyabilir; köprü aynı kullanıcının süreçlerine güvenir |
 | G7-2 | D | Büyük veya bozuk istekle köprü yorulur | 64 KB gövde sınırı (413), bozuk JSON / eksik alan reddi (400), istek sınırı | `tests/test_cockpit_ai.py::test_bridge_rejects_bad_input`, `tests/test_security.py::test_firewall_rules` | — |
+
+## G8 — İstasyon ↔ ADS-B alıcısı
+
+ADS-B ve Mod-S yayınları şifresiz ve kimlik doğrulamasızdır: konum, kimlik ve acil durum kodu hava aracının kendi
+bildirimidir. Ucuz bir verici ile sahte iz üretilebilir. Bu sınırda program yalnızca alıcıdan **okur**.
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G8-1 | S | Sahte hava aracı veya sahte konum yayını (spoofing) | Alan ve aralık denetimi; fiziksel olarak imkânsız konum sıçraması reddedilir; ekranda ve belgelerde verinin kimlik doğrulamasız olduğu belirtilir; yalnızca karar desteği | `tests/test_adsb.py::test_tracker_rejects_impossible_position_jump`, `tests/test_adsb.py::test_parse_sbs_discards_out_of_range_values` | Kendi içinde tutarlı uydurulmuş bir iz ayırt edilemez. Çok kaynaklı doğrulama (MLAT, birincil radar, kurumun onaylı gözetim sistemi) bu programda yoktur |
+| G8-2 | T | Bozuk veya kötü niyetli girdiyle ayrıştırıcının çökertilmesi | Satır 512 bayt, TCP tamponu 64 KB, aircraft.json yanıtı 8 MB ile sınırlı; ICAO adresi ve alanlar düzenli ifadeyle doğrulanır; hatalı satır atlanır, okuma sürer | `tests/test_adsb.py::test_parse_sbs_rejects_malformed_lines`, `tests/test_adsb.py::test_json_source_polls_http_and_limits_size`, `tests/test_adsb.py::test_read_records_accepts_own_format_and_plain_sbs` | — |
+| G8-3 | D | Çok sayıda sahte izle istasyonun yorulması | İz sayısı 3.000 ile sınırlı (aşan iz alınmaz, sayılır); 600 izde değerlendirme adımı yaklaşık 50 ms | `tests/test_adsb.py::test_tracker_derives_velocity_prunes_and_limits` | Sınıra ulaşıldığında gerçek yeni izler de alınmaz (sayaç doğrulama raporunda görünür) |
+| G8-4 | D | Alıcı veya ağ kesintisi; ekranda eski trafiğin güncel sanılması | 10 sn veri gelmezse en üst öncelikli **GÖZETİM VERİSİ YOK** uyarısı ve kırmızı durum çubuğu; 12 sn güncellenmeyen iz son konum olarak gösterilir, taramadan çıkar; bağlantı kendiliğinden yeniden kurulur | `tests/test_adsb.py::test_sbs_source_reads_tcp_feed_records_it_and_reports_loss`, `tests/test_adsb.py::test_ops_engine_live_correlation_conflict_emergency_and_feed_loss` | — |
+| G8-5 | T, E | Yetkisiz kişinin kaynağı değiştirmesi (ör. kayıttan oynatmayı canlı veri gibi göstermesi) | Kaynak penceresi yalnızca `admin.users` / `security.manage`; değişiklik denetim kaydına ve bildirime gider; bilgisayar geneli ayar varsa uygulamadan değiştirilemez; kayıttan oynatmada durum çubuğunda "Kayıttan oynatma" ve kayıt saati sürekli görünür | `tests/test_adsb.py::test_traffic_config_roundtrip_validation_and_machine_lock`, `tests/test_gui.py::test_live_traffic_from_recording` | Kullanıcı ayar dosyasına işletim sisteminde yazabilen kişi kaynağı değiştirebilir; kurumda bilgisayar geneli ayar kullanılmalıdır (MIMARI bölüm 6) |
+| G8-6 | I | Kayıt dosyalarının dışarı çıkması | ADS-B yayını kamuya açıktır; kayıtlar kullanıcı veri klasöründedir, kayıt varsayılan olarak kapalıdır | — | Kurumun veri saklama politikasına göre kayıt klasörü düzenli temizlenmelidir |
 
 ## Genel: tedarik zinciri ve işletme
 

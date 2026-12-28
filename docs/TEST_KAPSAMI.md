@@ -1,6 +1,6 @@
 # GÖKVATAN — Test kapsamı raporu
 
-Sürüm 5.3 itibarıyla geçerlidir. Son elle ölçüm: 28.12.2026; güncel değerler her gönderimde otomatik testin
+Sürüm 5.4 itibarıyla geçerlidir. Son elle ölçüm: 28.12.2026 (5.4); güncel değerler her gönderimde otomatik testin
 özetinde ve `test-kapsami` iş çıktısındadır. Bu rapor, testlerin kodun ne kadarını
 çalıştırdığını ve çalıştırmadığı yerlerin neden kapsam dışı kaldığını gösterir. Gereksinimlerin testlere
 izlenmesi `docs/IZLENEBILIRLIK.md`, tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md` dosyasındadır.
@@ -26,28 +26,27 @@ izlenmesi `docs/IZLENEBILIRLIK.md`, tehditler ve karşı önlemler `docs/TEHDIT_
 
 | Grup | Dosya | Satır | Satır kapsamı | Dal | Dal kapsamı | Toplam |
 |---|---:|---:|---:|---:|---:|---:|
-| Havacılık hesapları (`avionics`) | 13 | 1360 | %94 | 450 | %85 | **%92** |
-| Merkezi sunucu (`cockpit_ai/server`) | 9 | 1619 | %90 | 444 | %80 | **%88** |
-| Erişim ve kayıt çekirdeği (`cockpit_ai`) | 16 | 2625 | %87 | 796 | %77 | **%85** |
-| Uygulama çekirdeği (`gokvatan`) | 12 | 2192 | %87 | 622 | %74 | **%84** |
-| Arayüz ve etkileşimli araçlar (Tkinter) | 20 | 6715 | %65 | 1660 | %43 | **%60** |
-| Arayüz dışındaki tüm kod | 50 | 7796 | %89 | 2312 | %78 | **%86** |
+| Havacılık hesapları (`avionics`) | 14 | 1647 | %94 | 546 | %86 | **%92** |
+| Merkezi sunucu (`cockpit_ai/server`) | 9 | 1619 | %89 | 444 | %78 | **%87** |
+| Erişim ve kayıt çekirdeği (`cockpit_ai`) | 16 | 2632 | %87 | 796 | %77 | **%85** |
+| Uygulama çekirdeği (`gokvatan`) | 14 | 2998 | %88 | 864 | %77 | **%85** |
+| Arayüz ve etkileşimli araçlar (Tkinter) | 21 | 7068 | %67 | 1788 | %47 | **%63** |
+| Arayüz dışındaki tüm kod | 53 | 8896 | %89 | 2650 | %79 | **%87** |
 
-Tüm kod (arayüz dahil): **%75**.
+Tüm kod (arayüz dahil): **%76**.
 
 ### Modüller (arayüz dışı, en düşükten)
 
 | Modül | Satır | Dal | Toplam |
 |---|---:|---:|---:|
-| `cockpit_ai/__init__.py` | 13 | 4 | %35 |
+| `cockpit_ai/__init__.py` | 12 | 4 | %31 |
 | `gokvatan/intro.py` | 110 | 22 | %53 |
 | `cockpit_ai/engine.py` | 263 | 108 | %65 |
-| `cockpit_ai/paths.py` | 102 | 14 | %72 |
 | `cockpit_ai/server/cli.py` | 187 | 58 | %72 |
-| `gokvatan/config.py` | 62 | 12 | %73 |
+| `gokvatan/config.py` | 63 | 12 | %73 |
+| `cockpit_ai/paths.py` | 110 | 14 | %73 |
 | `cockpit_ai/server/__init__.py` | 44 | 2 | %74 |
 | `gokvatan/models.py` | 177 | 40 | %75 |
-| `gokvatan/ops.py` | 201 | 60 | %76 |
 | `cockpit_ai/comms.py` | 43 | 16 | %80 |
 | `gokvatan/printing.py` | 182 | 54 | %80 |
 | `gokvatan/reporting.py` | 165 | 32 | %80 |
@@ -56,9 +55,12 @@ Tüm kod (arayüz dahil): **%75**.
 | `cockpit_ai/server/limits.py` | 101 | 28 | %83 |
 | `avionics/weather.py` | 189 | 88 | %84 |
 | `cockpit_ai/notify.py` | 376 | 130 | %84 |
+| `gokvatan/ops.py` | 388 | 140 | %84 |
 | `cockpit_ai/server/rules.py` | 39 | 12 | %84 |
+| `gokvatan/traffic.py` | 404 | 108 | %85 |
 | `cockpit_ai/bridge.py` | 203 | 48 | %86 |
 | `cockpit_ai/policy.py` | 133 | 40 | %86 |
+| `cockpit_ai/server/db.py` | 316 | 82 | %88 |
 | `avionics/geo.py` | 109 | 28 | %89 |
 | `gokvatan/mapdata.py` | 19 | 0 | %89 |
 | `cockpit_ai/firewall.py` | 113 | 30 | %90 |
@@ -74,18 +76,18 @@ Tüm kod (arayüz dahil): **%75**.
 | `avionics/fatigue.py` | 97 | 30 | %91 |
 | `avionics/health.py` | 95 | 34 | %91 |
 | `gokvatan/handover.py` | 195 | 44 | %92 |
-| `cockpit_ai/store.py` | 405 | 86 | %92 |
 | `avionics/conflict.py` | 103 | 36 | %93 |
-| `cockpit_ai/server/db.py` | 316 | 82 | %93 |
+| `cockpit_ai/store.py` | 405 | 86 | %93 |
 | `cockpit_ai/audit.py` | 47 | 10 | %93 |
 | `avionics/fuel.py` | 153 | 34 | %93 |
+| `avionics/adsb.py` | 288 | 96 | %94 |
 | `avionics/sim.py` | 159 | 36 | %95 |
+| `avionics/birdstrike.py` | 79 | 40 | %95 |
+| `gokvatan/surveillance_check.py` | 214 | 54 | %95 |
 | `gokvatan/passenger.py` | 48 | 18 | %95 |
 | `avionics/routing.py` | 173 | 60 | %96 |
-| `avionics/birdstrike.py` | 79 | 40 | %97 |
 | `avionics/diversion.py` | 68 | 22 | %97 |
 | `avionics/airports.py` | 60 | 18 | %97 |
-| `avionics/__init__.py` | 1 | 0 | %100 |
 | `cockpit_ai/integrity.py` | 71 | 22 | %100 |
 | `cockpit_ai/permissions.py` | 26 | 4 | %100 |
 | `gokvatan/__init__.py` | 1 | 0 | %100 |
@@ -144,8 +146,20 @@ Kapsam incelemesinde test edilmediği görülen güvenlik yolları için:
 - `tests/test_backup.py::test_cli_administration_commands`: sunucu komut satırı (istasyon, ilk yönetici, doğrulama,
   durum, yedek, geri yükleme).
 - `tests/test_cockpit_ai.py::test_bridge_rejects_bad_input`: köprünün gövde sınırı ve hatalı istek yanıtları.
-- `tests/test_gui.py` (5 test): arayüz duman testleri, otomatik testte sanal ekranda; 5.3.1 ile bağlantı dönüşünde
-  sayfa yenileme, küçük ekranda konsol düğmeleri ve harita veri bloklarının çakışmaması da sınanır.
+- `tests/test_gui.py` (6 test): arayüz duman testleri, otomatik testte sanal ekranda; 5.3.1 ile bağlantı dönüşünde
+  sayfa yenileme, küçük ekranda konsol düğmeleri ve harita veri bloklarının çakışmaması, 5.4 ile kayıttan
+  oynatılan gözetim verisi de sınanır.
+- 5.4: `tests/test_adsb.py` (18 test fonksiyonu, parametreli durumlarla 23 test): ADS-B ayrıştırma, iz birleştirme,
+  yerel TCP / HTTP sunucusuyla alıcı bağlantısı ve kesinti, kayıt ve oynatma, operasyon motorunun canlı izlerle
+  uyarıları, kayıt doğrulama aracı. Gerçek alıcı yerine yerel sunucular ve kayıtlar kullanılır.
+
+5.4 çalışmasında arayüz testlerinde **aralıklı bir zaman aşımı** bulundu (5.3.1'de de vardı; kapsam ölçümü
+altında iki çalıştırmadan birinde): önceki testlerin Tk nesneleri, testin aynı süreçteki sunucu iş parçacığında
+çöp toplanınca her değişken ana döngüyü bekletiyor, girişteki bir sunucu isteği istemcinin 4 sn sınırını aşıyor
+ve istemci kendini çevrimdışı sayıyordu. Arayüz testlerinde otomatik çöp toplama kapatıldı (test sonunda ana iş
+parçacığında toplanır) ve kapanan pencerenin bekleyen `after` işleri iptal edilir. Sonrasında kapsam ölçümüyle
+art arda üç çalıştırma geçti (her biri 218 yerine 41 sn). Uygulamada tek ana pencere ve sürekli çalışan ana
+döngü olduğundan bu durum yalnızca testlerde ortaya çıkar.
 
 Kapsam ölçümü bir de **ortam varsayımı** ortaya çıkardı: `test_tamper_signs_reach_the_audit_log`, testin
 izleyicisiz çalıştığını varsayıyordu. Ölçüm aracı izleyici olarak bağlanınca istemci denetimi bunu doğru biçimde

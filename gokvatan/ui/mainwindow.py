@@ -25,14 +25,14 @@ from cockpit_ai.policy import SecurityPolicy, this_station
 from cockpit_ai.sessions import SessionRegistry
 from cockpit_ai.ui import AssistantPanel, CockpitAIWindow, CockpitLogin, LockOverlay, PinChangeDialog
 
-from .. import __version__, notam
+from .. import __version__, notam, traffic
 from .. import printing as gprint
 from ..config import CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, ZONES, dirs, type_code
 from ..models import Flight, describe_record
-from ..ops import OpsEngine
+from ..ops import EMERG_TAG, OpsEngine
 from ..reporting import FlightReport, open_file
 from ..sound import AlertTone
-from . import dialogs, safety, station
+from . import dialogs, safety, station, trafficsrc
 from . import intro as uintro
 from . import printing as uprint
 from . import theme as T
@@ -46,7 +46,8 @@ BADGE_S = 10                # bildirim sayacı yenileme
 SMS_CHECK_S = 900           # süresi geçen emniyet faaliyeti denetimi
 NOTAM_SYNC_S = 60           # NOTAM gelen klasörü + harita / divert yansıması
 PRINTER_SCAN_S = 600        # yazıcı listesinin yenilenmesi
-ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace"}
+ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace",
+                "EMERG": "emergency"}
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,8 @@ class MainWindow:
         except tk.TclError:
             pass
         self.ops = OpsEngine()
+        self._traffic_problem = ""
+        self._apply_traffic(traffic.load_config())
         self.report = FlightReport()
         self.toasts: Optional[uprint.ToastStack] = None
         self.printers: list = []
@@ -256,6 +259,7 @@ class MainWindow:
             if self.session_id:
                 self.sessions.close(self.session_id, "app_close")
                 self.session_id = None
+        self.ops.stop()
         self.root.destroy()
 
     def _activity(self, _e=None) -> None:
@@ -466,6 +470,8 @@ class MainWindow:
         m.add_separator()
         if a.can("admin.users") or a.can("security.manage"):
             m.add_command(label="İstasyon ve sunucu bağlantısı…", command=self._station_settings)
+            if radar:
+                m.add_command(label="Trafik kaynağı…", command=self._traffic_settings)
             m.add_command(label="Açılış animasyonu…", command=lambda: uintro.IntroSettingsDialog(self))
             m.add_separator()
         m.add_command(label="PIN değiştir…", command=lambda: PinChangeDialog(self.root, self.store, a.staff_id))
@@ -682,11 +688,29 @@ class MainWindow:
             lbl = ttk.Label(bar, text="", style="Status.TLabel", font=T.FONTS["mono_s"])
             lbl.pack(side="right")
             self.sb[key] = lbl
-        self.sb["src"].configure(text=f"Trafik kaynağı: simülasyon ×{self.ops.sim.time_scale:.0f}")
+        self._refresh_src()
+
+    def _refresh_src(self) -> None:
+        ok, text = self.ops.source_status()
+        if self._traffic_problem and not self.ops.is_live:
+            ok, text = False, f"{text}  ·  {self._traffic_problem}"
+        self.sb["src"].configure(text=text, style="Status.TLabel" if ok else "StatusBad.TLabel")
 
     # ------------------------------------------------------------ seçim
-    def _sel_flight(self) -> Optional[Flight]:
-        return self.ops.data.get(self.selected) if self.selected else None
+    def _sel_flight(self):
+        """Seçili iz: simülasyonda uçuş planı (Flight), canlı kaynakta gözetim izi (ops.LiveFlight)."""
+        return self.ops.get(self.selected) if self.selected else None
+
+    def _sel_plan(self, quiet: bool = False) -> Optional[Flight]:
+        """Seçili izin uçuş planı. Planla eşleşmeyen gözetim izinde None (ve bilgi mesajı)."""
+        f = self._sel_flight()
+        if f is None or not getattr(f, "live", False):
+            return f
+        if f.plan is None and not quiet:
+            mb.showinfo("Uçuş planı yok", f"{f.ident} (ICAO {f.icao}) gözetim verisinden gelen bir iz; çağrı işareti "
+                                          "kayıtlı bir uçuş planıyla eşleşmedi. Plan işlemleri için önce uçuş planı "
+                                          "oluşturun.", parent=self.root)
+        return f.plan
 
     def select(self, ident: Optional[str]) -> None:
         self.selected = ident
@@ -712,7 +736,7 @@ class MainWindow:
         s = self.alerts_tv.selection()
         if s:
             a = self.ops.alerts.get(s[0])
-            if a:
+            if a and self.ops.get(a.ident.split("/")[0]) is not None:
                 ident = a.ident.split("/")[0]
                 self.select(ident)
                 f = self._sel_flight()
@@ -745,16 +769,19 @@ class MainWindow:
         self._refresh_tree()
 
     def _context_menu(self, ident: str, x: int, y: int) -> None:
-        f = self.ops.data.get(ident)
+        f = self.ops.get(ident)
         if not f:
             return
-        manage = "normal" if self.actor.can("flights.manage") else "disabled"
+        has_plan = not getattr(f, "live", False) or f.plan is not None
+        manage = "normal" if self.actor.can("flights.manage") and has_plan else "disabled"
         m = tk.Menu(self.root, tearoff=False)
-        m.add_command(label=f"{f.ident}  {f.callsign}", state="disabled")
+        m.add_command(label=f"{f.ident}  {f.callsign}" + (f"  ICAO {f.icao}" if getattr(f, "live", False) else ""),
+                      state="disabled")
         m.add_separator()
         m.add_command(label="Ortala", command=self._center_selected)
         m.add_command(label="Planı düzenle…", command=self._edit_selected, state=manage)
-        m.add_command(label="Operasyon kaydı…", command=self._open_operations)
+        m.add_command(label="Operasyon kaydı…", command=self._open_operations,
+                      state="normal" if has_plan else "disabled")
         m.add_command(label="Rapor oluştur", command=self._report_selected, state=manage)
         if self.actor.can("safety.view"):
             m.add_separator()
@@ -777,15 +804,15 @@ class MainWindow:
             dialogs.FlightPlanDialog(self, None, on_saved=lambda f: (self.on_data_changed(), self.select(f.ident)))
 
     def _edit_selected(self) -> None:
-        f = self._sel_flight()
-        if not f:
+        if not self._sel_flight():
             mb.showinfo("Uçuş seçilmedi", "Önce trafik listesinden veya haritadan bir uçuş seçin.", parent=self.root)
             return
-        if self.require("flights.manage"):
+        f = self._sel_plan()
+        if f and self.require("flights.manage"):
             dialogs.FlightPlanDialog(self, f, on_saved=lambda _f: self.on_data_changed())
 
     def _delete_selected(self) -> None:
-        f = self._sel_flight()
+        f = self._sel_plan() if self._sel_flight() else None
         if not f or not self.require("flights.manage"):
             return
         if not mb.askyesno("Uçuşu kaldır", f"{f.ident} ({f.callsign}) kaldırılsın mı?\n\n"
@@ -802,11 +829,11 @@ class MainWindow:
         self.on_data_changed()
 
     def _report_selected(self) -> None:
-        f = self._sel_flight()
-        if not f:
+        if not self._sel_flight():
             mb.showinfo("Uçuş seçilmedi", "Rapor için bir uçuş seçin.", parent=self.root)
             return
-        if self.require("flights.manage"):
+        f = self._sel_plan()
+        if f and self.require("flights.manage"):
             self.make_report(f, None)
 
     def make_report(self, f: Flight, operation: Optional[dict], auto_print: Optional[bool] = None, parent=None,
@@ -816,7 +843,8 @@ class MainWindow:
         parent = parent or self.root
         try:
             p = self.report.make(f, self.ops.data.get_model(f.model), self.ops.data.company, operation,
-                                 self.ops.sim.state.get(f.ident), operator=f"{self.actor_id} {self.actor.full_name}")
+                                 None if self.ops.is_live else self.ops.sim.state.get(f.ident),
+                                 operator=f"{self.actor_id} {self.actor.full_name}")
         except Exception as ex:
             self.ops.oplog.write(f.ident, "RAPOR_HATASI", {"error": str(ex)})
             mb.showerror("Rapor oluşturulamadı", str(ex), parent=parent)
@@ -893,7 +921,7 @@ class MainWindow:
             pass
 
     def _open_operations(self) -> None:
-        dialogs.OperationsWindow(self, self._sel_flight())
+        dialogs.OperationsWindow(self, self._sel_plan(quiet=True))
 
     def _open_safety(self, tab: str, flight: Optional[Flight] = None) -> None:
         """Emniyet merkezi modülünü ilgili sekmede açar."""
@@ -912,7 +940,7 @@ class MainWindow:
     def _new_comms(self) -> None:
         if self.require("comms.log"):
             from .records import CommsEntryDialog
-            f = self._sel_flight() if self.current == "console" else None
+            f = self._sel_plan(quiet=True) if self.current == "console" else None
 
             def saved():
                 page = self.pages.get("records")
@@ -934,7 +962,7 @@ class MainWindow:
             if new:
                 worst = new[0].level
                 if self.has_permission("radar.view"):
-                    self.tone.play("warning" if worst in ("RA", "LOSS", "MAYDAY_FUEL") else "caution")
+                    self.tone.play("warning" if worst in ("RA", "LOSS", "MAYDAY_FUEL", "EMERG", "FEED") else "caution")
                 self.ops.oplog.write(new[0].ident, "UYARI", {"level": worst, "text": new[0].text})
                 self._notify_alerts(new)
             if self.scope is not None and self.current == "console":
@@ -984,14 +1012,20 @@ class MainWindow:
         return False
 
     def _notify_alerts(self, alerts) -> None:
-        flights = {f.ident: f for f in self.ops.data.flights}
+        flights = {f.ident: f for f in self.ops.traffic()}
+
+        def line(f) -> str:
+            if getattr(f, "live", False):
+                plan = f"{f.model} {f.origin}–{f.dest}" if f.plan else "uçuş planı yok"
+                return (f"İz       : {f.ident} {f.callsign} ICAO {f.icao} SSR {f.squawk or '—'} ({plan}), "
+                        f"FL{f.altitude // 100:03d}, {T.dms(f.lat, 'NS')} {T.dms(f.lon, 'EW')} (ADS-B)")
+            return f"Uçuş     : {f.ident} {f.callsign} ({f.model}) {f.origin}–{f.dest}, FL{f.altitude // 100:03d}"
         for a in alerts:
             cat = ALERT_NOTIFY.get(a.level)
             if not cat:
                 continue
             idents = a.ident.split("/")
-            info = "\n".join(f"Uçuş     : {f.ident} {f.callsign} ({f.model}) {f.origin}–{f.dest}, FL{f.altitude // 100:03d}"
-                              for f in (flights.get(i) for i in idents) if f)
+            info = "\n".join(line(f) for f in (flights.get(i) for i in idents) if f)
             notify.post(cat, f"{a.ident}:{a.level}", f"{a.ident} {a.title}",
                         f"Uyarı    : {a.title}\nAyrıntı  : {a.text}\n{info}\nKaynak   : operasyon konsolu ({self.station})",
                         a.ident, self.actor_id or "system")
@@ -1077,9 +1111,43 @@ class MainWindow:
             if self.session_id:
                 self.sessions.close(self.session_id, "app_close")
                 self.session_id = None
+            self.ops.stop()
             self.root.destroy()
 
         station.StationDialog(self.root, self.actor_id, on_saved=saved)
+
+    # ------------------------------------------------------------ trafik kaynağı
+    def _apply_traffic(self, cfg: dict) -> str:
+        """Trafik kaynağını ayara göre değiştirir. Sorun varsa simülasyonda kalır ve sorunu döner."""
+        problem = ""
+        if cfg.get("invalid"):
+            problem = f"Bilgisayar geneli trafik ayarı okunamadı ({cfg.get('managed_file')}); simülasyon kullanılıyor."
+            src = None
+        else:
+            err = traffic.validate(cfg)
+            if err:
+                problem = f"Trafik kaynağı ayarı geçersiz: {err} Simülasyon kullanılıyor."
+                src = None
+            else:
+                src = traffic.make_source(cfg)
+        self.ops.set_source(src)
+        self._traffic_problem = problem
+        actor = getattr(self, "actor", None)
+        if actor is not None:          # kişinin yaptığı değişiklik (açılışta ayarın okunması kayda yazılmaz)
+            self.ops.oplog.write("GÖZETİM", "TRAFIK_KAYNAGI", {
+                "source": src.kind if src is not None else "sim",
+                "target": src.describe() if src is not None else "", "operator": actor.staff_id})
+        if getattr(self, "scope", None) is not None and self.tv is not None:
+            self.tv.delete(*self.tv.get_children())
+            self.select(None)
+            self.scope.draw_dynamic()
+            self._refresh_status()
+        return problem
+
+    def _traffic_settings(self) -> None:
+        if not (self.actor.can("admin.users") or self.actor.can("security.manage")):
+            return self.require("security.manage")
+        trafficsrc.TrafficSourceDialog(self.root, self.actor_id, self._apply_traffic)
 
     def _badges(self) -> None:
         now = time.time()
@@ -1116,19 +1184,29 @@ class MainWindow:
     def _refresh_tree(self) -> None:
         tv = self.tv
         flt = self.scope.filter
-        shown = [f for f in self.ops.data.flights if flt == "all" or f.kind == flt]
+        shown = [f for f in self.ops.traffic() if flt == "all" or f.kind == flt]
+        if self.ops.is_live:
+            shown.sort(key=lambda f: (f.plan is None, f.ident))
         ids = {f.ident for f in shown}
         for iid in set(tv.get_children()) - ids:
             tv.delete(iid)
         for i, f in enumerate(shown):
-            st = self.ops.sim.state.get(f.ident)
+            st = self.ops.state(f.ident)
             alt = st.alt if st else f.altitude
             gs = st.gs_kt if st and st.gs_kt else 0
             phase = STATUS_TEXT.get(f.status) if f.status != "ACTIVE" else (PHASE_TEXT.get(st.phase, st.phase) if st else "—")
-            vals = (f.ident, type_code(f.model), f"{f.origin}-{f.dest}", f"{int(alt) // 100:03d}",
-                    f"{gs:.0f}" if gs else "—", phase)
+            if getattr(f, "live", False):
+                typ = type_code(f.model) if f.model else (f.category or "—")
+                rt = f"{f.origin}-{f.dest}" if f.plan else (f"A{f.squawk}" if f.squawk else "—")
+                fl = f"{int(alt) // 100:03d}" if f.alt_known else "—"
+                if f.coasting:
+                    phase = f"Son konum {min(f.pos_age, 999):.0f} sn"
+            else:
+                typ, rt, fl = type_code(f.model), f"{f.origin}-{f.dest}", f"{int(alt) // 100:03d}"
+            vals = (f.ident, typ, rt, fl, f"{gs:.0f}" if gs else "—", phase)
             lv = self.ops.worst_level(f.ident)
-            tags = (lv,) if lv else (("dim",) if (st and st.phase == "LANDED") or f.status != "ACTIVE" else ())
+            dim = (st and st.phase in ("LANDED", "GROUND")) or f.status != "ACTIVE" or getattr(f, "coasting", False)
+            tags = (lv,) if lv else (("dim",) if dim else ())
             if tv.exists(f.ident):
                 tv.item(f.ident, values=vals, tags=tags)
                 if tv.index(f.ident) != i:
@@ -1136,7 +1214,11 @@ class MainWindow:
             else:
                 tv.insert("", i, iid=f.ident, values=vals, tags=tags)
         n_alert = sum(1 for f in shown if self.ops.worst_level(f.ident))
-        self.lbl_count.configure(text=f"{len(shown)} iz" + (f"  ·  {n_alert} uyarılı" if n_alert else ""))
+        extra = ""
+        if self.ops.is_live:
+            n_plan = sum(1 for f in shown if f.plan is not None)
+            extra = f"  ·  {n_plan} planlı"
+        self.lbl_count.configure(text=f"{len(shown)} iz{extra}" + (f"  ·  {n_alert} uyarılı" if n_alert else ""))
 
     def _update_details(self) -> None:
         if not self.det:
@@ -1149,12 +1231,14 @@ class MainWindow:
             for b in (self.btn_edit, self.btn_ops, self.btn_rpt, self.btn_emg):
                 b.state(["disabled"])
             return
-        if self.actor.can("flights.manage"):
-            self.btn_edit.state(["!disabled"])
-            self.btn_rpt.state(["!disabled"])
-        self.btn_ops.state(["!disabled"])
-        if self.actor.can("safety.view"):
-            self.btn_emg.state(["!disabled"])
+        live = getattr(f, "live", False)
+        has_plan = not live or f.plan is not None
+        for b, ok in ((self.btn_edit, self.actor.can("flights.manage") and has_plan),
+                      (self.btn_rpt, self.actor.can("flights.manage") and has_plan),
+                      (self.btn_ops, has_plan), (self.btn_emg, self.actor.can("safety.view"))):
+            b.state(["!disabled"] if ok else ["disabled"])
+        if live:
+            return self._update_details_live(f)
         ops = self.ops
         st = ops.sim.state.get(f.ident)
         fs = ops.fuel_status.get(f.ident)
@@ -1190,6 +1274,39 @@ class MainWindow:
             put("tr", f"{adv.level}  {other}  {adv.range_nm:.1f} NM  {adv.t_cpa_s:.0f} sn", T.LEVEL_COLORS.get(adv.level, T.TEXT))
         else:
             put("tr", "Çatışma yok", T.OK)
+        zw = ops.zone_warn.get(f.ident)
+        put("as", zw or "Temiz", T.CAUTION if zw else T.OK)
+
+    def _update_details_live(self, f) -> None:
+        """Gözetim izi: değerler alıcıdan; plan varsa kimlik, tip ve rota plandan. Yakıt bilinmez."""
+        d, ops = self.det, self.ops
+
+        def put(key, text, color=T.TEXT):
+            d[key].configure(text=text, foreground=color)
+        put("cs", f"{f.callsign or '—'}  ({f.ident})   ICAO {f.icao}")
+        put("ac", f"{type_code(f.model)}  {f.model}" if f.model else
+            (f"Kategori {f.category}   (planı yok)" if f.category else "Tip bilinmiyor   (planı yok)"))
+        put("rt", f"{f.origin} → {f.dest}   {CATEGORIES.get(f.kind, f.kind)}" if f.plan else
+            "Uçuş planıyla eşleşmedi", T.TEXT if f.plan else T.CAUTION)
+        sq = f"SSR {f.squawk}" if f.squawk else "SSR —"
+        if f.emergency:
+            put("st", f"{sq}   ACİL ({EMERG_TAG.get(f.emergency, 'EMRG')})", T.WARNING)
+        else:
+            put("st", f"{sq}   {PHASE_TEXT.get(f.phase, f.phase)}")
+        put("lv", f"FL{int(f.alt) // 100:03d}   {f.alt:,.0f} ft".replace(",", ".") if f.alt_known else "—")
+        put("spd", f"{f.gs_kt:.0f} kt   {f.track:03.0f}°   {f.vs_fpm:+,.0f} ft/dk".replace(",", "."))
+        age = f"son konum {f.pos_age:.0f} sn önce"
+        put("eta", age, T.CAUTION if f.coasting else T.MUTED)
+        put("fuel", "Gözetim verisinde yok", T.MUTED)
+        put("fs", "—", T.MUTED)
+        adv = next((a for a in sorted(ops.advisories, key=lambda a: ("LOSS", "RA", "TA", "PROXIMATE").index(a.level))
+                    if f.ident in (a.a, a.b)), None)
+        if adv:
+            other = adv.b if adv.a == f.ident else adv.a
+            put("tr", f"STCA {adv.level}  {other}  {adv.range_nm:.1f} NM  {adv.t_cpa_s:.0f} sn",
+                T.LEVEL_COLORS.get(adv.level, T.TEXT))
+        else:
+            put("tr", "Son konum: tarama dışı" if f.coasting else "Çatışma yok", T.CAUTION if f.coasting else T.OK)
         zw = ops.zone_warn.get(f.ident)
         put("as", zw or "Temiz", T.CAUTION if zw else T.OK)
 
@@ -1229,8 +1346,10 @@ class MainWindow:
         sb["zones"].configure(text=f"Kısıtlı saha: {act} aktif / {len(ZONES)}" + (f"  (NOTAM {nt})" if nt else ""))
         n = len(self.ops.alerts)
         worst = self.ops.sorted_alerts()[0].level if n else None
-        style = "StatusOk.TLabel" if not n else ("StatusBad.TLabel" if worst in ("RA", "LOSS", "MAYDAY_FUEL") else "StatusWarn.TLabel")
+        style = "StatusOk.TLabel" if not n else ("StatusBad.TLabel" if worst in ("RA", "LOSS", "MAYDAY_FUEL", "EMERG", "FEED")
+                                                 else "StatusWarn.TLabel")
         sb["alerts"].configure(text=f"Uyarı: {n}" if n else "Uyarı yok", style=style)
+        self._refresh_src()
 
     def _on_cursor(self, lat, lon) -> None:
         if lat is None:

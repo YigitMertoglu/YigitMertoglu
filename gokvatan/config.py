@@ -85,6 +85,7 @@ PHASE_TEXT = {
     "CRUISE": "Seyir",
     "DESCENT": "Alçalma",
     "LANDED": "İndi",
+    "GROUND": "Yerde",
 }
 
 # Hava aracı tip kısaltmaları (ICAO Doc 8643; resmi kodu olmayan yerli platformlar için kurum içi kısaltma)

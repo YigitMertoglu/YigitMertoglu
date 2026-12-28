@@ -223,7 +223,7 @@ class DivertTool(_Tool):
     def __init__(self, parent, app, flight=None):
         super().__init__(parent, app)
         f = self.form()
-        ids = [x.ident for x in self.ops.data.flights]
+        ids = [x.ident for x in self.ops.traffic()]
         self.flight = self.field(f, 0, 0, "Uçuş", self.combo(f, ids, flight.ident if flight else (ids[0] if ids else ""), 12))
         self.kind = self.field(f, 0, 2, "Acil durum", self.combo(f, list(avdiv.URGENCY), "Motor arızası", 26))
         self.mil = tk.BooleanVar(value=True)
@@ -244,14 +244,14 @@ class DivertTool(_Tool):
             self.after(50, self.run)
 
     def run(self) -> None:
-        f = self.ops.data.get(self.flight.get())
+        f = self.ops.get(self.flight.get())
         if not f:
             return
         m = self.ops.data.get_model(f.model)
-        st = self.ops.sim.state.get(f.ident)
+        st = self.ops.state(f.ident)
         req = avair.required_runway_m(m.mtype if m else "", f.kind)
         gs = st.gs_kt if st and st.gs_kt else (m.speed_kt if m else 300)
-        fob = st.fob_kg if st else None
+        fob = getattr(st, "fob_kg", None)            # gözetim verisinde yakıt yoktur
         perf = avfuel.AircraftPerf.from_model(m) if m else None
         metars = {i: avwx.parse_metar(r) for i, r in self.ops.metar_cache.items() if r}
         self._opts = avdiv.advise((f.lat, f.lon), gs, req, self.kind.get(), fob, m.fuel_kgh if m else None,
@@ -277,9 +277,14 @@ class DivertTool(_Tool):
 
     def apply(self) -> None:
         sel = self.tv.selection()
-        f = self.ops.data.get(self.flight.get())
-        if not sel or not f:
+        track = self.ops.get(self.flight.get())
+        if not sel or not track:
             mb.showwarning("Seçim yok", "Listeden bir alternatif meydan seçin.", parent=self)
+            return
+        f = track.plan if getattr(track, "live", False) else track
+        if f is None:
+            mb.showinfo("Uçuş planı yok", f"{track.ident} için kayıtlı uçuş planı yok; alternatif listesi bilgi "
+                                          "amaçlıdır. Divert kaydı için önce uçuş planı oluşturun.", parent=self)
             return
         if not self.app.require("flights.manage"):
             return
@@ -288,7 +293,7 @@ class DivertTool(_Tool):
                            f"Mesafe {o.distance_nm:.0f} NM, tahmini {o.eta_min:.0f} dk.\n\nUygulansın mı?", parent=self):
             return
         old = f.dest
-        f.route = [(round(f.lat, 4), round(f.lon, 4)), (o.airport.lat, o.airport.lon)]
+        f.route = [(round(track.lat, 4), round(track.lon, 4)), (o.airport.lat, o.airport.lon)]
         f.dest = o.airport.iata
         f.incident = f"DIVERT {old}→{o.airport.iata}: {self.kind.get()}"
         self.ops.sim.reset(f.ident)
@@ -322,9 +327,11 @@ class TrafficTool(_Tool):
     def refresh(self) -> None:
         adv = self.ops.advisories
         self.tv.delete(*self.tv.get_children())
+        live = self.ops.is_live                # gözetim verisinde hava aracının TCAS tavsiyesi bilinmez
         for a in adv:
             self.tv.insert("", "end", values=(a.level, a.a, a.b, f"{a.range_nm:.1f}", f"{a.t_cpa_s:.0f}", f"{a.hmd_nm:.1f}",
-                                              f"{a.vsep_cpa_ft:+.0f}", a.action_a or "", a.action_b or ""), tags=(a.level,))
+                                              f"{a.vsep_cpa_ft:+.0f}", "—" if live else a.action_a or "",
+                                              "—" if live else a.action_b or ""), tags=(a.level,))
         n_ra = sum(1 for a in adv if a.level in ("RA", "LOSS"))
         self.summary.configure(text=f"{len(adv)} trafik bilgisi, {n_ra} RA / ayrım kaybı" if adv else "Çatışma yok",
                                foreground=T.WARNING if n_ra else (T.CAUTION if adv else T.OK))
@@ -347,7 +354,7 @@ class BirdTool(_Tool):
 
     def refresh(self) -> None:
         self.tv.delete(*self.tv.get_children())
-        for f in self.ops.data.flights:
+        for f in self.ops.traffic():
             r = avbird.point_risk((f.lat, f.lon), f.altitude, BIRD_ROUTES)
             self.tv.insert("", "end", values=(f.ident, f"{f.altitude:,}", r.level, f"{r.score:.2f}", r.corridor or "—",
                                               f"{r.corridor_nm:.0f}", r.advice), tags=(r.level,))

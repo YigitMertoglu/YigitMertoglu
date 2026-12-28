@@ -168,3 +168,8 @@ Adımlar:
 - 28.12.2026 — 4.5 tamam: sürüm 5.3.0; CHANGELOG (güncelleme notuyla), PROJE_OZETI, README, MIMARI. 199 test
   (PostgreSQL ile 234; 3'ü arayüz testi). Zip: `GOKVATAN_v5.3.zip` (depoya eklenmedi). 4. aşama ve onaylanan
   4 aşamalı plan tamamlandı.
+- 28.12.2026 — 5.3.1: QC bulguları A-1, A-2 ve bağlantı dönüşünde sayfa yenileme giderildi.
+- 28.12.2026 — 5.4: kullanıcının seçimiyle "gerçek trafik verisi" (QC K-1 araçları). `avionics/adsb.py`,
+  `gokvatan/traffic.py`, `OpsEngine` canlı kipi, *Trafik kaynağı* penceresi, `gokvatan/surveillance_check.py`;
+  `tests/test_adsb.py` (23 test) ve 1 arayüz testi. Gerçek antenle deneme yapılamadı. Aday sonraki iş: kurumun
+  onaylı gözetim verisi (ASTERIX CAT021 / CAT062) — resmi şartname ve örnek veri gerektirir.

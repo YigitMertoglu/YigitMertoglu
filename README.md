@@ -1,4 +1,4 @@
-# GÖKVATAN v5.3.1 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.4 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
 
@@ -17,7 +17,9 @@ Docker, Linux / Windows hizmet ve istasyon kurulum betikleri, sunucu durumu ekra
 Windows ve Docker üzerinde otomatik test eklenmiştir. v5.3 ile sertifikasyona hazırlık belgeleri yazılmıştır:
 mimari (`docs/MIMARI.md`), tehdit modeli (`docs/TEHDIT_MODELI.md`), gereksinim izlenebilirliği
 (`docs/IZLENEBILIRLIK.md`) ve test kapsamı (`docs/TEST_KAPSAMI.md`). v5.3.1 kalite kontrol bulgularını
-giderir (bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, harita veri bloklarının çakışması). Sürümler arası değişiklikler için
+giderir (bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, harita veri bloklarının çakışması).
+v5.4 ile harita **gerçek trafiği** de gösterebilir: ADS-B alıcısı (SBS-1 / aircraft.json), kayıt ve kayıttan
+oynatma, STCA, acil durum kodu ve veri kesintisi uyarıları, kayıt doğrulama aracı. Sürümler arası değişiklikler için
 `CHANGELOG.md`, projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
@@ -308,7 +310,7 @@ Arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre ta
   veri bloğunun üstünde etiketlenir. Tekerlek ile yakınlaştırma, sürükleyerek kaydırma, sağ tık ile işlem menüsü.
   Kurulumla gelen **SIM-01 / SIM-02** uçuşları aynı seviyede karşılıklı uçan bir TCAS eğitim senaryosudur.
 - **Aktif uyarılar** ve **operasyon kaydı** sekmeleri; yeni uyarıda kısa uyarı tonu (Görünüm menüsünden kapatılabilir).
-- **Durum çubuğu**: trafik kaynağı, METAR ve yüksek irtifa rüzgarı veri durumu, aktif saha sayısı, imleç koordinatı, menzil.
+- **Durum çubuğu**: trafik kaynağı (simülasyon, alıcı veya kayıt; iz sayısı ve son verinin yaşı, veri kesilince kırmızı), METAR ve yüksek irtifa rüzgarı veri durumu, aktif saha sayısı, imleç koordinatı, menzil.
 - **Emniyet merkezi**: yakıt planı · METAR ve pist rüzgarı · acil durum / divert · trafik (STCA/TCAS) · kuş riski ·
   ekip FTL · motor durum izleme (bakım yetkisiyle).
 - **PDF rapor**: belge numaralı, her sayfada başlık/altbilgi ve sayfa numarası olan, siyah-beyaz yazıcıya uygun
@@ -316,6 +318,21 @@ Arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre ta
 - **Operasyon asistanı** örnek komutlar: `metar LTFM`, `yakıt A320 ESB IST karşı rüzgar 30`, `acil TK-1846 motor arızası`,
   `tcas`, `ftl 06:30 4 sektör 11 saat`, `motor TC-JRA`, `mel`, `rötar tazminatı`, `denetim`. Sayısal sonuçlar
   `avionics` ile deterministik hesaplanır; yerelde Ollama kuruluysa serbest sorular ona sorulur.
+
+### Gerçek trafik (ADS-B)
+
+Varsayılan kaynak dahili simülasyondur. *Dosya → Trafik kaynağı* (yönetici / siber güvenlik) ile kurum ağındaki
+bir ADS-B alıcısına (dump1090 / readsb: SBS-1 TCP 30003 veya aircraft.json) bağlanılır ya da bir kayıt oynatılır.
+
+- Çağrı işareti bir uçuş planıyla eşleşen iz plan kimliğiyle; eşleşmeyen iz ICAO adresi veya çağrı işaretiyle ve
+  veri bloğunda SSR koduyla (`A3341`) gösterilir. 12 sn güncellenmeyen iz `CST` (son konum) olarak soluklaşır.
+- Uyarılar: STCA ön uyarı / uyarı ve ayrım kaybı, saha ihlali, NOTAM, **ACİL DURUM** (7500 / 7600 / 7700) ve
+  **GÖZETİM VERİSİ YOK**.
+- Kayıt doğrulama: `python -m gokvatan.surveillance_check kayit.log --md rapor.md --csv uyarilar.csv`.
+- Alıcısız deneme: `python -m gokvatan.traffic --ornek-kayit ornek.log` (sentetik kayıt).
+
+Kurulum: `docs/ISTASYON_KURULUM.md` → "Gerçek trafik: ADS-B alıcısı". ADS-B kimlik doğrulamasızdır; gözetim
+görüntüsü karar desteğidir, kurumun onaylı gözetim sisteminin yerine geçmez.
 
 ## Localhost köprüsü (EFB / tablet entegrasyonu)
 
@@ -344,7 +361,9 @@ gokvatan_server.py   Merkezi sunucu giriş noktası
 gokvatan/            Uygulama paketi
   config.py          Dizinler, kategoriler, kısıtlı sahalar, başlangıç verileri
   models.py          Model / Flight / DataMgr / OperationLog
-  ops.py             Simülasyon + trafik / yakıt / saha izleme ve uyarılar (arayüzsüz, test edilebilir)
+  ops.py             Simülasyon / canlı iz + trafik / yakıt / saha izleme ve uyarılar (arayüzsüz, test edilebilir)
+  traffic.py         Trafik kaynağı: ADS-B alıcısı (SBS-1, aircraft.json), kayıt, kayıttan oynatma
+  surveillance_check.py  Gözetim kaydı doğrulama raporu (QC K-1)
   reporting.py       PDF uçuş operasyon raporu ve yazdırma
   passenger.py       SHY-YOLCU yolcu hakları hesaplayıcısı
   handover.py        Vardiya devir teslimi: durum özeti, PIN onayı, PDF tutanak
@@ -357,10 +376,11 @@ gokvatan/            Uygulama paketi
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
                      records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),
                      station (istasyon / sunucu bağlantısı), notifications (bildirimler), sms (emniyet
-                     yönetim sistemi), notam, printing (bildirim kutusu, yazıcı ayarları), dialogs, safety
+                     yönetim sistemi), notam, printing (bildirim kutusu, yazıcı ayarları), dialogs, safety,
+                     trafficsrc (trafik kaynağı)
 admin_app.py         Personel yönetimi giriş noktası
 cockpit_bridge.py    Localhost köprüsü giriş noktası
-avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane)
+avionics/            Arayüzden bağımsız havacılık hesap çekirdeği (yalnızca standart kütüphane; adsb: ADS-B ayrıştırma)
 cockpit_ai/          Veri deposu (store: yerel / merkezi sunucu, çevrimdışı kuyruk),
                      merkezi sunucu (server/: db = veritabanı katmanı, app = FastAPI uçları,
                      rules = yetki kuralları, cli = komut satırı),
@@ -388,7 +408,8 @@ uçuş/model/firma ayarları ve PDF raporlar uygulama klasöründe (yazılamıyo
 ## Veri kaynakları
 
 Natural Earth 1:10m (vektör harita, kamu malı, çevrimdışı) · Open-Meteo (yüksek irtifa rüzgarı, anahtarsız) · aviationweather.gov
-(METAR, anahtarsız). İnternet yoksa uygulama bu verileri atlayarak çalışmaya devam eder.
+(METAR, anahtarsız). İnternet yoksa uygulama bu verileri atlayarak çalışmaya devam eder. Gerçek trafik: kurum ağındaki
+ADS-B alıcısı (isteğe bağlı, internet gerekmez).
 
 ## Ekip
 

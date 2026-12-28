@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.4 | 28.12.2026 | Gerçek trafik: ADS-B alıcısı (SBS-1, aircraft.json), kayıt ve oynatma, STCA ve acil kod uyarıları, doğrulama aracı |
 | 5.3.1 | 28.12.2026 | QC düzeltmeleri: bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, çakışmasız harita etiketleri |
 | 5.3 | 28.12.2026 | Sertifikasyona hazırlık: mimari, tehdit modeli, izlenebilirlik, test kapsamı; iki güvenlik düzeltmesi |
 | 5.2 | 28.12.2026 | Kurulum ve işletme: Docker, hizmet ve istasyon kurulum betikleri, sunucu durumu, otomatik test |
@@ -21,6 +22,70 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 3.3 | — | Orijinal sürüm |
 
 ---
+
+## 5.4 — Gerçek trafik verisi (28.12.2026)
+
+Harita artık dahili simülasyonun yanında gerçek bir ADS-B alıcısından gelen trafiği gösterebilir. QC koşulu K-1
+("gerçek gözetim verisiyle doğrulama") için gereken araçlar bu sürümle hazırdır; koşulun kapanması gerçek bir
+alıcıdan alınmış kayıtla yapılacak karşılaştırmaya bağlıdır. Veritabanı şeması ve sunucu değişmedi; istemci
+güncellenir (istemci denetimi `enforce` kipindeyse yeni özet sunucuda onaylanır).
+
+### Yeni
+- **Trafik kaynağı** (*Dosya → Trafik kaynağı*, yönetici veya siber güvenlik sorumlusu): simülasyon,
+  ADS-B alıcısı (SBS-1 / BaseStation, TCP 30003), ADS-B alıcısı (aircraft.json, HTTP) veya kayıttan oynatma.
+  Değişiklik hemen uygulanır, denetim kaydına ve bildirime yazılır. Bilgisayar geneli `trafik.json` varsa
+  uygulamadan değiştirilemez. *Kaynağı sına* düğmesi kaydetmeden önce 4 saniye dinler ve sonucu söyler.
+- **Alıcı bağlantısı** (`gokvatan/traffic.py`): salt okunur; bağlantı koparsa 2–30 sn aralıkla yeniden
+  denenir. **Gelen veriyi kaydet** açıkken ham satırlar zaman damgasıyla `gozetim_kayitlari/` altına yazılır.
+- **Ayrıştırma ve iz birleştirme** (`avionics/adsb.py`, yalnızca standart kütüphane): SBS mesaj türleri 1–8 ve
+  aircraft.json (readsb ve eski dump1090 alanları); değer aralığı denetimi; ICAO adresi başına tek iz; fiziksel
+  olarak imkânsız konum sıçraması reddi; hızın konumdan türetilmesi; 12 sn güncellenmeyen iz **son konum**
+  (veri bloğunda `CST 20s`, kesik çerçeve), 60 sn sonra düşer; 3.000 iz sınırı.
+- **Plan eşleştirme**: hava aracının çağrı işareti bir uçuş planıyla eşleşirse iz planın kimliğini, tipini ve
+  rotasını alır (plan kaydı değişmez). Eşleşmeyen iz ICAO adresi veya çağrı işaretiyle listelenir, veri bloğunun
+  üçüncü satırında SSR kodu (`A7700`) görünür; plan işlemleri (düzenle, rapor, operasyon kaydı) kapalıdır.
+- **Uyarılar**: **STCA ÖN UYARI / STCA UYARI** ve ayrım kaybı (meydan çevresinde alçak irtifada bastırılır), saha
+  ihlali, NOTAM, **ACİL DURUM** (7500 yasa dışı müdahale, 7600 telsiz arızası, 7700 genel acil durum ve ADS-B acil
+  durum alanı; e-posta bildirimi "Acil durum" kategorisinde) ve **GÖZETİM VERİSİ YOK** (10 sn veri gelmezse, en
+  üst öncelik, kırmızı durum çubuğu). Gözetim verisinde yakıt ve hava aracının TCAS tavsiyesi bilinmediğinden
+  bunlar gösterilmez.
+- **Durum çubuğu** kaynağı, iz sayısını ve son verinin yaşını gösterir; kayıttan oynatmada kayıt saatini.
+- **Kayıt doğrulama aracı**: `python -m gokvatan.surveillance_check KAYIT --md rapor.md --csv uyarilar.csv`.
+  Veri niteliği (mesaj, iz, konum sıklığı, reddedilen konum, kesintiler), acil durum kodları ve verilen her
+  uyarı (başlangıç, süre, izler). Sentetik kayıt ayrıca işaretlenir.
+- **Örnek kayıt**: `python -m gokvatan.traffic --ornek-kayit ornek.log` alıcısız denemek için dahili uçuşlardan
+  sentetik SBS-1 kaydı üretir.
+- Emniyet araçları canlı izlerle çalışır: divert alternatifleri izin gerçek konumundan hesaplanır (planı olan
+  izde divert plana işlenir), kuş riski ve trafik tablosu canlı izleri kullanır.
+
+### Ölçümler
+- Değerlendirme adımı (500 ms'de bir): 100 izde 7 ms, 300 izde 22 ms, 600 izde 51 ms, 1.000 izde 103 ms
+  (Python 3.12, tek çekirdek).
+- Sentetik 2 dakikalık kayıt (15 iz, 4.140 satır) doğrulama aracında 0,25 sn'de işlenir.
+
+### Belgeler
+- `docs/ISTASYON_KURULUM.md`: "Gerçek trafik: ADS-B alıcısı" bölümü (alıcı ayarı, bağlantı denemesi,
+  bilgisayar geneli ayar, plan eşleştirme, doğrulama).
+- `docs/MIMARI.md` 4.6 gözetim verisi akışı; güven sınırı G8; yapılandırma ve bağımlılık tabloları.
+- `docs/TEHDIT_MODELI.md` G8 (ADS-B sahteciliği, bozuk girdi, iz seli, kesinti, yetkisiz kaynak değişikliği).
+- `docs/IZLENEBILIRLIK.md`: GZT-01 … GZT-08 ve ARY-07 (85 gereksinim).
+
+### Testler
+- `tests/test_adsb.py` (18 test fonksiyonu, 23 test durumu): ayrıştırma, iz birleştirme, yerel TCP sunucusuyla SBS akışı ve kesinti,
+  yerel HTTP sunucusuyla aircraft.json ve boyut sınırı, kayıt ve oynatma, ayar, operasyon motorunun canlı izlerle
+  eşleştirme / STCA / acil kod / kesinti uyarıları, doğrulama aracı.
+- `tests/test_gui.py::test_live_traffic_from_recording`: kayıttan oynatma arayüzde; tüm modüller canlı
+  kaynakla açılır; kaynak penceresinden simülasyona dönülür.
+- Arayüz testlerinde aralıklı zaman aşımı giderildi (5.3.1'de de vardı, kapsam ölçümü altında yaklaşık iki
+  çalıştırmada bir): önceki testlerin Tk nesneleri testin sunucu iş parçacığında çöp toplanınca girişteki bir
+  istek 4 sn sınırını aşıyordu. Arayüz testlerinde çöp toplama yalnızca test sonunda, ana iş parçacığında yapılır;
+  kapanan pencerenin bekleyen işleri iptal edilir. Uygulama davranışı değişmedi.
+
+### Sınırlar
+- Gerçek bir anten ve alıcıyla burada deneme yapılamadı; tüm testler yerel sunucular, sentetik ve elle kurulmuş
+  kayıtlarla yapıldı. K-1 için gerçek alıcı kaydı gerekir.
+- ADS-B kimlik doğrulamasızdır; tutarlı biçimde uydurulmuş sahte iz ayırt edilemez. Kurumun onaylı gözetim
+  verisi (ASTERIX CAT021 / CAT062) bu sürümde yoktur.
 
 ## 5.3.1 — Kalite kontrol düzeltmeleri (28.12.2026)
 

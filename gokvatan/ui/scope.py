@@ -20,6 +20,7 @@ from avionics import geo as avgeo
 
 from .. import mapdata
 from ..config import BIRD_ROUTES, ZONE_TITLES, ZONES, type_code
+from ..ops import EMERG_TAG
 from . import theme as T
 
 COS0 = math.cos(math.radians(39.0))
@@ -209,7 +210,7 @@ class Scope(tk.Canvas):
 
     def _double(self, e) -> None:
         ident = self._hit_test(e.x, e.y)
-        f = self.ops.data.get(ident) if ident else None
+        f = self.ops.get(ident) if ident else None
         if f:
             self.center_on(f.lat, f.lon)
 
@@ -366,7 +367,7 @@ class Scope(tk.Canvas):
         w, h = self.wh
         S = T.SCOPE
         ops = self.ops
-        flights = ops.data.flights
+        flights = ops.traffic()
         sel = self.selected
 
         if self.layers["routes"]:
@@ -377,7 +378,7 @@ class Scope(tk.Canvas):
                 for la, lo in avgeo.densify(f.route, 40.0):
                     coords += self.ll2xy(la, lo)
                 self.create_line(*coords, fill=S["route"], width=1, tags="dyn")
-        fsel = ops.data.get(sel) if sel else None
+        fsel = ops.get(sel) if sel else None
         if fsel and len(fsel.route) >= 2:
             coords = []
             for la, lo in avgeo.densify(fsel.route, 15.0):
@@ -422,7 +423,7 @@ class Scope(tk.Canvas):
             self.tag_lower(r, tid)
 
     # Önem sırası: küçük olan önce yerleşir (en iyi yeri alır) ve en üstte çizilir
-    _RANK = {"RA": 1, "LOSS": 1, "MAYDAY_FUEL": 1, "TA": 2, "AIRSPACE": 2, "MINIMUM_FUEL": 2, "LOW_FUEL": 2}
+    _RANK = {"EMERG": 1, "RA": 1, "LOSS": 1, "MAYDAY_FUEL": 1, "TA": 2, "AIRSPACE": 2, "MINIMUM_FUEL": 2, "LOW_FUEL": 2}
 
     def _draw_track(self, f, xy, selected: bool) -> Optional[dict]:
         """İz sembolü, geçmiş noktaları ve hız vektörünü çizer; veri bloğu bilgisini döndürür (blok sonra yerleşir)."""
@@ -432,13 +433,15 @@ class Scope(tk.Canvas):
             return None
         ops = self.ops
         S = T.SCOPE
-        st = ops.sim.state.get(f.ident)
-        landed = (st and st.phase == "LANDED") or f.status in ("COMPLETED", "EMERGENCY_LANDED")
+        st = ops.state(f.ident)
+        live = getattr(f, "live", False)
+        landed = (st and st.phase in ("LANDED", "GROUND")) or f.status in ("COMPLETED", "EMERGENCY_LANDED")
+        coast = live and f.coasting
         shown = self._visible_kind(f.kind)
         level = ops.worst_level(f.ident)
         base = T.TRACK_COLORS.get(f.kind, S["label"])
         col = T.LEVEL_COLORS.get(level, base) if level else base
-        if not shown or landed:
+        if not shown or landed or coast:
             col = S["label_dim"] if shown else "#3c464e"
 
         if self.layers["history"] and shown:
@@ -447,7 +450,8 @@ class Scope(tk.Canvas):
                 self.create_rectangle(hx - 1, hy - 1, hx + 1, hy + 1, fill=S["history"], outline="", tags="dyn")
 
         s = 4 if shown else 3
-        self.create_rectangle(x - s, y - s, x + s, y + s, outline=col, width=1 if not selected else 2, tags="dyn")
+        self.create_rectangle(x - s, y - s, x + s, y + s, outline=col, width=1 if not selected else 2, tags="dyn",
+                              dash=(2, 2) if coast else ())
         if f.kind == "military" and shown:
             self.create_line(x - s, y - s, x + s, y + s, fill=col, tags="dyn")
         if not shown:
@@ -455,8 +459,8 @@ class Scope(tk.Canvas):
             return None
 
         gs = st.gs_kt if st and st.gs_kt else f.speed
-        trk = ops.sim.ground_track(f) if st else f.heading
-        if self.layers["vectors"] and not landed and gs:
+        trk = ops.ground_track(f) if st else f.heading
+        if self.layers["vectors"] and not landed and not coast and gs:
             L = gs * self.vector_min / 60 * self.scale
             a = math.radians(trk)
             self.create_line(x, y, x + math.sin(a) * L, y - math.cos(a) * L, fill=col, tags="dyn")
@@ -468,7 +472,11 @@ class Scope(tk.Canvas):
         arrow = "↑" if vs > 300 else ("↓" if vs < -300 else " ")
         lines = []
         alert_txt = None
-        if level:
+        if level and live and level in ("TA", "RA", "LOSS"):
+            alert_txt = "STCA"                      # yer sistemi öngörüsü: hava aracının TCAS tavsiyesi bilinmez
+        elif level == "EMERG":
+            alert_txt = EMERG_TAG.get(f.emergency, "EMRG")
+        elif level:
             adv = next((a for a in ops.advisories if a.level == level and f.ident in (a.a, a.b)), None)
             if adv and level in ("RA", "LOSS"):
                 act = adv.action_a if adv.a == f.ident else adv.action_b
@@ -480,7 +488,12 @@ class Scope(tk.Canvas):
         if self.layers["labels"] or selected or level:
             lines.append((f.ident, T.FONTS["mono_b"]))
             lines.append((f"{afl:03d}{arrow}{int(gs):>4d}", T.FONTS["mono"]))
-            lines.append((f"{f.dest:<4}{type_code(f.model)}", T.FONTS["mono"]))
+            if coast:
+                lines.append((f"CST {min(f.pos_age, 999):.0f}s", T.FONTS["mono"]))
+            elif live and not f.plan:                   # planla eşleşmeyen iz: SSR kodu (Mod A)
+                lines.append((f"A{f.squawk}" if f.squawk else f.icao, T.FONTS["mono"]))
+            else:
+                lines.append((f"{f.dest:<4}{type_code(f.model)}", T.FONTS["mono"]))
         else:
             lines.append((f.ident, T.FONTS["mono_s"]))
         lh = 12

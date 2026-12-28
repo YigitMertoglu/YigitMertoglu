@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import time
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass
 from typing import Optional
 
+from avionics import adsb
 from avionics import airports as avair
 from avionics import conflict as avconf
 from avionics import fuel as avfuel
@@ -28,11 +30,20 @@ from .config import BIRD_ROUTES, METAR_STATIONS, ZONES
 from .models import DataMgr, Flight, OperationLog
 
 # Uyarı öncelik sırası (küçük = daha acil)
-ALERT_RANK = {"LOSS": 0, "RA": 1, "MAYDAY_FUEL": 2, "TA": 3, "AIRSPACE": 4, "MINIMUM_FUEL": 5,
-              "NOTAM": 6, "PROXIMATE": 7, "LOW_FUEL": 8}
+ALERT_RANK = {"FEED": 0, "LOSS": 0, "EMERG": 1, "RA": 1, "MAYDAY_FUEL": 2, "TA": 3, "AIRSPACE": 4,
+              "MINIMUM_FUEL": 5, "NOTAM": 6, "PROXIMATE": 7, "LOW_FUEL": 8}
 ALERT_TEXT = {"LOSS": "AYRIM KAYBI", "RA": "TCAS RA", "TA": "TCAS TA", "PROXIMATE": "YAKIN TRAFİK",
               "MAYDAY_FUEL": "MAYDAY FUEL", "MINIMUM_FUEL": "MINIMUM FUEL", "LOW_FUEL": "DÜŞÜK YAKIT",
-              "AIRSPACE": "SAHA İHLALİ", "NOTAM": "NOTAM"}
+              "AIRSPACE": "SAHA İHLALİ", "NOTAM": "NOTAM", "EMERG": "ACİL DURUM",
+              "FEED": "GÖZETİM VERİSİ YOK"}
+# Gerçek gözetim verisinde çatışma öngörüsü yer sisteminindir (STCA); hava aracındaki TCAS'ın ne dediği bilinmez.
+ALERT_TEXT_LIVE = {"TA": "STCA ÖN UYARI", "RA": "STCA UYARI"}
+EMERG_TAG = {"general": "EMRG", "downed": "EMRG", "nordo": "RCF", "unlawful": "HIJ", "minfuel": "MINFUEL",
+             "lifeguard": "MED"}
+# Meydan yakınında alçak irtifada çatışma taraması yapılmaz (yaklaşma / kalkış; yer sistemlerindeki STCA
+# bastırma bölgesinin ve TCAS'ın alçak irtifa kısıtının sadeleştirilmiş karşılığı).
+TERMINAL_INHIBIT_NM = 6.0
+TERMINAL_INHIBIT_FT = 2500.0
 
 
 @dataclass
@@ -42,6 +53,7 @@ class Alert:
     ident: str
     text: str
     since: float
+    live: bool = False
 
     @property
     def rank(self) -> int:
@@ -49,7 +61,85 @@ class Alert:
 
     @property
     def title(self) -> str:
+        if self.live and self.level in ALERT_TEXT_LIVE:
+            return ALERT_TEXT_LIVE[self.level]
         return ALERT_TEXT.get(self.level, self.level)
+
+
+def _tti_text(zone: str, minutes: float) -> str:
+    return f"{zone} sahasına 1 dk'dan az" if minutes < 1 else f"{zone} sahasına {minutes:.0f} dk"
+
+
+def _phase(tr: adsb.AdsbTrack) -> str:
+    if tr.on_ground:
+        return "GROUND"
+    if tr.vs_fpm > 500:
+        return "CLIMB"
+    if tr.vs_fpm < -500:
+        return "DESCENT"
+    return "CRUISE"
+
+
+class LiveFlight:
+    """Gözetim verisinden gelen iz. Arayüz için hem uçuş (Flight) hem durum (SimState) gibi davranır.
+    Çağrı işareti bir uçuş planıyla eşleşirse (`plan`) kimlik, tip ve rota plandan gelir; konum, seviye ve hız her
+    zaman gözetim verisindendir."""
+    live = True
+    status = "ACTIVE"
+    ra_sense = 0
+
+    def __init__(self, ident: str, tr: adsb.AdsbTrack, now: float, plan: Optional[Flight] = None):
+        self.ident = ident
+        self.icao = tr.icao
+        self.plan = plan
+        self.callsign = tr.callsign or (plan.callsign if plan else "")
+        self.lat, self.lon = tr.lat, tr.lon
+        self.alt = float(tr.alt_ft) if tr.alt_ft is not None else 0.0
+        self.alt_known = tr.alt_ft is not None
+        self.gs_kt = float(tr.gs_kt or 0.0)
+        self.track = float(tr.track_deg or 0.0)
+        self.vs_fpm = float(tr.vs_fpm or 0.0)
+        self.phase = _phase(tr)
+        self.squawk = tr.squawk
+        self.emergency = tr.emergency_kind
+        self.category = tr.category
+        self.pos_age = tr.pos_age(now)
+        self.coasting = tr.coasting(now)
+        self.messages = tr.messages
+        self.rejected = tr.rejected
+
+    # Flight uyumluluğu
+    @property
+    def kind(self) -> str:
+        return self.plan.kind if self.plan else "surveillance"
+
+    @property
+    def model(self) -> str:
+        return self.plan.model if self.plan else ""
+
+    @property
+    def origin(self) -> str:
+        return self.plan.origin if self.plan else ""
+
+    @property
+    def dest(self) -> str:
+        return self.plan.dest if self.plan else ""
+
+    @property
+    def route(self) -> list:
+        return self.plan.route if self.plan else []
+
+    @property
+    def heading(self) -> float:
+        return self.track
+
+    @property
+    def speed(self) -> int:
+        return int(self.gs_kt)
+
+    @property
+    def altitude(self) -> int:
+        return int(self.alt)
 
 
 class RoutePlanner:
@@ -113,6 +203,62 @@ class OpsEngine:
         self._ra_pairs: dict = {}
         self._last_hist = 0.0
         self.operator = ""
+        self.source = None                         # None: simülasyon; aksi halde gokvatan.traffic.Source
+        self.live: dict[str, LiveFlight] = {}
+
+    # ------------------------------------------------------------ trafik kaynağı
+    def set_source(self, src) -> None:
+        """Trafik kaynağını değiştirir (None = simülasyon). Önceki kaynak durdurulur, canlı görüntü temizlenir."""
+        old, self.source = self.source, None
+        if old is not None:
+            old.stop()
+        self.live, self.history, self.alerts = {}, {}, {}
+        self.advisories, self.fuel_status, self.zone_warn = [], {}, {}
+        self._ra_pairs.clear()
+        self._last_hist = 0.0
+        if src is not None:
+            if src._thread is None:
+                src.start()
+            self.source = src
+
+    def stop(self) -> None:
+        if self.source is not None:
+            self.source.stop()
+
+    @property
+    def is_live(self) -> bool:
+        return self.source is not None
+
+    def traffic(self) -> list:
+        """Haritada ve trafik listesinde gösterilen izler."""
+        return list(self.live.values()) if self.source is not None else self.data.flights
+
+    def get(self, ident: Optional[str]):
+        if not ident:
+            return None
+        if self.source is not None:
+            return self.live.get(ident)
+        return self.data.get(ident)
+
+    def state(self, ident: str):
+        """İzin anlık durumu (irtifa, yer sürati, dikey hız, faz). Canlı izde izin kendisi."""
+        if self.source is not None:
+            return self.live.get(ident)
+        return self.sim.state.get(ident)
+
+    def ground_track(self, f) -> float:
+        if getattr(f, "live", False):
+            return f.track
+        return self.sim.ground_track(f)
+
+    def clock(self) -> float:
+        return self.source.clock() if self.source is not None else time.time()
+
+    def source_status(self) -> tuple[bool, str]:
+        if self.source is None:
+            return True, f"Trafik kaynağı: simülasyon ×{self.sim.time_scale:.0f}"
+        st = self.source.status()
+        return st.ok, f"Trafik kaynağı: {st.text}"
 
     # ------------------------------------------------------------ hava verisi
     def load_weather(self) -> None:
@@ -147,7 +293,9 @@ class OpsEngine:
         return p.total - p.taxi
 
     def step(self, dt: float, now: Optional[float] = None) -> list[Alert]:
-        """Simülasyonu dt saniye ilerletir; YENİ ortaya çıkan uyarıları döner."""
+        """Simülasyonu dt saniye ilerletir (canlı kaynakta gözetim verisini okur); YENİ uyarıları döner."""
+        if self.source is not None:
+            return self._step_live()
         now = now or time.time()
         for f in self.data.flights:
             m = self.data.get_model(f.model)
@@ -183,7 +331,7 @@ class OpsEngine:
             else:
                 tti = time_to_infringement_min((f.lat, f.lon), trk, st.gs_kt, f.altitude, ZONES, horizon_min=6)
                 if tti:
-                    self.zone_warn[f.ident] = f"{tti[0]} sahasına {tti[1]:.0f} dk"
+                    self.zone_warn[f.ident] = _tti_text(*tti)
         self.advisories = avconf.scan(tracks, "PROXIMATE")
         by_pair = {(a.a, a.b): a for a in self.advisories}
         for a in self.advisories:
@@ -203,19 +351,103 @@ class OpsEngine:
         for f in self.data.flights:
             self.sim.set_ra(f.ident, senses.get(f.ident, 0))
 
+    # ------------------------------------------------------------ canlı gözetim verisi
+    def _step_live(self) -> list[Alert]:
+        src = self.source
+        t = src.clock()
+        snap = src.tracker.snapshot(t)
+        plans: dict[str, Flight] = {}
+        for f in self.data.flights:
+            if f.status in ("COMPLETED", "CANCELLED"):
+                continue
+            for k in (adsb.callsign_key(f.callsign), adsb.callsign_key(f.ident)):
+                if k:
+                    plans.setdefault(k, f)
+        counts = Counter(tr.callsign for tr in snap if tr.callsign)
+        plan_idents = {f.ident for f in self.data.flights}
+        live: dict[str, LiveFlight] = {}
+        used: set[str] = set()
+        for tr in sorted(snap, key=lambda x: x.icao):
+            plan = plans.get(tr.callsign) if tr.callsign and counts[tr.callsign] == 1 else None
+            if plan is not None and plan.ident not in used:
+                ident = plan.ident
+                used.add(ident)
+            else:
+                plan = None
+                ident = tr.callsign if tr.callsign and counts[tr.callsign] == 1 else tr.icao
+                if ident in plan_idents or ident in live:
+                    ident = tr.icao
+            live[ident] = LiveFlight(ident, tr, t, plan)
+        self.live = live
+        if t - self._last_hist >= 4.0 or t < self._last_hist:
+            self._last_hist = t
+            for ident in list(self.history):
+                if ident not in live:
+                    del self.history[ident]
+            for lf in live.values():
+                h = self.history.setdefault(lf.ident, [])
+                if not lf.coasting and (not h or avgeo.haversine_nm(h[-1], (lf.lat, lf.lon)) > 0.5):
+                    h.append((lf.lat, lf.lon))
+                    del h[:-6]
+        self._update_safety_live()
+        return self._update_alerts(t)
+
+    _MAX_ELEV_FT = max((a.elev_ft for a in avair.AIRPORTS), default=0)
+
+    @classmethod
+    def _terminal_inhibited(cls, lf: LiveFlight) -> bool:
+        if lf.phase == "GROUND" or not lf.alt_known:
+            return True
+        if lf.alt > cls._MAX_ELEV_FT + TERMINAL_INHIBIT_FT:
+            return False                       # hiçbir meydanın bastırma hacminde olamaz (çoğu iz; hızlı yol)
+        near = avair.nearest((lf.lat, lf.lon), n=1)
+        if near:
+            ap, d = near[0]
+            return d <= TERMINAL_INHIBIT_NM and lf.alt <= ap.elev_ft + TERMINAL_INHIBIT_FT
+        return False
+
+    def _update_safety_live(self) -> None:
+        tracks = []
+        self.fuel_status, self.zone_warn = {}, {}
+        for lf in self.live.values():
+            if lf.coasting or lf.phase == "GROUND" or not lf.alt_known:
+                continue
+            inz = zones_inside((lf.lat, lf.lon), lf.alt, ZONES)
+            if inz:
+                self.zone_warn[lf.ident] = f"{inz[0].name} sahası içinde"
+            elif lf.gs_kt > 30:
+                tti = time_to_infringement_min((lf.lat, lf.lon), lf.track, lf.gs_kt, lf.alt, ZONES, horizon_min=6)
+                if tti:
+                    self.zone_warn[lf.ident] = _tti_text(*tti)
+            if not self._terminal_inhibited(lf):
+                tracks.append(avconf.Track(lf.ident, lf.lat, lf.lon, lf.alt, lf.gs_kt, lf.track, lf.vs_fpm))
+        self.advisories = avconf.scan(tracks, "PROXIMATE")
+
     def _update_alerts(self, now: float) -> list[Alert]:
         current: dict[str, Alert] = {}
+        live = self.source is not None
 
         def add(key, level, ident, text):
             prev = self.alerts.get(key)
-            current[key] = Alert(key, level, ident, text, prev.since if prev else now)
+            current[key] = Alert(key, level, ident, text, prev.since if prev else now, live)
+
+        if live:
+            src = self.source
+            if src.stale():
+                add("FEED", "FEED", "GÖZETİM", f"{src.describe()}: {src.data_age():.0f} sn veri gelmedi"
+                    + (f" ({src.error})" if src.error else "") + ". Haritadaki izler güncel değil.")
+            for lf in self.live.values():
+                if lf.emergency:
+                    add(f"EM:{lf.icao}", "EMERG", lf.ident,
+                        f"{adsb.EMERGENCY_TEXT[lf.emergency]}  SSR {lf.squawk or '—'}  ICAO {lf.icao}")
 
         for a in self.advisories:
             if a.level == "PROXIMATE":
                 continue
             add(f"TR:{a.a}:{a.b}", a.level, f"{a.a}/{a.b}",
                 f"{a.a}–{a.b}  menzil {a.range_nm:.1f} NM, CPA {a.t_cpa_s:.0f} sn, "
-                f"dikey {abs(a.vsep_cpa_ft):.0f} ft" + (f"  [{a.action_a} / {a.action_b}]" if a.action_a else ""))
+                f"dikey {abs(a.vsep_cpa_ft):.0f} ft"
+                + (f"  [{a.action_a} / {a.action_b}]" if a.action_a and not live else ""))
         for ident, fs in self.fuel_status.items():
             if fs.level in ("MAYDAY_FUEL", "MINIMUM_FUEL"):
                 add(f"FU:{ident}", fs.level, ident, fs.message)
@@ -223,7 +455,7 @@ class OpsEngine:
                 add(f"FU:{ident}", "LOW_FUEL", ident, fs.message)
         for ident, msg in self.zone_warn.items():
             add(f"AS:{ident}", "AIRSPACE", ident, msg)
-        for ident, msg in notam.flight_warnings(self.data.flights).items():
+        for ident, msg in notam.flight_warnings(self.traffic()).items():
             add(f"NT:{ident}", "NOTAM", ident, msg)
         new = [a for k, a in current.items() if k not in self.alerts
                or self.alerts[k].level != a.level]
@@ -240,7 +472,16 @@ class OpsEngine:
     # ------------------------------------------------------------ bağlam
     def cockpit_context(self) -> dict:
         flights = []
-        for f in self.data.flights:
+        for lf in (self.live.values() if self.source is not None else ()):
+            flights.append({
+                "ident": lf.ident, "callsign": lf.callsign, "kind": lf.kind, "model": lf.model,
+                "origin": lf.origin, "dest": lf.dest, "status": "ACTIVE", "source": "ADS-B",
+                "icao24": lf.icao, "squawk": lf.squawk, "emergency": lf.emergency or None,
+                "lat": round(lf.lat, 4), "lon": round(lf.lon, 4), "alt": round(lf.alt), "heading": round(lf.track),
+                "gs": round(lf.gs_kt), "vs_fpm": round(lf.vs_fpm), "phase": lf.phase,
+                "position_age_s": round(lf.pos_age, 1), "fuel_status": "?", "zone_warning": self.zone_warn.get(lf.ident),
+            })
+        for f in (self.data.flights if self.source is None else ()):
             m = self.data.get_model(f.model)
             st = self.sim.state.get(f.ident)
             fs = self.fuel_status.get(f.ident)
@@ -257,7 +498,8 @@ class OpsEngine:
                 "fuel_status_detail": fs.__dict__ if fs else None,
                 "zone_warning": self.zone_warn.get(f.ident),
             })
-        return {"ts": time.time(), "flights": flights,
+        return {"ts": time.time(), "traffic_source": "sim" if self.source is None else self.source.kind,
+                "flights": flights,
                 "models": {n: {"name": n, "fuel_kgh": m.fuel_kgh, "speed_kt": m.speed_kt, "alt_ft": m.alt_ft,
                                "range_nm": m.range_nm, "mtype": m.mtype} for n, m in self.data.models.items()},
                 "advisories": [a.text() for a in self.advisories],

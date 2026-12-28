@@ -1,6 +1,6 @@
 # GÖKVATAN — Mimari belgesi
 
-Sürüm 5.2 itibarıyla geçerlidir. Bu belge sistemin bileşenlerini, verinin nasıl aktığını, güven sınırlarını ve
+Sürüm 5.4 itibarıyla geçerlidir. Bu belge sistemin bileşenlerini, verinin nasıl aktığını, güven sınırlarını ve
 kurulum biçimlerini anlatır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, gereksinimlerin koda ve
 testlere izlenmesi `docs/IZLENEBILIRLIK.md` dosyasındadır.
 
@@ -53,10 +53,10 @@ katmanındadır (`cockpit_ai/store.py`).
 
 | Paket | Sorumluluk | Dış bağımlılık |
 |---|---|---|
-| `avionics/` | Havacılık hesap çekirdeği: STCA / TCAS-II (`conflict`), ICAO Annex 6 yakıt planı (`fuel`), A* rota (`routing`), kısıtlı sahalar (`airspace`), divert sıralaması (`diversion`), METAR (`weather`), EASA FTL (`fatigue`), motor trend (`health`), kuş çarpması (`birdstrike`), kinematik simülasyon (`sim`) | Yalnızca standart kütüphane; arayüzden bağımsız |
+| `avionics/` | Havacılık hesap çekirdeği: STCA / TCAS-II (`conflict`), ICAO Annex 6 yakıt planı (`fuel`), A* rota (`routing`), kısıtlı sahalar (`airspace`), divert sıralaması (`diversion`), METAR (`weather`), EASA FTL (`fatigue`), motor trend (`health`), kuş çarpması (`birdstrike`), kinematik simülasyon (`sim`), ADS-B ayrıştırma ve iz birleştirme (`adsb`) | Yalnızca standart kütüphane; arayüzden bağımsız |
 | `cockpit_ai/` | Erişim, güvenlik, kayıt ve veri katmanı: hesaplar ve PIN (`accounts`), izinler ve roller (`permissions`, 26 izin, 8 rol), oturumlar (`sessions`), erişim politikası (`policy`), hash zincirli kayıtlar (`audit`, `comms`), veri deposu (`store`), e-posta bildirimi (`notify`), istemci denetimi (`client_guard`), program bütünlüğü (`integrity`), tehdit bulguları (`threats`), localhost köprüsü (`bridge`, `firewall`), operasyon asistanı (`engine`) | `urllib` (sunucuyla konuşma); isteğe bağlı yerel Ollama |
-| `gokvatan/` | Uygulama: uçuş verisi ve operasyon kaydı (`models`), simülasyon ve izleme motoru (`ops`), vardiya devri (`handover`), Emniyet Yönetim Sistemi (`sms`), NOTAM (`notam`), otomatik yazdırma (`printing`), PDF raporlar (`reporting`), açılış (`intro`) | reportlab, pillow; isteğe bağlı pygame |
-| `gokvatan/ui/` | Tkinter / ttk arayüzü: ana pencere ve operasyon konsolu, harita (`scope`), güvenlik merkezi (`security`), kayıt merkezi, EYS, NOTAM, bildirimler, istasyon ayarı | Tkinter |
+| `gokvatan/` | Uygulama: uçuş verisi ve operasyon kaydı (`models`), simülasyon ve izleme motoru (`ops`), trafik kaynağı: alıcı bağlantısı, kayıt ve oynatma (`traffic`), kayıt doğrulama aracı (`surveillance_check`), vardiya devri (`handover`), Emniyet Yönetim Sistemi (`sms`), NOTAM (`notam`), otomatik yazdırma (`printing`), PDF raporlar (`reporting`), açılış (`intro`) | reportlab, pillow; isteğe bağlı pygame |
+| `gokvatan/ui/` | Tkinter / ttk arayüzü: ana pencere ve operasyon konsolu, harita (`scope`), güvenlik merkezi (`security`), kayıt merkezi, EYS, NOTAM, bildirimler, istasyon ayarı, trafik kaynağı (`trafficsrc`) | Tkinter |
 
 Arayüz uzun süren işleri (PBKDF2, ağ çağrıları, yazıcı taraması, zincir doğrulama) iş parçacığında yapar;
 sonuç ana döngüye `after` ile döner.
@@ -160,6 +160,42 @@ sicil ve PIN'i ile isteği yineler. Onaylayan, işlemi yapanla aynı kişi olama
 e-postayı kurumun SMTP sunucusundan gönderir (SMTP parolası yalnızca sunucuda), tekrarı engeller ve 60 saniyede
 bir onaylanmamış bildirimi üst kademeye iletir. Personel e-posta adresleri istemciye maskeli gider.
 
+### 4.6 Gözetim verisi (ADS-B)
+
+```
+ ADS-B alıcısı (anten + dump1090 / readsb)          İstasyon
+ ┌──────────────────────────────┐   TCP 30003, SBS-1     ┌───────────────────────────────────────────────┐
+ │  1090 MHz → çözücü           │ ─────────────────────▶ │ traffic.SbsSource / JsonSource  (iş parçacığı)│
+ │  /data/aircraft.json (HTTP)  │   veya HTTP, 1 sn      │   ├─ adsb.parse_sbs / parse_json  (doğrulama) │
+ └──────────────────────────────┘   salt okunur          │   ├─ adsb.Tracker  (iz birleştirme, makullük) │
+                                                         │   └─ Recorder → gozetim_kayitlari/*.log       │
+ Kayıt dosyası ── traffic.ReplaySource (kaydın saati) ─▶ │ ops.OpsEngine._step_live  (500 ms)            │
+                                                         │   ├─ plan eşleştirme (çağrı işareti)          │
+                                                         │   ├─ STCA, saha, NOTAM, acil kod, kesinti     │
+                                                         │   └─ LiveFlight → harita, liste, bildirimler  │
+                                                         └───────────────────────────────────────────────┘
+```
+
+- Kaynak üç biçimde olabilir: SBS-1 (BaseStation) TCP akışı, aircraft.json (HTTP, saniyede bir) veya kayıttan
+  oynatma. Simülasyon varsayılan kaynaktır; kaynak, `admin.users` veya `security.manage` iznine sahip personelce
+  **Dosya → Trafik kaynağı** penceresinden değiştirilir ve değişiklik hemen uygulanır.
+- Alıcıya yalnızca okumak için bağlanılır; alıcıya veri gönderilmez. Her satır uzunluk, biçim ve değer
+  aralığı denetiminden geçer (bkz. `docs/TEHDIT_MODELI.md` G8).
+- İz birleştirme: ICAO 24 bit adresi başına tek iz. Bir önceki konumdan 1.200 kt'tan hızlı gidilmesini gerektiren
+  konum reddedilir (art arda üç tutarlı konum gelirse yeni yer kabul edilir: önceki konum hatalıymış). 12 sn
+  konum gelmeyen iz **son konum** olarak gösterilir ve çatışma taramasından çıkar; 60 sn sonra düşer.
+- Plan eşleştirme: izin çağrı işareti (ör. `THY1846`) bir uçuş planının çağrı işareti veya kimliğiyle (harf ve
+  rakamlar, Türkçe harfler ASCII'ye çevrilerek) eşleşirse iz planın kimliğini, tipini ve rotasını alır. Plan kaydı
+  değişmez. Eşleşmeyen iz ICAO adresi veya çağrı işaretiyle, veri bloğunda SSR koduyla gösterilir. Eşleşme için
+  planın "Çağrı işareti" alanı hava aracının yayınladığı ICAO çağrı işaretiyle aynı yazılmalıdır.
+- Uyarılar: STCA (yer sistemi çatışma öngörüsü; meydan çevresinde 6 NM ve meydan rakımı + 2.500 ft altında
+  tarama yapılmaz), saha ihlali, NOTAM, acil durum kodu (7500 / 7600 / 7700 ve ADS-B acil durum alanı) ve
+  **GÖZETİM VERİSİ YOK** (10 sn veri gelmezse; en üst öncelik). Gözetim verisinde yakıt bilinmediğinden yakıt
+  uyarısı yoktur; hava aracındaki TCAS'ın tavsiyesi bilinmediğinden TCAS RA gösterilmez.
+- Kayıt: "Gelen veriyi kaydet" açıkken ham satırlar zaman damgasıyla `gozetim_kayitlari/gozetim-*.log`
+  dosyasına yazılır (256 MB'da yeni dosya). Kayıt, `python -m gokvatan.surveillance_check` ile rapora
+  dönüştürülür (QC K-1).
+
 ## 5. Güven sınırları
 
 | No | Sınır | Karşı taraf neye güvenmez | Ana önlemler |
@@ -170,6 +206,7 @@ bir onaylanmamış bildirimi üst kademeye iletir. Personel e-posta adresleri is
 | G4 | Sunucu ↔ veritabanı | Veritabanı yöneticisinin kayıtları değiştirmeyeceğine | Hash zincirleri ve zincir başları (değişiklik ortaya çıkar), anahtar / jeton yalnızca özetle, yedekte dosya özetleri |
 | G5 | Sunucu ↔ SMTP | — | Parola yalnızca sunucuda; STARTTLS / SSL |
 | G6 | İstasyon ↔ dış veri (METAR, rüzgar) | Verinin doğru olduğuna | Yalnızca karar desteği; yoksa program çalışır; operasyonel karar onaylı kaynaklardan |
+| G8 | İstasyon ↔ ADS-B alıcısı | Verinin doğru ve dürüst olduğuna (ADS-B kimlik doğrulamasızdır) | Salt okunur bağlantı, satır / tampon / yanıt boyutu sınırı, alan doğrulama, imkânsız sıçrama reddi, iz sayısı sınırı, kesinti uyarısı; yalnızca karar desteği |
 | G7 | Köprü (127.0.0.1) ↔ yerel araçlar (EFB) | Yerel sürecin yetkili olduğuna | Yalnızca geri döngü adresi, `X-Bridge-Token` (sabit zamanlı karşılaştırma), IP izin listesi, istek sınırı, acil kilit, 64 KB gövde, denetim kaydı |
 
 Ayrıntılı tehditler: `docs/TEHDIT_MODELI.md`.
@@ -182,6 +219,7 @@ Ayrıntılı tehditler: `docs/TEHDIT_MODELI.md`.
 | Erişim politikası (deneme sınırı, kilit, oturum süresi, dört göz, istasyon izin listesi, çevrimdışı giriş) | `policy` belgesi | `security.manage` izni (+ dört göz) |
 | Sunucu ortamı (`GOKVATAN_DB_URL`, TLS, istemci denetimi, hız sınırı) | Ortam değişkenleri veya `--env-file` (`/etc/gokvatan/sunucu.env`, `C:\ProgramData\GOKVATAN-Sunucu\sunucu.env`, Docker `.env`) | Sunucu yöneticisi; dosya yalnızca yönetici ve hizmet hesabına okunur |
 | SMTP | Sunucu veritabanı (`/v2/notify/smtp`) | `notify.manage` izni |
+| Trafik kaynağı (simülasyon, SBS adresi, aircraft.json adresi, kayıt dosyası, kayıt açık / kapalı) | Bilgisayar geneli: `/etc/gokvatan/trafik.json`, `%ProgramData%\GOKVATAN\trafik.json` (istasyon ayarıyla aynı klasör); yoksa kullanıcı klasöründe `config/trafik.json` | Bilgisayar geneli: yalnızca yönetici. Varsa uygulamadan değiştirilemez. Aksi halde `admin.users` veya `security.manage`; her değişiklik denetim kaydına yazılır |
 
 ## 7. Kurulum görünümleri
 
@@ -233,10 +271,11 @@ riskler).
 | aviationweather.gov, api.open-meteo.com | İstasyon (isteğe bağlı) | METAR, yüksek irtifa rüzgarı | Elle METAR girişi; rüzgarsız hesap |
 | Ollama (yerel, isteğe bağlı) | İstasyon | Operasyon asistanında serbest metin | Deterministik yanıtlar |
 | Natural Earth | Programın içinde | Çevrimdışı harita | — |
+| ADS-B alıcısı (dump1090, readsb veya SBS-1 çıkışı veren başka çözücü) | Kurum ağında (isteğe bağlı) | Gerçek trafik | Simülasyon veya kayıttan oynatma |
 
 ## 9. Doğrulama
 
-- `pytest` (182 test; sunucu testleri SQLite ve PostgreSQL ile, 211).
+- `pytest` (212 test fonksiyonu, parametreli durumlarla birlikte 225 test; sunucu testleri SQLite ve PostgreSQL ile).
 - GitHub Actions (`.github/workflows/test.yml`), her gönderimde: Linux Python 3.11 / 3.12 / 3.13 + PostgreSQL,
   pyflakes; Windows testler ve kurulum betikleri (istasyon, NSSM hizmeti, oturum, durdurma, kaldırma, dosya
   izinleri); Linux systemd kurulumu (`systemd-analyze security`); program özetinin Windows ve Linux'ta aynı

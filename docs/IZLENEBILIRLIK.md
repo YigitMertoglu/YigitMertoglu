@@ -1,6 +1,6 @@
 # GÖKVATAN — Gereksinim izlenebilirlik tablosu
 
-Sürüm 5.3.1 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
+Sürüm 5.4.0 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
 bağlanmıştır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, mimari `docs/MIMARI.md` dosyasındadır.
 
 **Otomatik denetim** (`tests/test_traceability.py`, her gönderimde GitHub Actions'ta çalışır):
@@ -14,7 +14,7 @@ Yeni bir test veya gereksinim eklendiğinde bu tablo aynı değişiklikte günce
 Kaynak sütunu gereksinimin dayandığı düzenlemeyi gösterir. Sistem bir karar destek aracıdır; düzenlemeye
 uygunluk beyanı değildir. *İç gereksinim*: kurumun / projenin kendi gereksinimi.
 
-Özet: 76 gereksinim, 201 doğrulama başvurusu.
+Özet: 85 gereksinim, 220 doğrulama başvurusu.
 
 ---
 
@@ -52,6 +52,22 @@ Karar desteği olarak sunulan hesaplar. Sonuçlar personelin değerlendirmesine 
 | OP-10 | Açılış animasyonu: varlıklar programın içinde, kareler süreleriyle çözülür, en-boy oranı korunur, kapatılabilir | İç gereksinim | `gokvatan/intro.py` | `tests/test_intro.py::test_assets_present`, `tests/test_intro.py::test_frames_decode_with_durations`, `tests/test_intro.py::test_fit_keeps_aspect`, `tests/test_intro.py::test_settings_and_switches` |
 | OP-11 | Operasyon asistanı rol kapsamında yanıt verir, yetkisiz istekleri reddeder; siber güvenlik rolüne denetim özeti verir | İç gereksinim | `cockpit_ai/engine.py` | `tests/test_cockpit_ai.py::test_engine_role_enforcement`, `tests/test_cockpit_ai.py::test_engine_audit_summary_for_cyber` |
 | OP-12 | Localhost köprüsü EFB / tablet için canlı durum ve hesap araçlarını sunar | İç gereksinim | `cockpit_ai/bridge.py` | `tests/test_cockpit_ai.py::test_bridge_live_state_and_tools` |
+
+## Gözetim verisi (ADS-B)
+
+Gerçek alıcıdan gelen veri burada otomatik testte yerel TCP / HTTP sunucusuyla ve kayıtlarla sınanır; gerçek antenle
+doğrulama QC koşulu K-1'dir (bkz. `gokvatan/surveillance_check.py`).
+
+| No | Gereksinim | Kaynak | Kod | Doğrulama |
+|---|---|---|---|---|
+| GZT-01 | SBS-1 mesajları ayrıştırılır (tür 1–8, yer ve acil durum bayrakları, satırın kendi zamanı); bozuk, aşırı uzun ve tanımsız satırlar reddedilir; aralık dışı değerler (enlem / boylam, irtifa, 0,0 konumu, sekizlik olmayan SSR kodu) atılır | SBS-1 (BaseStation) çıkış biçimi | `avionics/adsb.py` | `tests/test_adsb.py::test_parse_sbs_message_types_and_flags`, `tests/test_adsb.py::test_parse_sbs_rejects_malformed_lines`, `tests/test_adsb.py::test_parse_sbs_discards_out_of_range_values` |
+| GZT-02 | aircraft.json ayrıştırılır; alıcının artık duymadığı hava aracı ve eskimiş konum alınmaz; eski alan adları da okunur | aircraft.json çıkış biçimi | `avionics/adsb.py` | `tests/test_adsb.py::test_parse_json_readsb_and_legacy_fields` |
+| GZT-03 | Mesajlar hava aracı başına tek ize birleşir; fiziksel olarak imkânsız konum sıçraması reddedilir (art arda tutarlıysa kabul edilir); hız konumdan türetilir; güncellenmeyen iz önce son konum olarak gösterilir, sonra düşer; iz sayısı sınırlıdır; çağrı işareti plan yazımıyla eşleşecek biçimde normalleştirilir | İç gereksinim (gözetim verisi bütünlüğü) | `avionics/adsb.py` | `tests/test_adsb.py::test_tracker_merges_messages_into_one_track`, `tests/test_adsb.py::test_tracker_rejects_impossible_position_jump`, `tests/test_adsb.py::test_tracker_derives_velocity_prunes_and_limits`, `tests/test_adsb.py::test_callsign_key_matches_plan_spelling` |
+| GZT-04 | Alıcıya TCP (SBS) ve HTTP (aircraft.json) üzerinden salt okunur bağlanılır; yanıt boyutu sınırlıdır; veri kesilince durum "VERİ YOK" olur; gelen ham veri zaman damgasıyla kaydedilir | İç güvenlik gereksinimi | `gokvatan/traffic.py` | `tests/test_adsb.py::test_sbs_source_reads_tcp_feed_records_it_and_reports_loss`, `tests/test_adsb.py::test_json_source_polls_http_and_limits_size` |
+| GZT-05 | Kayıt kendi zamanlamasıyla (× hız) oynatılır; GÖKVATAN kayıt biçimi ve düz SBS satırları okunur; alıcısız denemek için sentetik örnek kayıt üretilir | İç gereksinim | `gokvatan/traffic.py`, `avionics/adsb.py` | `tests/test_adsb.py::test_replay_source_plays_recording_on_its_own_clock`, `tests/test_adsb.py::test_read_records_accepts_own_format_and_plain_sbs`, `tests/test_adsb.py::test_sample_recording_command` |
+| GZT-06 | Trafik kaynağı ayarı doğrulanır; bilgisayar geneli ayar kullanıcı ayarına üstün gelir ve uygulamadan değiştirilemez | İç güvenlik gereksinimi | `gokvatan/traffic.py`, `cockpit_ai/paths.py` | `tests/test_adsb.py::test_traffic_config_roundtrip_validation_and_machine_lock` |
+| GZT-07 | Canlı izler çağrı işaretiyle uçuş planına bağlanır (plan kaydı değişmez); STCA çatışma uyarısı (meydan çevresinde alçak irtifada bastırılır), saha ihlali, acil durum kodu (7500 / 7600 / 7700) ve gözetim verisi kesintisi uyarıları üretilir; son konumdaki iz çatışma taramasına girmez | ICAO Doc 4444 (SSR acil durum kodları), STCA ilkeleri | `gokvatan/ops.py` | `tests/test_adsb.py::test_ops_engine_live_correlation_conflict_emergency_and_feed_loss`, `tests/test_adsb.py::test_ops_engine_replays_synthetic_recording_with_plan_correlation` |
+| GZT-08 | Kayıt doğrulama aracı veri niteliğini, kesintileri, acil durum kodlarını ve verilen tüm uyarıları raporlar (Markdown, CSV); sentetik kayıt ayrıca işaretlenir | QC K-1 | `gokvatan/surveillance_check.py` | `tests/test_adsb.py::test_surveillance_check_reports_gaps_alerts_and_emergencies`, `tests/test_adsb.py::test_surveillance_check_marks_synthetic_recording` |
 
 ## Emniyet Yönetim Sistemi
 
@@ -142,6 +158,7 @@ düşürür. Görsel tasarımın kendisi ekran görüntüleriyle elle denetlenir
 | ARY-04 | Sunucu bağlantısı geri gelince açık sayfa kendiliğinden yeniden okunur (çevrimdışıyken boş açılan liste dolar) | İç gereksinim (QC 5.3) | `gokvatan/ui/mainwindow.py`, `cockpit_ai/store.py` | `tests/test_gui.py::test_reconnect_refreshes_open_page` |
 | ARY-05 | 1366×768 ve 1280×720 ekranda operasyon konsolunun işlem düğmeleri (acil durum / divert dahil) pencere içinde kalır | İç gereksinim (QC A-1) | `gokvatan/ui/mainwindow.py` | `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
 | ARY-06 | Haritada veri blokları birbirine ve başka iz sembollerine binmez; yeniden çizimde yer değiştirmez; operatör bloğu sürükleyerek taşıyabilir, taşınan blok yerinde kalır | ICAO Doc 4444 / Doc 8126 ATC ekran ilkeleri (okunabilirlik), QC A-2 | `gokvatan/ui/scope.py` | `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
+| ARY-07 | Gözetim verisi arayüzde: kayıttan oynatılan izler haritada ve trafik listesinde; planla eşleşmeyen iz SSR koduyla gösterilir; acil durum uyarısı listelenir; planı olmayan izde plan işlemleri kapalıdır; tüm modüller canlı kaynakla açılır; kaynak penceresinden simülasyona dönülür | İç gereksinim | `gokvatan/ui/mainwindow.py`, `gokvatan/ui/scope.py`, `gokvatan/ui/trafficsrc.py` | `tests/test_gui.py::test_live_traffic_from_recording` |
 
 ## Belgeler
 
