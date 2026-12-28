@@ -11,6 +11,9 @@
           [-AutoUpdate]
       powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1 -Uninstall
 
+    Kurulum programı (GOKVATAN-Kurulum-<sürüm>.exe) bu betiği kendi içindeki Python ile çalıştırır:
+      -Python "<kurulum>\python\python.exe" -Wheels <paket klasörü> (internet gerekmez).
+
     Yapılanlar:
       * Program "C:\Program Files\GOKVATAN\surumler\<sürüm>" altına kurulur (gokvatan.kurulum motoru); etkin
         sürüm guncel.json'dadır. Yeni sürümün klasöründen yeniden çalıştırmak güncellemedir: yalnızca değişen
@@ -18,7 +21,8 @@
         bir önceki sürüm dışındakiler silinir. Yöneticiler ve SYSTEM tam yetkili, kullanıcılar yalnızca okuyup
         çalıştırabilir (izinler dil bağımsız SID'lerle verilir).
       * "C:\Program Files\GOKVATAN\venv" içinde Python sanal ortamı; bağımlılıklar (pillow, reportlab) yalnızca
-        liste değiştiğinde ve önbelleksiz kurulur.
+        liste değiştiğinde ve önbelleksiz kurulur. -Wheels verilirse paketler yalnızca o klasörden kurulur
+        (internetsiz kurulum). Sanal ortamın dayandığı Python değişmişse sanal ortam yeniden oluşturulur.
       * Başlat menüsü ve ortak masaüstünde kısayol: pythonw -E -s baslat.pyw (PYTHONPATH vb. ortam değişkenleri
         ve kullanıcı site-packages yok sayılır).
       * Ayarlar > Uygulamalar listesine "GÖKVATAN" kaydı (sürüm, yayıncı, boyut, Kaldır düğmesi).
@@ -40,6 +44,7 @@ param(
     [string]$Server = '',
     [string]$Key = '',
     [string]$Ca = '',
+    [string]$Wheels = '',
     [switch]$AutoUpdate,
     [switch]$NoDesktopShortcut,
     [switch]$Uninstall
@@ -179,6 +184,14 @@ if ($PyExe.StartsWith($profilesRoot, [StringComparison]::OrdinalIgnoreCase)) {
     Fail "Python yalnızca bir kullanıcı için kurulmuş ($PyExe). Diğer personel çalıştıramaz; Python'u 'Install for all users' ile yeniden kurun."
 }
 
+if ($Wheels) {
+    if (-not (Test-Path (Join-Path $Wheels '*.whl'))) { Fail "Paket klasöründe .whl dosyası yok: $Wheels" }
+    # pip ve kurulum motorunun çağırdığı pip yalnızca bu klasörü kullanır; paket deposuna bağlanılmaz.
+    $env:PIP_NO_INDEX = '1'
+    $env:PIP_FIND_LINKS = (Resolve-Path $Wheels).Path
+    Write-Host "Paketler: $env:PIP_FIND_LINKS (internet kullanılmaz)"
+}
+
 Write-Host "Kaynak  : $Src"
 Write-Host "Kurulum : $InstallDir"
 Write-Host "Python  : $PyExe"
@@ -188,10 +201,36 @@ Step 2 'Python sanal ortamı hazırlanıyor'
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $Venv = Join-Path $InstallDir 'venv'
 $VPy = Join-Path $Venv 'Scripts\python.exe'
+$VenvCfg = Join-Path $Venv 'pyvenv.cfg'
+if ((Test-Path $VPy) -and (Test-Path $VenvCfg)) {
+    # Sanal ortam başka bir Python'a dayanıyorsa (ör. önce sistem Python'uyla kurulup sonra kurulum programıyla
+    # güncellendiyse ya da o Python kaldırıldıysa) yeniden oluşturulur.
+    # Python'un ana sürümü değiştiyse (ör. 3.12 -> 3.13) derlenmiş paketler uyumsuz olur; o durumda da yenilenir.
+    $cfg = Get-Content $VenvCfg -Encoding UTF8
+    $homeLine = $cfg | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -First 1
+    $verLine = $cfg | Where-Object { $_ -match '^\s*version(_info)?\s*=' } | Select-Object -First 1
+    $venvHome = if ($homeLine) { ($homeLine -split '=', 2)[1].Trim().TrimEnd('\') } else { '' }
+    $venvVer = if ($verLine -and $verLine -match '=\s*(\d+\.\d+)') { $Matches[1] } else { '' }
+    $pyHome = (Split-Path $PyExe -Parent).TrimEnd('\')
+    $pyVer = ([string](& $PyExe -c "import sys; print('%d.%d' % sys.version_info[:2])")).Trim()
+    if ($venvHome -ne $pyHome -or $venvVer -ne $pyVer) {
+        Write-Host "Sanal ortam başka bir Python'a dayanıyor ($venvHome, $venvVer); yeniden oluşturuluyor."
+        try {
+            Remove-Item -Recurse -Force $Venv
+        } catch {
+            Fail "Sanal ortam silinemedi; açık GÖKVATAN pencerelerini kapatıp yeniden deneyin ($Venv)."
+        }
+    }
+}
 if (-not (Test-Path $VPy)) {
     & $PyExe -m venv $Venv
     if ($LASTEXITCODE -ne 0) { Fail 'Sanal ortam oluşturulamadı.' }
     & $VPy -m pip install --quiet --no-cache-dir --disable-pip-version-check --upgrade pip
+    if ($LASTEXITCODE -ne 0) { Write-Host 'UYARI: pip güncellenemedi; sanal ortamdaki sürümle devam ediliyor.' -ForegroundColor Yellow }
+    # Yeni sanal ortama bağımlılıklar hemen kurulur: kurulu sürümün bağımlılık listesi değişmediyse kurulum motoru
+    # pip'i çağırmaz.
+    & $VPy -m pip install --quiet --no-cache-dir --disable-pip-version-check -r (Join-Path $Src 'requirements.txt')
+    if ($LASTEXITCODE -ne 0) { Fail 'Bağımlılıklar kurulamadı (paket deposuna veya paket klasörüne erişim?).' }
 }
 
 # --- Program dosyaları: yeni sürüm ayrı klasöre hazırlanır, doğrulanır, sonra etkinleştirilir (yarım kurulum

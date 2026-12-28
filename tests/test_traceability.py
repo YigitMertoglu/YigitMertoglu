@@ -18,7 +18,7 @@ DOCS = [TRACE, ROOT / "docs" / "TEHDIT_MODELI.md"]
 REF = re.compile(r"tests/(test_\w+\.py)::(test_\w+)")
 SCRIPT = re.compile(r"`([\w.-]+-kurulum\.(?:ps1|sh))`")
 PATH = re.compile(r"`((?:avionics|cockpit_ai|gokvatan|deploy|tests|docs|\.github)/[\w./-]+\."
-                  r"(?:py|sh|ps1|yml|service|md)|Dockerfile|docker-compose\.yml|\.gitattributes)`")
+                  r"(?:py|sh|ps1|yml|service|md|iss)|Dockerfile|docker-compose\.yml|\.gitattributes)`")
 ROW = re.compile(r"^\| *([A-Z]{2,4}-\d{2}) *\|(.*)$", re.M)
 
 

@@ -10,3 +10,4 @@
 *.wav binary
 *.webp binary
 *.zip binary
+*.iss text eol=crlf

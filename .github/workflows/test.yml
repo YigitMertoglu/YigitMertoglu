@@ -1,4 +1,5 @@
-# GÖKVATAN otomatik testleri: her gönderimde testler, kurulum betikleri (Linux, Windows) ve Docker imajı.
+# GÖKVATAN otomatik testleri: her gönderimde testler, kurulum betikleri (Linux, Windows), Windows kurulum programı (exe)
+# ve Docker imajı.
 name: Testler
 
 on:
@@ -109,6 +110,76 @@ jobs:
         with:
           name: ozet-windows
           path: ${{ runner.temp }}/ozet-windows.txt
+
+  windows-exe:
+    name: Windows · kurulum programı (exe)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write          # taslak sürüme (Releases) yükleme; yayımlanmadıkça yalnızca depo yöneticileri görür
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Kurulum programını derle
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File deploy\windows\build-exe.ps1 -Python (Get-Command python).Source -Out "$env:RUNNER_TEMP\dist" -Work "$env:RUNNER_TEMP\work"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Deneme için bir sonraki sürümün kurulum programı
+        shell: powershell
+        run: |
+          $src2 = Join-Path $env:RUNNER_TEMP 'gokvatan-yeni'
+          New-Item -ItemType Directory -Path $src2 | Out-Null
+          foreach ($f in @('main.py', 'admin_app.py', 'cockpit_bridge.py', 'requirements.txt')) { Copy-Item $f $src2 }
+          foreach ($d in @('gokvatan', 'cockpit_ai', 'avionics', 'deploy')) { Copy-Item -Recurse $d $src2 }
+          $init = "$src2\gokvatan\__init__.py"
+          $v = ([regex]::Match((Get-Content $init -Raw), '__version__ = "([^"]+)"')).Groups[1].Value.Split('.')
+          $next = "$($v[0]).$($v[1]).$([int]$v[2] + 1)"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::WriteAllText($init, ((Get-Content $init -Raw -Encoding UTF8) -replace '__version__ = "[^"]+"', "__version__ = `"$next`""), $utf8NoBom)
+          Add-Content -Path "$src2\avionics\fuel.py" -Value '# deneme yaması' -Encoding UTF8
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$src2\deploy\windows\build-exe.ps1" -Python (Get-Command python).Source -Out "$env:RUNNER_TEMP\dist2" -Work "$env:RUNNER_TEMP\work2" -Iscc (Get-ChildItem "$env:RUNNER_TEMP\work" -Recurse -Filter ISCC.exe | Select-Object -First 1).FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Kur, yeniden çalıştır, sunucuya bağla, güncelle, kaldır
+        shell: powershell
+        run: |
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\dist\GOKVATAN-Kurulum-*.exe").FullName
+          $exe2 = (Get-ChildItem "$env:RUNNER_TEMP\dist2\GOKVATAN-Kurulum-*.exe").FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\windows-exe.ps1 -Exe $exe -Exe2 $exe2 -Python (Get-Command python).Source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kurulum-gunlukleri
+          path: ${{ runner.temp }}/exe-gunlukleri
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GOKVATAN-Kurulum
+          path: ${{ runner.temp }}/dist
+      - name: Taslak sürüm (Releases)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/modest-hopper-ca0zy5'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          exe=$(ls "$RUNNER_TEMP"/dist/GOKVATAN-Kurulum-*.exe)
+          ver=$(basename "$exe" .exe); ver=${ver#GOKVATAN-Kurulum-}
+          tag="v$ver"
+          # aynı sürümün önceki taslağı silinir (taslakların etiketi yoktur; yayımlanmış sürüme dokunulmaz)
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id" | while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            done
+          sha=$(cut -d' ' -f1 "$exe.sha256")
+          printf '%s\n' "GÖKVATAN $ver istasyon kurulum programı (Windows 10/11, 64 bit)." "" \
+            "Çift tıklayın ve İleri ile ilerleyin. Python ve gerekli tüm bileşenler dosyanın içindedir; internet gerekmez." \
+            "Güncelleme: yeni sürümün kurulum programını çalıştırın; yalnızca değişen dosyalar yazılır." "" \
+            "SHA-256: $sha" "Kaynak: $GITHUB_SHA" > "$RUNNER_TEMP/notlar.md"
+          gh release create "$tag" "$exe" "$exe.sha256" --draft --target "$GITHUB_SHA" \
+            --title "GÖKVATAN $ver" --notes-file "$RUNNER_TEMP/notlar.md" --repo "$GITHUB_REPOSITORY"
 
   linux-kurulum:
     name: Linux · kurulum betikleri (systemd)
