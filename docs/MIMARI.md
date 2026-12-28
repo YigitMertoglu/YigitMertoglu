@@ -209,6 +209,9 @@ Kurulum motoru `gokvatan/kurulum/` altındadır (yalnızca standart kütüphane)
 - `__main__.py`: komut satırı (`kur`, `guncelle`, `geri-al`, `durum`, `temizle`, `manifest`).
 - `sihirbaz.py`: Tkinter kurulum sihirbazı; seçimlere göre `deploy/` altındaki betiği çalıştırır.
 - Sunucu tarafı: `cockpit_ai/server/updates.py` sunucunun kendi istasyon dosyalarından listeyi üretir.
+- Windows kurulum programı (`GOKVATAN-Kurulum-<sürüm>.exe`, `deploy/windows/gokvatan.iss`): Inno Setup taşıyıcısı;
+  Python çalışma ortamını (`<kurulum>\python`) ve paketleri koyar, `install-client.ps1`'i `-Python` ve `-Wheels`
+  ile çalıştırır, sonucu denetler. İçeriği `deploy/windows/exe_hazirla.py` hazırlar, `build-exe.ps1` derler.
 
 ```
  kaynak (klasör / sunucu)          istasyon kurulum kökü

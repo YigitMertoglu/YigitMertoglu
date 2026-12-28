@@ -5,7 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
-| 5.5 | 28.12.2026 | Kurulum sihirbazı (İleri / Geri / Son), fark güncellemesi (yalnızca değişen dosyalar, sabit bağlantı), sunucudan otomatik güncelleme |
+| 5.5 | 28.12.2026 | Windows kurulum programı (exe, Python içinde), kurulum sihirbazı (İleri / Geri / Son), fark güncellemesi (yalnızca değişen dosyalar, sabit bağlantı), sunucudan otomatik güncelleme |
 | 5.4 | 28.12.2026 | Gerçek trafik: ADS-B alıcısı (SBS-1, aircraft.json), kayıt ve oynatma, STCA ve acil kod uyarıları, doğrulama aracı |
 | 5.3.1 | 28.12.2026 | QC düzeltmeleri: bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, çakışmasız harita etiketleri |
 | 5.3 | 28.12.2026 | Sertifikasyona hazırlık: mimari, tehdit modeli, izlenebilirlik, test kapsamı; iki güvenlik düzeltmesi |
@@ -32,6 +32,15 @@ dosyalarıyla (sihirbaz veya betik) yapılır; 5.4 kurulumu (`app` klasörü) ke
 eski klasör silinir. Sonraki sürümler sunucudan otomatik gelebilir.
 
 ### Yeni
+- **Windows kurulum programı** `GOKVATAN-Kurulum-5.5.0.exe`: indirilip çift tıklanan tek dosya; Türkçe kurulum
+  penceresi (Hoş geldiniz → Klasör → Bağlantı: bağımsız / merkezi sunucu → Seçenekler → Kurulmaya hazır →
+  Kuruluyor → *GÖKVATAN'ı şimdi başlat*). Python 3.12, Tkinter ve kütüphaneler içindedir; kurulum internetsiz
+  yapılır, bilgisayarda Python gerekmez. Yeni sürümün exe'si güncelleme yapar: klasör sorulmaz, sunucu
+  bağlantısı ve seçenekler korunur, Python'a dokunulmaz, programdan yalnızca değişen dosyalar yazılır. Eski
+  sürümün exe'si onaysız geri dönmez. Sessiz kurulum parametreleri (`/SUNUCU`, `/ANAHTARDOSYASI`,
+  `/KOKSERTIFIKA`, `/OTOMATIKGUNCELLEME`, `/MASAUSTU`) ve çıkış kodları. Kaldırma Python dahil her şeyi siler.
+  Üretim: `deploy/windows/build-exe.ps1` (Inno Setup 6.7.3, sabit sürüm ve özet); her gönderimde gerçek Windows'ta
+  derlenip kurulur, güncellenir ve kaldırılır.
 - **Kurulum sihirbazı** (`KURULUM.cmd` çift tıklama / `./kurulum.sh`): Hoş geldiniz (kurulacak ve kurulu sürüm)
   → Kurulum türü (istasyon / merkezi sunucu) → Klasör (gerekli ve boş alan, "5.4.0 -> 5.5.0 güncelleme") →
   Bağlantı (bağımsız / sunucu: adres, istasyon anahtarı, kök sertifika, *Bağlantıyı sına*) → Seçenekler

@@ -5,8 +5,8 @@
 .DESCRIPTION
     1. exe_hazirla.py ile içeriği hazırlar: bu betiği çalıştıran Python'un çalışma ortamı (Tkinter dahil), program
        dosyaları, bağımlılık paketleri (.whl) ve kurulum penceresi görselleri.
-    2. Inno Setup derleyicisini (ISCC.exe) bulur; yoksa NuGet'teki Tools.InnoSetup paketini indirir ve özetini
-       denetler (kurulum gerektirmez).
+    2. Inno Setup derleyicisinin sabit sürümünü NuGet'teki Tools.InnoSetup paketinden indirir ve özetini denetler
+       (kurulum gerektirmez; -Iscc ile başka bir ISCC.exe verilebilir).
     3. deploy\windows\gokvatan.iss betiğini derler: dist\GOKVATAN-Kurulum-<sürüm>.exe
 
     Pakete konacak Python 64 bit, Tkinter'li ve 3.11 veya üstü olmalıdır (python.org kurulumu ya da
@@ -62,11 +62,11 @@ $Version = (Get-Content (Join-Path $Payload 'surum.txt') -Raw).Trim()
 $PyMark = (Get-Content (Join-Path $Payload 'python\GOKVATAN-PYTHON.txt') -Raw).Trim()
 
 # --- Inno Setup derleyicisi
+# -Iscc verilmedikçe bilgisayarda kurulu Inno Setup kullanılmaz: aynı kaynaktan aynı kurulum programı çıksın diye
+# sabit sürüm (özeti denetlenmiş NuGet paketi) çalışma klasörüne açılır.
 if (-not $Iscc) {
-    foreach ($c in @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
-                     (Join-Path $Work "inno-$InnoVersion\tools\ISCC.exe"))) {
-        if ($c -and (Test-Path $c)) { $Iscc = $c; break }
-    }
+    $pinned = Join-Path $Work "inno-$InnoVersion\tools\ISCC.exe"
+    if (Test-Path $pinned) { $Iscc = $pinned }
 }
 if (-not $Iscc) {
     $nupkg = Join-Path $Work "tools.innosetup.$InnoVersion.nupkg"

@@ -178,3 +178,9 @@ Adımlar:
   `/v2/update/*` uçları, kurulum betikleri sürümlü yerleşime geçti (zamanlanmış görev / systemd zamanlayıcısı,
   Windows Uygulamalar kaydı), `KURULUM.cmd`, `kurulum.sh`, uygulamada güncelleme bildirimi. Tehdit modeli G9,
   KUR-08 … KUR-15. Sihirbaz ekranları sanal ekranda denetlendi; Windows'ta sihirbaz penceresi elle denenmedi.
+- 28.12.2026 — 5.5 Windows kurulum programı (kullanıcı isteği: "exe bir dosya indirirsin ya, o şekilde; hep
+  Visual Studio'dan denemeyeyim"): `GOKVATAN-Kurulum-<sürüm>.exe` (Inno Setup 6.7.3), Python ve paketler içinde,
+  internetsiz kurulum; `deploy/windows/gokvatan.iss`, `exe_hazirla.py`, `build-exe.ps1`; `install-client.ps1`
+  `-Wheels`; CI işi *Windows · kurulum programı (exe)* ve taslak sürüm. KUR-16, `tests/test_exe.py`. Pencereler
+  Wine altında denetlendi; gerçek Windows'ta pencere elle denenmedi (CI sessiz kurulumu dener). Exe imzasızdır:
+  kurumsal dağıtımda kod imzalama sertifikası gerekir.

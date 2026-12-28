@@ -7,11 +7,12 @@ kurulumu için `docs/SUNUCU_KURULUM.md`, istasyonun işletim sistemi sıkılaşt
 
 | | Windows 10/11 | Linux (Ubuntu, Debian, RHEL ailesi) |
 |---|---|---|
+| Kurulum programı | `GOKVATAN-Kurulum-<sürüm>.exe` (çift tıklama; Python içinde) | — |
 | Sihirbaz | `KURULUM.cmd` (çift tıklama) | `./kurulum.sh` |
 | Betik | `deploy\windows\install-client.ps1` | `deploy/linux/install-client.sh` |
 | Program | `C:\Program Files\GOKVATAN\surumler\<sürüm>` | `/opt/gokvatan/surumler/<sürüm>` |
 | Etkin sürüm | `C:\Program Files\GOKVATAN\guncel.json` | `/opt/gokvatan/guncel.json` |
-| Python ortamı | `C:\Program Files\GOKVATAN\venv` | `/opt/gokvatan/venv` |
+| Python ortamı | `C:\Program Files\GOKVATAN\venv` (kurulum programıyla Python da `...\GOKVATAN\python`) | `/opt/gokvatan/venv` |
 | İstasyon ayarı (bilgisayar geneli) | `C:\ProgramData\GOKVATAN\station.json` | `/etc/gokvatan/station.json` |
 | Personel verisi | `Belgeler\GOKVATAN` (her kullanıcı) | `~/GOKVATAN` (her kullanıcı) |
 | Başlatma | Başlat menüsü / masaüstü kısayolu | `gokvatan` komutu / uygulama menüsü |
@@ -30,9 +31,73 @@ Sihirbaz da betik de:
   disk kullanımı*).
 - İlerlemeyi `[adım/toplam] açıklama` satırlarıyla yazar (sihirbaz ilerleme çubuğunu bunlardan çizer).
 
-## Kurulum sihirbazı
+## Windows kurulum programı (önerilen)
 
-Kurulum dosyalarının bulunduğu klasörde:
+`GOKVATAN-Kurulum-<sürüm>.exe` tek dosyadır; bilinen Windows kurulum penceresiyle kurar. Python, Tkinter ve
+programın kullandığı kütüphaneler (Pillow, ReportLab, pygame) dosyanın içindedir: bilgisayarda Python kurulu
+olması, internet ya da komut satırı gerekmez. Windows 10/11, 64 bit; yönetici onayı (UAC) istenir.
+
+Pencereler: **Hoş geldiniz** (yeni kurulum ya da "5.5.0 kurulu, 5.5.1 sürümüne güncellenecek") → **Klasör**
+(varsayılan `C:\Program Files\GOKVATAN`; güncellemede sorulmaz) → **Bağlantı** (*Bağımsız: veriler bu
+bilgisayarda* / *Merkezi sunucuya bağlı*; istasyon zaten bir sunucuya bağlıysa *Mevcut bağlantıyı koru* /
+*Başka bir merkezi sunucuya bağla*) → **Merkezi sunucu** (adres ve istasyon anahtarı) → **Kök sertifika**
+(isteğe bağlı) → **Seçenekler** (masaüstü kısayolu; otomatik güncelleme, yalnızca sunucuya bağlı istasyonda) →
+**Kurulmaya hazır** (seçimlerin özeti) → **Kuruluyor** → **GÖKVATAN kuruldu** (*GÖKVATAN'ı şimdi başlat*).
+
+Kurulum programı yalnızca bir taşıyıcıdır: Python'u `C:\Program Files\GOKVATAN\python` klasörüne koyar, asıl
+kurulumu bu belgedeki `install-client.ps1` betiği yapar (sürümlü yerleşim, izinler, kısayollar, Uygulamalar
+kaydı, otomatik güncelleme görevi). Bağımlılıklar exe'nin içindeki paketlerden kurulur, paket deposuna
+bağlanılmaz. Betiğin çıktısı `C:\ProgramData\GOKVATAN\kurulum-gunlugu.txt` dosyasına yazılır.
+
+**Güncelleme:** yeni sürümün kurulum programı çalıştırılır. Klasör sorulmaz, istasyon ayarı (sunucu bağlantısı),
+masaüstü kısayolu ve otomatik güncelleme seçimi korunur. Python değişmediyse Python dosyalarına hiç dokunulmaz;
+programdan yalnızca değişen dosyalar yazılır (aşağıda *Güncelleme ve disk kullanımı*). Aynı sürümün exe'si
+yeniden çalıştırılırsa program "güncel" bulunur, dosya kopyalanmaz. Daha yeni bir sürüm kuruluyken eski sürümün
+exe'si çalıştırılırsa geri dönüş için onay istenir (varsayılan *Hayır*). Merkezi sunucuya bağlı istasyonlarda
+sonraki sürümler otomatik güncellemeyle de gelir; exe'yi yeniden çalıştırmak gerekmez.
+
+**Kurulum başarısız olursa** önceki sürüm çalışmaya devam eder; pencere hatayı ve günlük dosyasının yolunu
+gösterir. Kurulum programı betiğin çıkış kodunun yanında kurulumun sonucunu da (etkin sürüm kaydı, başlatıcı,
+Python ortamı) denetler.
+
+**Kaldırma:** Ayarlar → Uygulamalar → GÖKVATAN → Kaldır. Python dahil kurulum klasörü silinir; istasyon ayarı
+ve personel verileri korunur.
+
+**Toplu (sessiz) kurulum** (Grup İlkesi, Intune, Configuration Manager):
+
+```
+GOKVATAN-Kurulum-5.5.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\kurulum\gokvatan.log
+    [/SUNUCU=https://gv-sunucu.kurum.local:8790 /ANAHTARDOSYASI=C:\kurulum\OPS-01.anahtar]
+    [/KOKSERTIFIKA=C:\kurulum\kok.crt] [/OTOMATIKGUNCELLEME=1] [/MASAUSTU=0] [/ESKISURUM=1]
+```
+
+| Parametre | Anlamı |
+|---|---|
+| `/SUNUCU=` | Merkezi sunucu adresi (verilmezse bağımsız kurulur ya da mevcut bağlantı korunur) |
+| `/ANAHTARDOSYASI=` | İstasyon anahtarını içeren dosya. Anahtar komut satırında verilmez: komut satırı günlüklere ve süreç listesine düşer |
+| `/KOKSERTIFIKA=` | Kurumun kök sertifikası (isteğe bağlı) |
+| `/OTOMATIKGUNCELLEME=1` / `0` | Sunucudan otomatik güncelleme görevi |
+| `/MASAUSTU=1` / `0` | Tüm kullanıcıların masaüstüne kısayol |
+| `/ESKISURUM=1` | Daha yeni sürüm kuruluyken eski sürüme onaysız dönülür |
+
+Çıkış kodları: `0` kuruldu; `10` kurulum betiği başarısız; `11` betik bitti ama kurulum eksik; diğerleri Inno
+Setup kodlarıdır (ör. `1`: başlatılamadı veya eski sürüm onaylanmadı, `5`: kullanıcı iptal etti).
+
+**İmza ve doğrulama:** Kurulum programı kod imzalama sertifikasıyla imzalanmamıştır; Windows SmartScreen ilk
+açılışta "Windows bilgisayarınızı korudu" uyarısı gösterebilir (*Ek bilgi → Yine de çalıştır*). Dosyanın
+yanındaki `.sha256` dosyasındaki özet `Get-FileHash GOKVATAN-Kurulum-5.5.0.exe` çıktısıyla karşılaştırılmalıdır.
+Kurumsal dağıtımda exe kurumun kod imzalama sertifikasıyla imzalanmalıdır (`signtool sign`).
+
+**Üretim:** `deploy\windows\build-exe.ps1` (Windows, Python 3.11+ ile): Python çalışma ortamını, program
+dosyalarını, paketleri ve görselleri `deploy\windows\exe_hazirla.py` ile hazırlar; Inno Setup derleyicisini
+(sabit sürüm, SHA-256 denetimiyle, kurulum gerektirmeden) indirir ve `deploy\windows\gokvatan.iss` betiğini
+derler. Her gönderimde otomatik testte exe Windows'ta derlenir; internetsiz kurulur, yeniden çalıştırılır,
+sunucuya bağlanır, bir sonraki sürümün exe'siyle güncellenir ve kaldırılır (`.github/scripts/windows-exe.ps1`).
+
+## Kurulum sihirbazı (kurulum klasöründen)
+
+Kurulum programı yerine kaynak klasörden de kurulabilir (Linux'ta tek yol budur). Kurulum dosyalarının
+bulunduğu klasörde:
 
 - **Windows**: `KURULUM.cmd` çift tıklanır, yönetici onayı (UAC) verilir.
 - **Linux**: `./kurulum.sh` çalıştırılır; masaüstünde yönetici parolası sorulur (pkexec, yoksa sudo).

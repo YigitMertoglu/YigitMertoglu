@@ -140,7 +140,7 @@ jobs:
           $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
           [IO.File]::WriteAllText($init, ((Get-Content $init -Raw -Encoding UTF8) -replace '__version__ = "[^"]+"', "__version__ = `"$next`""), $utf8NoBom)
           Add-Content -Path "$src2\avionics\fuel.py" -Value '# deneme yaması' -Encoding UTF8
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$src2\deploy\windows\build-exe.ps1" -Python (Get-Command python).Source -Out "$env:RUNNER_TEMP\dist2" -Work "$env:RUNNER_TEMP\work2" -Iscc (Get-ChildItem "$env:RUNNER_TEMP\work" -Recurse -Filter ISCC.exe | Select-Object -First 1).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$src2\deploy\windows\build-exe.ps1" -Python (Get-Command python).Source -Out "$env:RUNNER_TEMP\dist2" -Work "$env:RUNNER_TEMP\work"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Kur, yeniden çalıştır, sunucuya bağla, güncelle, kaldır
         shell: powershell
