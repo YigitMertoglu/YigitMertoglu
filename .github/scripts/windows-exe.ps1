@@ -112,6 +112,8 @@ if (-not $pyStamp) { $pyStamp = Get-ChildItem "$inst\python" -Filter 'python3*.d
 $pyTime = $pyStamp.LastWriteTimeUtc
 $sizeMb = [math]::Round(((Get-ChildItem $inst -Recurse -File -Force | Measure-Object Length -Sum).Sum) / 1MB, 1)
 Write-Host "    kurulum klasörü: $sizeMb MB (Python, sanal ortam ve program)"
+$regMb = [math]::Round((Get-ItemProperty $uninstKey).EstimatedSize / 1024, 1)
+Check ([math]::Abs($regMb - $sizeMb) -lt 0.15 * $sizeMb) "Uygulamalar listesindeki boyut ($regMb MB) kurulum klasörüne yakın ($sizeMb MB)"
 $firstSeconds = $r.Seconds
 
 # ------------------------------------------------------------------ 2. aynı exe yeniden

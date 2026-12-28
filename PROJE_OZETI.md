@@ -74,7 +74,10 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   Güncellemede yalnızca SHA-256 özeti değişen dosyalar alınır, değişmeyenler sabit bağlantıyla paylaşılır,
   etkin + bir önceki sürüm saklanır; hazırlama ayrı klasörde, tam doğrulama, atomik etkinleştirme, geri alma.
   Merkezi sunucu kendi istasyon dosyalarını dağıtır (`/v2/update/*`); istasyonlar zamanlanmış görev / systemd
-  zamanlayıcısıyla sunucudan güncellenir. Windows Uygulamalar listesi kaydı ve Kaldır.
+  zamanlayıcısıyla sunucudan güncellenir. Windows Uygulamalar listesi kaydı ve Kaldır. Windows için tek dosyalık
+  kurulum programı `GOKVATAN-Kurulum-<sürüm>.exe` (Inno Setup; Python, Tkinter ve paketler içinde, internetsiz
+  kurulum; yeni sürümün exe'si yalnızca değişen dosyaları yazar); her gönderimde Windows'ta derlenip kurulur,
+  güncellenir, kaldırılır ve taslak sürüm olarak GitHub Releases'a yüklenir.
 
 ## 3. Teknoloji
 
@@ -147,12 +150,13 @@ gokvatan/               Uygulama
 tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_gokvatan, test_security,
                         test_server, test_handover, test_notify, test_sms, test_notam, test_printing,
                         test_foureyes, test_backup, test_client_guard, test_intro, test_gui (arayüz),
-                        test_traceability (belge başvuruları), test_adsb, test_kurulum)
+                        test_traceability (belge başvuruları), test_adsb, test_kurulum, test_exe)
 KURULUM.cmd, kurulum.sh Kurulum sihirbazını açar (kurulum.pyw); Windows tarafı deploy/windows/sihirbaz.ps1
 deploy/linux/           install-client.sh (/opt/gokvatan), install-server.sh (/opt/gokvatan-sunucu,
                         gokvatan-sunucu yönetim komutu), gokvatan-server.service (sıkılaştırılmış systemd)
 deploy/windows/         install-client.ps1 (Program Files\GOKVATAN), install-server.ps1 (NSSM hizmeti,
-                        LOCAL SERVICE, gokvatan-sunucu.cmd); UTF-8 BOM + CRLF
+                        LOCAL SERVICE, gokvatan-sunucu.cmd); UTF-8 BOM + CRLF; gokvatan.iss (kurulum
+                        programı, Inno Setup), exe_hazirla.py (exe içeriği), build-exe.ps1 (exe derleme)
 Dockerfile, docker-compose.yml, .env.example   Sunucu imajı ve sunucu + PostgreSQL
 .github/workflows/      test.yml (otomatik test); .github/scripts/ kurulum denetim betikleri, kapsam_raporu.py
 docs/                   SUNUCU_KURULUM, ISTASYON_KURULUM, ISTEMCI_KORUMASI, YOL_HARITASI; sertifikasyona
@@ -306,9 +310,9 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
 1. **Gerçek ortamda deneme**: kurumun Windows 10/11 istasyonlarında (GPO, vekil sunucu, virüs koruması) ve çok
    bilgisayarlı ağda kurulum; tehdit modelindeki kalan risklerin kurumla değerlendirilmesi (çevrimdışı giriş
    süresi, TLS zorunluluğu, hız sınırının tek süreçte tutulması).
-2. **Windows kurulum paketi** (sihirbaz ve fark güncellemesi 5.5'te yapıldı): Python'u içinde taşıyan, kod
-   imzalama sertifikasıyla imzalı paket (MSI / MSIX); dağıtılan dosya listesinin çevrimdışı anahtarla
-   imzalanması; WDAC / AppLocker için yayıncı kuralı.
+2. **İmzalı dağıtım** (Python'u içinde taşıyan kurulum programı 5.5'te yapıldı): exe'nin kod imzalama
+   sertifikasıyla imzalanması (SmartScreen uyarısı kalkar); dağıtılan dosya listesinin çevrimdışı anahtarla
+   imzalanması; paket özetlerinin sabitlenmesi (`--require-hashes`); WDAC / AppLocker için yayıncı kuralı.
 3. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
 4. **Gözetim verisi, ikinci adım** (ADS-B 5.4'te yapıldı): gerçek alıcı kaydıyla QC K-1 karşılaştırması;
    kurumun onaylı gözetim verisi ASTERIX CAT021 / CAT062 (resmi şartname ve örnek veri gerekir); MLAT ile çapraz

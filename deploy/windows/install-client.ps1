@@ -302,7 +302,13 @@ foreach ($link in $links) {
 $status = (& $VPy -E -s $Launcher --kurulum durum --hedef $InstallDir --json) -join "`n" | ConvertFrom-Json
 $venvBytes = (Get-ChildItem -LiteralPath $Venv -Recurse -File -Force -ErrorAction SilentlyContinue |
               Measure-Object -Property Length -Sum).Sum
-$sizeKb = [int][Math]::Ceiling(([double]$status.disk_fiziksel + [double]$venvBytes) / 1024)
+# Kurulum programının getirdiği Python kurulum klasörünün içindeyse (<kurulum>\python) boyuta o da girer.
+$pyDir = Split-Path $PyExe -Parent
+$pyBytes = 0
+if ($pyDir.StartsWith($InstallDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    $pyBytes = (Get-ChildItem $pyDir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+}
+$sizeKb = [int][Math]::Ceiling(([double]$status.disk_fiziksel + [double]$venvBytes + [double]$pyBytes) / 1024)
 $uninstallCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $UninstallScript + '" -Uninstall -InstallDir "' + $InstallDir + '"'
 New-Item -Path $UninstallKey -Force | Out-Null
 $props = [ordered]@{
