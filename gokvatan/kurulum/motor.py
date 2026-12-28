@@ -715,7 +715,15 @@ def _hata(metin):
         r.destroy()
     except Exception:
         pass
-    sys.stderr.write(metin + "\\n")
+    if sys.stderr is not None:                     # pythonw: hata akışı yoktur
+        try:
+            sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+        try:
+            sys.stderr.write(metin + "\\n")
+        except (OSError, UnicodeError):
+            pass
     raise SystemExit(2)
 
 

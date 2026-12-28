@@ -208,23 +208,34 @@ def test_launcher_runs_active_version_and_staged_notice(tmp_path):
 
     def digest():
         out = subprocess.run([sys.executable, "-E", "-s", str(inst.root / "baslat.pyw"), "--client-digest"],
-                             capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60).stdout
+                             capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path, timeout=60).stdout
         return next((w for w in out.split() if len(w) == 64), "")
     assert digest() == inst.current_manifest().digest
     inst.rollback()
     assert digest() == inst.current_manifest().digest == motor.build_manifest(s1).digest
     out = subprocess.run([sys.executable, "-E", "-s", str(inst.root / "baslat.pyw"), "--kurulum", "durum"],
-                         capture_output=True, text=True, env=env, cwd=tmp_path, timeout=60).stdout
+                         capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path, timeout=60).stdout
     assert "Etkin sürüm  : 9.6.0" in out and "Önceki sürüm : 9.6.1" in out
     # Çalışan 9.6.0 iken 9.6.1 etkinleştirilirse program yeniden açılınca yeni sürüm başlar
     inst.rollback()
     assert motor.staged_version(inst.versions_dir / "9.6.0", "9.6.0") == "9.6.1"
     assert motor.staged_version(inst.versions_dir / "9.6.1", "9.6.1") == ""
     assert motor.staged_version(REPO, "9.6.0") == "" and motor.install_root_of(REPO) is None
+    # Bozuk etkin sürüm kaydında başlatıcı açılmaz; Türkçe mesaj yönlendirilmiş hata akışına (Windows'ta varsayılan
+    # kod sayfası Türkçe karakterleri yazamaz) ve hata akışı olmayan pythonw'ye hatasız iletilir. Hata penceresi
+    # testte açılmasın diye tkinter yok sayılır.
     (inst.root / "guncel.json").write_text("{}", "utf-8")
-    r = subprocess.run([sys.executable, "-E", "-s", str(inst.root / "baslat.pyw")], capture_output=True, text=True,
-                       env={**env, "DISPLAY": ""}, cwd=tmp_path, timeout=60)
-    assert r.returncode == 2 and "guncel.json" in r.stderr
+    launcher = str(inst.root / "baslat.pyw")
+    for stderr_none in (False, True):
+        code = ("import sys, runpy; sys.modules['tkinter'] = None; sys.argv = [sys.argv[1]]; "
+                + ("sys.stderr = None; " if stderr_none else "") + "runpy.run_path(sys.argv[0], run_name='__main__')")
+        r = subprocess.run([sys.executable, "-E", "-s", "-c", code, launcher], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", env=env, cwd=tmp_path, timeout=60)
+        assert r.returncode == 2, r.stderr
+        if stderr_none:
+            assert r.stderr == ""
+        else:
+            assert "Etkin sürüm bilgisi (guncel.json) okunamadı" in r.stderr
 
 
 def test_cli_commands(tmp_path, capsys):
