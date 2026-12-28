@@ -289,7 +289,7 @@ def main(argv=None) -> int:
     else:
         sys.stdout.write(md)
     if a.csv:
-        Path(a.csv).write_text(rep.alerts_csv(), encoding="utf-8-sig")
+        Path(a.csv).write_text(rep.alerts_csv(), encoding="utf-8-sig", newline="")   # satır sonu csv modülünden (\r\n)
         print(f"Uyarı listesi: {a.csv}")
     if not rep.records:
         print("Kayıtta okunabilir veri yok.", file=sys.stderr)

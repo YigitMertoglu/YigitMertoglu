@@ -76,6 +76,8 @@ güncellenir (istemci denetimi `enforce` kipindeyse yeni özet sunucuda onaylan�
   eşleştirme / STCA / acil kod / kesinti uyarıları, doğrulama aracı.
 - `tests/test_gui.py::test_live_traffic_from_recording`: kayıttan oynatma arayüzde; tüm modüller canlı
   kaynakla açılır; kaynak penceresinden simülasyona dönülür.
+- Doğrulama aracının uyarı CSV'si Windows'ta satır aralarına boş satır koyuyordu (`\r\r\n`); Windows CI işi
+  yakaladı, giderildi ve testle denetlenir.
 - Arayüz testlerinde aralıklı zaman aşımı giderildi (5.3.1'de de vardı, kapsam ölçümü altında yaklaşık iki
   çalıştırmada bir): önceki testlerin Tk nesneleri testin sunucu iş parçacığında çöp toplanınca girişteki bir
   istek 4 sn sınırını aşıyordu. Arayüz testlerinde çöp toplama yalnızca test sonunda, ana iş parçacığında yapılır;

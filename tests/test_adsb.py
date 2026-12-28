@@ -427,7 +427,9 @@ def test_surveillance_check_reports_gaps_alerts_and_emergencies(tmp_path, capsys
     assert "GENEL ACİL DURUM (7700)" in md
     assert sc.main([str(path), "--md", str(tmp_path / "r.md"), "--csv", str(tmp_path / "u.csv")]) == 0
     assert (tmp_path / "r.md").read_text("utf-8").startswith("# Gözetim kaydı doğrulama raporu")
-    rows = (tmp_path / "u.csv").read_text("utf-8-sig").splitlines()
+    raw = (tmp_path / "u.csv").read_bytes()
+    assert b"\r\r\n" not in raw                                     # Windows'ta boş satır oluşmaz
+    rows = raw.decode("utf-8-sig").splitlines()
     assert rows[0].startswith("baslangic_utc;") and len(rows) == len(rep.alerts) + 1
     assert sc.main([str(tmp_path / "yok.log")]) == 2
 
