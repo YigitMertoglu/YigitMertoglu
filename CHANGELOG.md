@@ -93,12 +93,15 @@ eski klasör silinir. Sonraki sürümler sunucudan otomatik gelebilir.
 - Siber güvenlik sorumlusu güncellemeden sonra bütünlük taban çizgisini yeniden alır.
 
 ### Bilinen sınırlar
-- `KURULUM.cmd` ve betikler imzasızdır; Windows SmartScreen ilk açılışta uyarabilir. Kurumda kod imzalama
-  sertifikasıyla imzalanmalıdır.
+- `GOKVATAN-Kurulum-<sürüm>.exe`, `KURULUM.cmd` ve betikler imzasızdır; Windows SmartScreen ilk açılışta
+  "Windows bilgisayarınızı korudu" uyarısı verir (*Ek bilgi* → *Yine de çalıştır*). Kurumda kod imzalama
+  sertifikasıyla imzalanmalıdır; o zamana kadar exe'nin SHA-256 özeti sürüm notundaki değerle karşılaştırılır.
 - Dağıtılan dosya listesi ayrıca imzalanmaz; güven çapası TLS ile bağlanılan merkezi sunucudur (TEHDIT_MODELI
   G9-1). Listenin çevrimdışı anahtarla imzalanması yol haritasındadır.
 - Sihirbaz Linux'ta sanal ekranda test edildi; Windows'ta sihirbaz penceresi elle denenmedi (betikler ve
-  zamanlanmış görev Windows'ta otomatik testte gerçek makinede denenir).
+  zamanlanmış görev Windows'ta otomatik testte gerçek makinede denenir). Exe'nin sessiz kurulumu, güncellemesi
+  ve kaldırılması gerçek Windows'ta otomatik testte, pencereleri Wine'da denendi; pencereler gerçek Windows'ta
+  elle tıklanmadı.
 
 ## 5.4 — Gerçek trafik verisi (28.12.2026)
 
