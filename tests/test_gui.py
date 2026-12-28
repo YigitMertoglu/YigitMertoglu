@@ -273,6 +273,18 @@ def test_console_layout_small_screen_and_data_blocks(app):
     def script():
         yield from _login_with_dialog(mw, "1001", "740318")
         mw.open_module("console")
+        # Arka planda daha yeni sürüm etkinleştirildi: durum çubuğunda bildirim, operasyon kaydında iz
+        from gokvatan.ui import mainwindow as mwmod
+        orig = mwmod.staged_version
+        mwmod.staged_version = lambda app_dir, running: "9.9.9"
+        try:
+            mw._check_staged_update()
+            assert "9.9.9" in mw.sb["update"].cget("text") and mw.staged_update == "9.9.9"
+            assert any(r.get("action") == "GUNCELLEME" for r in mw.ops.oplog.tail(5))
+        finally:
+            mwmod.staged_version = orig
+        mw._check_staged_update()
+        assert mw.sb["update"].cget("text") == ""
         root = mw.root
         for w, h in ((1366, 700), (1280, 650)):
             root.geometry(f"{w}x{h}+0+0")
@@ -497,3 +509,149 @@ def test_live_traffic_from_recording(app, tmp_path):
     drive(mw.root, script, timeout=120)
     assert not mw.errors, "\n".join(mw.errors)
     assert seen["planned"] >= 10
+
+
+def test_install_wizard_pages_install_and_failure(tmp_path, monkeypatch):
+    """Kurulum sihirbazı: sayfalar, doğrulama, sahte kurulum betiğiyle ilerleme, sonuç ve hata sayfası."""
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as ex:                                   # ekran yok
+        pytest.skip(f"Tk başlatılamadı: {ex}")
+    import tkinter.messagebox as mb
+
+    from gokvatan.kurulum import sihirbaz as sz
+    monkeypatch.setattr(mb, "askyesno", lambda *a, **k: False)
+    monkeypatch.setattr(sz, "launch_installed", lambda plan: launched.append(plan.target))
+    launched, runs = [], []
+
+    class FakeRun(sz.ScriptRun):
+        def start(self):
+            runs.append(self)
+            for ln in ("[1/6] Python denetleniyor", "[3/6] Program dosyaları kuruluyor (yalnızca değişenler)",
+                       "  Dosyalar hazırlanıyor: 25/50"):
+                self.events.put(("line", ln))
+            return self
+
+        def end(self, code, lines):
+            for ln in lines:
+                self.events.put(("line", ln))
+            self.events.put(("exit", code))
+
+    w = sz.Wizard(root, runner=FakeRun, admin=True)
+    target = tmp_path / "kok"
+    gui_state = {}
+
+    def scenario():
+        yield 0.1
+        assert isinstance(w.page, sz.WelcomePage) and str(w.btn_back.cget("state")) == "disabled"
+        w.next()
+        assert isinstance(w.page, sz.KindPage)
+        w.next()
+        folder = w.page
+        assert isinstance(folder, sz.FolderPage)
+        folder.var.set("goreli/yol")
+        w.next()
+        assert isinstance(w.page, sz.FolderPage) and "tam yol" in w.error.cget("text")
+        folder.var.set(str(target))
+        w.next()
+        conn = w.page
+        assert isinstance(conn, sz.ConnectionPage)
+        conn.mode.set("sunucu")
+        conn._mode()
+        conn.url.set("ftp://x")
+        w.next()
+        assert isinstance(w.page, sz.ConnectionPage) and "http" in w.error.cget("text")
+        conn.url.set("http://127.0.0.1:9")
+        conn.key.set("k" * 30)
+        conn._test()
+        yield (lambda: "Sınanıyor" not in str(conn.result.cget("text")), "bağlantı sınaması")
+        assert "ulaşılamıyor" in str(conn.result.cget("text"))
+        w.next()
+        opts = w.page
+        assert isinstance(opts, sz.OptionsPage) and str(opts.chk_auto.cget("state")) == "normal"
+        w.next()
+        assert isinstance(w.page, sz.SummaryPage) and w.btn_next.cget("text") == "Kur"
+        w.next()
+        assert isinstance(w.page, sz.InstallPage) and w.installing
+        assert str(w.btn_next.cget("state")) == "disabled"
+        cmd = runs[-1].cmd
+        assert str(target) in cmd and ("-AutoUpdate" in cmd or "--auto-update" in cmd)
+        yield (lambda: w.page.step_total == 6, "ilerleme satırları")
+        inst = w.page
+        assert 0 < float(inst.bar.cget("value")) < 1000 and "Adım 3 / 6" in inst.stage.cget("text")
+        w.cancel()                                                   # kurulum sürerken kapatılamaz
+        assert "kapatılamaz" in w.error.cget("text")
+        runs[-1].end(0, ["SONUÇ: 5.4.0 -> 5.5.0 güncellendi: 50 dosya; alınan 3 dosya", "[6/6] Otomatik güncelleme"])
+        yield (lambda: isinstance(w.page, sz.DonePage), "sonuç sayfası")
+        done = w.page
+        assert done.ok and w.btn_next.cget("text") == "Son" and "alınan 3 dosya" in done.result
+        assert str(w.btn_back.cget("state")) == "disabled"
+        # Yeniden dene: başarısız kurulum, Geri ile Özet'e dönülür
+        done.ok = False
+        w.show(w.pages.index(w.page_of(sz.SummaryPage)))
+        w.next()
+        runs[-1].end(1, ["HATA: Diskte yeterli boş alan yok.", "HATA: Program dosyaları kurulamadı (ayrıntı yukarıda)."])
+        yield (lambda: isinstance(w.page, sz.DonePage), "hata sayfası")
+        assert not w.page.ok and w.btn_next.cget("text") == "Kapat"
+        assert "boş alan" in w.page.error and "ayrıntı yukarıda" not in w.page.error
+        assert str(w.btn_back.cget("state")) == "normal"
+        w.show_log()
+        gui_state["log"] = len(w.page_of(sz.InstallPage).lines)
+        w.back()
+        assert isinstance(w.page, sz.SummaryPage)
+        w.next()
+        runs[-1].end(0, ["SONUÇ: Program güncel (5.5.0); dosya alınmadı."])
+        yield (lambda: isinstance(w.page, sz.DonePage) and w.page.ok, "ikinci deneme")
+        w.next()                                                     # Son: program başlatılır, pencere kapanır
+        yield (lambda: closed, "pencere kapandı")
+
+    closed = []
+    monkeypatch.setattr(root, "destroy", lambda: closed.append(True))
+    drive(root, scenario, timeout=60)
+    tk.Tk.destroy(root)
+    assert launched == [str(target)] and gui_state["log"] >= 3
+
+
+def test_install_wizard_server_kind_and_non_admin(tmp_path, monkeypatch):
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception as ex:                                   # ekran yok
+        pytest.skip(f"Tk başlatılamadı: {ex}")
+    from gokvatan.kurulum import sihirbaz as sz
+    w = sz.Wizard(root, admin=False)
+
+    def scenario():
+        yield 0.05
+        w.next()
+        assert isinstance(w.page, sz.WelcomePage) and "yönetici" in w.error.cget("text")
+        w.admin = True
+        w.next()
+        kind = w.page
+        kind.var.set("sunucu")
+        kind._changed()
+        assert w.plan.target == sz.default_target("sunucu")
+        steps = [p.step for p in w.active()]
+        assert "Sunucu ayarları" in steps and "Bağlantı" not in steps and "Seçenekler" not in steps
+        w.page_of(sz.FolderPage).var.set(str(tmp_path / "sunucu"))
+        w.next()
+        w.next()
+        sp = w.page
+        assert isinstance(sp, sz.ServerPage)
+        sp.db.set("postgresql")
+        sp.db_url.set("mysql://x")
+        w.next()
+        assert "PostgreSQL" in w.error.cget("text")
+        sp.db.set("sqlite")
+        sp.cert.set(str(tmp_path / "yok.crt"))
+        w.next()
+        assert "birlikte" in w.error.cget("text")
+        sp.cert.set("")
+        sp.nssm.set(str(tmp_path / "nssm.exe"))
+        (tmp_path / "nssm.exe").write_bytes(b"MZ")
+        w.next()
+        assert isinstance(w.page, sz.SummaryPage), w.error.cget("text")
+
+    drive(root, scenario, timeout=30)
+    root.destroy()

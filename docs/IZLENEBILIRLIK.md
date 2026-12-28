@@ -1,6 +1,6 @@
 # GÖKVATAN — Gereksinim izlenebilirlik tablosu
 
-Sürüm 5.4.0 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
+Sürüm 5.5.0 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
 bağlanmıştır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, mimari `docs/MIMARI.md` dosyasındadır.
 
 **Otomatik denetim** (`tests/test_traceability.py`, her gönderimde GitHub Actions'ta çalışır):
@@ -14,7 +14,7 @@ Yeni bir test veya gereksinim eklendiğinde bu tablo aynı değişiklikte günce
 Kaynak sütunu gereksinimin dayandığı düzenlemeyi gösterir. Sistem bir karar destek aracıdır; düzenlemeye
 uygunluk beyanı değildir. *İç gereksinim*: kurumun / projenin kendi gereksinimi.
 
-Özet: 85 gereksinim, 220 doğrulama başvurusu.
+Özet: 93 gereksinim, 233 doğrulama başvurusu.
 
 ---
 
@@ -144,6 +144,14 @@ Gerçek makinelerde, her gönderimde GitHub Actions ile denenir.
 | KUR-05 | Docker ile sunucu ve PostgreSQL: yetkisiz kullanıcı, salt okunur kök, sağlık denetimi, uçtan uca oturum | İç gereksinim | `Dockerfile`, `docker-compose.yml` | CI: `docker-kurulum.sh` |
 | KUR-06 | Program özeti Windows ve Linux kurulumlarında aynıdır (istemci denetiminde tek onaylı özet) | İç gereksinim | `.gitattributes`, `cockpit_ai/client_guard.py` | CI: `.github/workflows/test.yml` (özet karşılaştırma işi) |
 | KUR-07 | Sunucu komut satırı: istasyon tanımlama, listeleme ve iptal; ilk yönetici (yalnızca hiç hesap yokken); zincir doğrulama; durum; yedek, yedek denetimi ve yalnızca boş veritabanına geri yükleme | İç gereksinim | `cockpit_ai/server/cli.py` | `tests/test_backup.py::test_cli_administration_commands` |
+| KUR-08 | Sürüm dosya listesi (manifest) istemci denetimindeki program özetiyle aynı kuralla üretilir; sunucu kodu, önbellek ve derlenmiş dosyalar listeye girmez; güvensiz yol (`..`, mutlak yol, ters bölü, sürücü harfi, gizli ad, izin verilmeyen klasör), geçersiz özet / boyut / sürüm, eksik zorunlu dosya ve beyan edilen özetle uyuşmayan liste reddedilir | İç güvenlik gereksinimi | `gokvatan/kurulum/motor.py` | `tests/test_kurulum.py::test_manifest_matches_client_digest_and_excludes_server_code`, `tests/test_kurulum.py::test_manifest_rejects_unsafe_entries`, `tests/test_kurulum.py::test_manifest_rejects_bad_version_digest_and_missing_entry` |
+| KUR-09 | Güncelleme yalnızca değişen dosyaları alır; değişmeyen dosyalar önceki sürüme sabit bağlantıyla bağlanır (diskte bir kez); etkin ve bir önceki sürüm dışındakiler silinir; bir önceki sürüme geri dönülebilir; her işlem günlüğe yazılır | İç gereksinim (disk ve ağ kullanımı) | `gokvatan/kurulum/motor.py` | `tests/test_kurulum.py::test_install_update_reuses_unchanged_files_rollback_and_prune`, `tests/test_kurulum.py::test_legacy_single_folder_install_is_migrated` |
+| KUR-10 | Güncelleme atomiktir: yeni sürüm ayrı klasöre hazırlanıp tümüyle doğrulanmadan etkinleşmez; bozuk veri, bağımlılık kurulumu hatası, yetersiz disk alanı veya eşzamanlı güncellemede etkin sürüm değişmez ve yarım klasör kalmaz; bağımlılıklar yalnızca liste değiştiğinde kurulur | İç gereksinim (kesintisiz işletme) | `gokvatan/kurulum/motor.py` | `tests/test_kurulum.py::test_failed_update_leaves_active_version_untouched`, `tests/test_kurulum.py::test_requirements_change_runs_pip_once_and_pip_failure_keeps_old`, `tests/test_kurulum.py::test_lock_and_disk_space` |
+| KUR-11 | Kurulumdaki değiştirilmiş (kurcalanmış) ya da fazladan eklenmiş dosya güncelleme denetiminde fark edilir ve kaynaktan temiz sürümle onarılır; yerel bozuk dosya yeni sürüme taşınmaz; daha eski sürüme yalnızca açık izinle dönülür | İç güvenlik gereksinimi | `gokvatan/kurulum/motor.py` | `tests/test_kurulum.py::test_current_older_and_repair` |
+| KUR-12 | Başlatıcı etkin sürümü çalıştırır (geri almadan sonra önceki sürümü); bozuk etkin sürüm kaydında açılmaz; açık programa daha yeni bir sürümün etkinleştirildiği bildirilir ve operasyon kaydına yazılır; kurulum komut satırı (kur, güncelle, durum, geri al, temizle, dosya listesi) çalışır | İç gereksinim | `gokvatan/kurulum/motor.py`, `gokvatan/kurulum/__main__.py`, `gokvatan/ui/mainwindow.py` | `tests/test_kurulum.py::test_launcher_runs_active_version_and_staged_notice`, `tests/test_kurulum.py::test_cli_commands`, `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
+| KUR-13 | Merkezi sunucu istasyonlara kendi sürümünü dağıtır: dosya listesi ve sıkıştırılmış dosyalar yalnızca geçerli istasyon anahtarıyla; yalnızca listedeki dosyalar (özetle istenir, yol ile istenemez; sunucu kodu dağıtılmaz); sunucu dosyaları değişince liste yenilenir; `GOKVATAN_UPDATE=off` ile kapatılır; istasyon yalnızca değişen dosyaları indirir | İç güvenlik gereksinimi | `cockpit_ai/server/updates.py`, `cockpit_ai/server/app.py`, `gokvatan/kurulum/kaynak.py` | `tests/test_kurulum.py::test_station_updates_from_server_downloading_only_changed_files`, `tests/test_kurulum.py::test_server_feed_follows_changed_files_and_station_file_errors` |
+| KUR-14 | Kurulum sihirbazı (İleri / Geri / Son): her adım girdiyi doğrular (göreli yol, adres, anahtar, sertifika çifti, veritabanı adresi, yönetici yetkisi); kurulum türüne göre adımlar değişir; seçimlere uygun kurulum betiği komutu üretilir; istasyon anahtarı ve veritabanı parolası günlükte gizlenir; kurulu sürüm algılanır; ilerleme betik satırlarından izlenir; kurulum sürerken pencere kapatılamaz; hata sayfası nedenini ve günlüğü gösterir, Geri ile yeniden denenir | İç gereksinim | `gokvatan/kurulum/sihirbaz.py` | `tests/test_kurulum.py::test_wizard_builds_script_commands_and_hides_secrets`, `tests/test_kurulum.py::test_wizard_detects_installed_versions`, `tests/test_gui.py::test_install_wizard_pages_install_and_failure`, `tests/test_gui.py::test_install_wizard_server_kind_and_non_admin` |
+| KUR-15 | Kurulum betikleri sürümlü yerleşimi kurar ve günceller: yeniden çalıştırmak yalnızca değişen dosyaları kopyalar (Windows'ta NTFS sabit bağlantısı denetlenir); Ayarlar > Uygulamalar kaydı ve Kaldır; sunucudan otomatik güncelleme görevi / zamanlayıcısı SYSTEM / root ile çalışıp sunucudaki sürümü denetler; kaldırmada görev ve kayıt silinir | İç gereksinim | `deploy/windows/install-client.ps1`, `deploy/linux/install-client.sh` | CI: `windows-kurulum.ps1`, `linux-kurulum.sh`, `docker-kurulum.sh` |
 
 ## Arayüz
 

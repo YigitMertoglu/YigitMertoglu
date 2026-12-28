@@ -355,6 +355,27 @@ için bilgi güvenliği birimine bildirim gider. `enforce` kipinde yalnızca ona
 Ayrıntılar, sınırlar ve istasyon bilgisayarlarının işletim sistemi sıkılaştırması (AppLocker / WDAC,
 fapolicyd / SELinux / AppArmor, kiosk): **`docs/ISTEMCI_KORUMASI.md`**.
 
+### İstasyon güncellemesi
+
+Sunucu, kendi kurulumundaki istasyon dosyalarını (sunucuyla aynı sürüm) istasyonlara dağıtır. Otomatik
+güncellemesi açık istasyonlar (`install-client` betiğinde `-AutoUpdate` / `--auto-update`, sihirbazda
+*Merkezi sunucudan otomatik güncelle*) açılışta ve her gece sunucudaki sürümü denetler ve **yalnızca değişen
+dosyaları** indirir. Böylece sürüm yükseltmesi şöyle yapılır:
+
+1. Sunucu yeni sürüme yükseltilir (kurulum betiği yeni sürümün klasöründen yeniden çalıştırılır, Docker'da imaj
+   yeniden oluşturulur).
+2. İstasyonlar ilk denetimde yeni sürümü alır; açık program kapatılıp açıldığında yeni sürüm başlar.
+3. Tüm istasyonlar güncellendikten sonra `GOKVATAN_MIN_CLIENT` yükseltilir.
+
+```bash
+export GOKVATAN_UPDATE=off                 # dağıtımı kapatır (varsayılan: açık)
+```
+
+Uçlar istasyon anahtarı ister: `GET /v2/update/manifest` (dosya listesi: yol, SHA-256, boyut, program özeti) ve
+`GET /v2/update/file/<sha256>?gz=1` (dosya, sıkıştırılmış). Dosya yol ile değil özetle istenir; sunucu kodu
+(`cockpit_ai/server/`) dağıtılmaz. Sunucu başlarken dağıtım durumunu yazar (`İstasyon güncellemesi: açık: 5.5.0,
+96 dosya, …`). İstasyon tarafı ve disk kullanımı: `docs/ISTASYON_KURULUM.md` → *Güncelleme ve disk kullanımı*.
+
 ---
 
 ## 7. Bağlantı kesildiğinde

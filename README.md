@@ -1,4 +1,4 @@
-# GÖKVATAN v5.4 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.5 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
 
@@ -19,7 +19,10 @@ mimari (`docs/MIMARI.md`), tehdit modeli (`docs/TEHDIT_MODELI.md`), gereksinim i
 (`docs/IZLENEBILIRLIK.md`) ve test kapsamı (`docs/TEST_KAPSAMI.md`). v5.3.1 kalite kontrol bulgularını
 giderir (bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, harita veri bloklarının çakışması).
 v5.4 ile harita **gerçek trafiği** de gösterebilir: ADS-B alıcısı (SBS-1 / aircraft.json), kayıt ve kayıttan
-oynatma, STCA, acil durum kodu ve veri kesintisi uyarıları, kayıt doğrulama aracı. Sürümler arası değişiklikler için
+oynatma, STCA, acil durum kodu ve veri kesintisi uyarıları, kayıt doğrulama aracı. v5.5 ile **kurulum sihirbazı**
+(`KURULUM.cmd` / `kurulum.sh`: İleri > İleri > Son) ve **fark güncellemesi** gelmiştir: güncellemede yalnızca
+değişen dosyalar indirilir ve kopyalanır, değişmeyenler diskte ikinci kez yer tutmaz, istasyonlar merkezi
+sunucudan kendiliğinden güncellenebilir. Sürümler arası değişiklikler için
 `CHANGELOG.md`, projenin genel özeti için `PROJE_OZETI.md` dosyasına bakın.
 
 > **Not:** Eğitim ve karar destek amaçlıdır. Gerçek operasyonda AIP Türkiye, güncel NOTAM, onaylı uçuş planlama
@@ -48,6 +51,14 @@ CockpitAI butonu metrik kartlarla üst üste biniyordu, AI asistanındaki `CLOSE
 Balıkesir yerine Batman (`BAL`) kodu kullanılıyordu.
 
 ---
+
+## Kurulum (personel bilgisayarı veya sunucu)
+
+Kurulum dosyalarının bulunduğu klasörde **Windows'ta `KURULUM.cmd`** çift tıklanır (yönetici onayı istenir),
+**Linux'ta `./kurulum.sh`** çalıştırılır. Sihirbaz kurulum türünü (istasyon / merkezi sunucu), klasörü, sunucu
+bağlantısını ve otomatik güncellemeyi sorar, kurulumu yapar ve programı başlatır. Bu bilgisayarda eski bir sürüm
+kuruluysa aynı sihirbaz güncelleme yapar; yalnızca değişen dosyalar kopyalanır. Ayrıntılar:
+`docs/ISTASYON_KURULUM.md`, `docs/SUNUCU_KURULUM.md`. Aşağıdaki bölüm geliştirme ortamı içindir.
 
 ## VS Code ile kurulum
 

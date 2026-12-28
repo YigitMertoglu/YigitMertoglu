@@ -1,6 +1,6 @@
 # GÖKVATAN — Test kapsamı raporu
 
-Sürüm 5.4 itibarıyla geçerlidir. Son elle ölçüm: 28.12.2026 (5.4); güncel değerler her gönderimde otomatik testin
+Sürüm 5.5 itibarıyla geçerlidir. Son elle ölçüm: 28.12.2026 (5.5); güncel değerler her gönderimde otomatik testin
 özetinde ve `test-kapsami` iş çıktısındadır. Bu rapor, testlerin kodun ne kadarını
 çalıştırdığını ve çalıştırmadığı yerlerin neden kapsam dışı kaldığını gösterir. Gereksinimlerin testlere
 izlenmesi `docs/IZLENEBILIRLIK.md`, tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md` dosyasındadır.
@@ -20,20 +20,20 @@ izlenmesi `docs/IZLENEBILIRLIK.md`, tehditler ve karşı önlemler `docs/TEHDIT_
   altındadır: amaç kapsamın fark edilmeden düşmesini önlemektir.
 - Gruplama `.github/scripts/kapsam_raporu.py` dosyasındadır. *Arayüz ve etkileşimli araçlar*: `gokvatan/ui/`,
   `cockpit_ai/ui.py`, `cockpit_ai/admin_gui.py`, `cockpit_ai/admin.py` (etkileşimli komut satırı),
-  `gokvatan/sound.py`.
+  `gokvatan/sound.py`, `gokvatan/kurulum/sihirbaz.py` (kurulum sihirbazı, %81).
 
 ## 2. Sonuç
 
 | Grup | Dosya | Satır | Satır kapsamı | Dal | Dal kapsamı | Toplam |
 |---|---:|---:|---:|---:|---:|---:|
-| Havacılık hesapları (`avionics`) | 14 | 1647 | %94 | 546 | %86 | **%92** |
-| Merkezi sunucu (`cockpit_ai/server`) | 9 | 1619 | %89 | 444 | %78 | **%87** |
+| Havacılık hesapları (`avionics`) | 14 | 1647 | %94 | 546 | %87 | **%93** |
+| Merkezi sunucu (`cockpit_ai/server`) | 10 | 1702 | %89 | 474 | %78 | **%87** |
 | Erişim ve kayıt çekirdeği (`cockpit_ai`) | 16 | 2632 | %87 | 796 | %77 | **%85** |
-| Uygulama çekirdeği (`gokvatan`) | 14 | 2998 | %88 | 864 | %77 | **%85** |
-| Arayüz ve etkileşimli araçlar (Tkinter) | 21 | 7068 | %67 | 1788 | %47 | **%63** |
-| Arayüz dışındaki tüm kod | 53 | 8896 | %89 | 2650 | %79 | **%87** |
+| Uygulama çekirdeği (`gokvatan`) | 18 | 3754 | %88 | 1098 | %78 | **%86** |
+| Arayüz ve etkileşimli araçlar (Tkinter) | 22 | 7918 | %69 | 1970 | %49 | **%65** |
+| Arayüz dışındaki tüm kod | 58 | 9735 | %89 | 2914 | %79 | **%87** |
 
-Tüm kod (arayüz dahil): **%76**.
+Tüm kod (arayüz dahil): **%77**.
 
 ### Modüller (arayüz dışı, en düşükten)
 
@@ -42,16 +42,18 @@ Tüm kod (arayüz dahil): **%76**.
 | `cockpit_ai/__init__.py` | 12 | 4 | %31 |
 | `gokvatan/intro.py` | 110 | 22 | %53 |
 | `cockpit_ai/engine.py` | 263 | 108 | %65 |
-| `cockpit_ai/server/cli.py` | 187 | 58 | %72 |
-| `gokvatan/config.py` | 63 | 12 | %73 |
+| `cockpit_ai/server/cli.py` | 188 | 58 | %72 |
+| `gokvatan/config.py` | 62 | 12 | %73 |
 | `cockpit_ai/paths.py` | 110 | 14 | %73 |
 | `cockpit_ai/server/__init__.py` | 44 | 2 | %74 |
-| `gokvatan/models.py` | 177 | 40 | %75 |
+| `gokvatan/models.py` | 179 | 42 | %78 |
 | `cockpit_ai/comms.py` | 43 | 16 | %80 |
 | `gokvatan/printing.py` | 182 | 54 | %80 |
 | `gokvatan/reporting.py` | 165 | 32 | %80 |
 | `cockpit_ai/sessions.py` | 159 | 44 | %81 |
+| `gokvatan/kurulum/__main__.py` | 125 | 32 | %82 |
 | `cockpit_ai/threats.py` | 120 | 72 | %82 |
+| `gokvatan/kurulum/kaynak.py` | 88 | 16 | %83 |
 | `cockpit_ai/server/limits.py` | 101 | 28 | %83 |
 | `avionics/weather.py` | 189 | 88 | %84 |
 | `cockpit_ai/notify.py` | 376 | 130 | %84 |
@@ -60,6 +62,7 @@ Tüm kod (arayüz dahil): **%76**.
 | `gokvatan/traffic.py` | 404 | 108 | %85 |
 | `cockpit_ai/bridge.py` | 203 | 48 | %86 |
 | `cockpit_ai/policy.py` | 133 | 40 | %86 |
+| `gokvatan/kurulum/motor.py` | 542 | 184 | %88 |
 | `cockpit_ai/server/db.py` | 316 | 82 | %88 |
 | `avionics/geo.py` | 109 | 28 | %89 |
 | `gokvatan/mapdata.py` | 19 | 0 | %89 |
@@ -68,12 +71,13 @@ Tüm kod (arayüz dahil): **%76**.
 | `gokvatan/notam.py` | 507 | 172 | %90 |
 | `cockpit_ai/server/status.py` | 108 | 30 | %90 |
 | `gokvatan/sms.py` | 525 | 168 | %90 |
-| `cockpit_ai/server/app.py` | 633 | 170 | %90 |
+| `cockpit_ai/server/app.py` | 654 | 180 | %90 |
 | `cockpit_ai/client_guard.py` | 87 | 30 | %91 |
 | `avionics/airspace.py` | 74 | 24 | %91 |
 | `cockpit_ai/server/backup.py` | 121 | 44 | %91 |
 | `cockpit_ai/server/clientcheck.py` | 70 | 18 | %91 |
 | `avionics/fatigue.py` | 97 | 30 | %91 |
+| `cockpit_ai/server/updates.py` | 61 | 20 | %91 |
 | `avionics/health.py` | 95 | 34 | %91 |
 | `gokvatan/handover.py` | 195 | 44 | %92 |
 | `avionics/conflict.py` | 103 | 36 | %93 |
@@ -82,10 +86,10 @@ Tüm kod (arayüz dahil): **%76**.
 | `avionics/fuel.py` | 153 | 34 | %93 |
 | `avionics/adsb.py` | 288 | 96 | %94 |
 | `avionics/sim.py` | 159 | 36 | %95 |
-| `avionics/birdstrike.py` | 79 | 40 | %95 |
 | `gokvatan/surveillance_check.py` | 214 | 54 | %95 |
 | `gokvatan/passenger.py` | 48 | 18 | %95 |
 | `avionics/routing.py` | 173 | 60 | %96 |
+| `avionics/birdstrike.py` | 79 | 40 | %97 |
 | `avionics/diversion.py` | 68 | 22 | %97 |
 | `avionics/airports.py` | 60 | 18 | %97 |
 | `cockpit_ai/integrity.py` | 71 | 22 | %100 |
@@ -146,12 +150,19 @@ Kapsam incelemesinde test edilmediği görülen güvenlik yolları için:
 - `tests/test_backup.py::test_cli_administration_commands`: sunucu komut satırı (istasyon, ilk yönetici, doğrulama,
   durum, yedek, geri yükleme).
 - `tests/test_cockpit_ai.py::test_bridge_rejects_bad_input`: köprünün gövde sınırı ve hatalı istek yanıtları.
-- `tests/test_gui.py` (6 test): arayüz duman testleri, otomatik testte sanal ekranda; 5.3.1 ile bağlantı dönüşünde
+- `tests/test_gui.py` (8 test): arayüz duman testleri, otomatik testte sanal ekranda; 5.3.1 ile bağlantı dönüşünde
   sayfa yenileme, küçük ekranda konsol düğmeleri ve harita veri bloklarının çakışmaması, 5.4 ile kayıttan
   oynatılan gözetim verisi de sınanır.
 - 5.4: `tests/test_adsb.py` (18 test fonksiyonu, parametreli durumlarla 23 test): ADS-B ayrıştırma, iz birleştirme,
   yerel TCP / HTTP sunucusuyla alıcı bağlantısı ve kesinti, kayıt ve oynatma, operasyon motorunun canlı izlerle
   uyarıları, kayıt doğrulama aracı. Gerçek alıcı yerine yerel sunucular ve kayıtlar kullanılır.
+- 5.5: `tests/test_kurulum.py` (15 test fonksiyonu, parametreli durumlarla 26 test): sürüm dosya listesi ve güvensiz
+  girdiler, fark güncellemesi ve sabit bağlantı (aynı dosya düğümü denetlenir), geri alma ve temizlik, onarım,
+  eski sürüm reddi, yarıda kalan güncellemede etkin sürümün korunması, bağımlılık kurulumu, kilit ve disk alanı,
+  5.4 yerleşiminden geçiş, başlatıcı, komut satırı, gerçek sunucudan (yerel uvicorn) yalnızca değişen dosyaların
+  indirilmesi, sihirbazın ürettiği betik komutları ve gizli bilgilerin günlükte gizlenmesi. `tests/test_gui.py`'ye
+  sihirbazın tüm sayfaları, başarılı ve başarısız kurulum, sunucu türü ve yönetici olmayan kullanıcı için iki test
+  eklendi (toplam 8). Kurulum motoru %88, sunucu dağıtımı (`updates.py`) %91.
 
 5.4 çalışmasında arayüz testlerinde **aralıklı bir zaman aşımı** bulundu (5.3.1'de de vardı; kapsam ölçümü
 altında iki çalıştırmadan birinde): önceki testlerin Tk nesneleri, testin aynı süreçteki sunucu iş parçacığında

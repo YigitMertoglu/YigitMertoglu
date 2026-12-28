@@ -18,6 +18,7 @@ from tkinter import ttk
 from typing import Callable, Optional
 
 from cockpit_ai import notify
+from cockpit_ai import paths as cpaths
 from cockpit_ai.accounts import AccountStore
 from cockpit_ai.audit import AuditLog
 from cockpit_ai.permissions import Actor, AuthorizationError, require
@@ -27,6 +28,7 @@ from cockpit_ai.ui import AssistantPanel, CockpitAIWindow, CockpitLogin, LockOve
 
 from .. import __version__, notam, traffic
 from .. import printing as gprint
+from ..kurulum.motor import staged_version
 from ..config import CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, ZONES, dirs, type_code
 from ..models import Flight, describe_record
 from ..ops import EMERG_TAG, OpsEngine
@@ -44,6 +46,7 @@ POLICY_RELOAD_S = 30
 NOTIFY_CHECK_S = 30         # onaylanmayan bildirim yükseltme denetimi
 BADGE_S = 10                # bildirim sayacı yenileme
 SMS_CHECK_S = 900           # süresi geçen emniyet faaliyeti denetimi
+UPDATE_CHECK_S = 60         # arka planda etkinleştirilen yeni sürüm denetimi
 NOTAM_SYNC_S = 60           # NOTAM gelen klasörü + harita / divert yansıması
 PRINTER_SCAN_S = 600        # yazıcı listesinin yenilenmesi
 ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace",
@@ -188,6 +191,8 @@ class MainWindow:
         self._last_sms_check = time.time() - SMS_CHECK_S + 60       # ilk denetim açılıştan 1 dk sonra
         self._last_notam = time.time()
         self._last_printer_scan = time.time()
+        self._last_update_check = 0.0
+        self.staged_update = ""
         self.lbl_printer = None
 
     def _show_idle(self) -> None:
@@ -684,11 +689,26 @@ class MainWindow:
             lbl.pack(side="left")
             ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", pady=3)
             self.sb[key] = lbl
+        self.sb["update"] = ttk.Label(bar, text="", style="StatusWarn.TLabel")
+        self.sb["update"].pack(side="left")
         for key in ("range", "cursor"):
             lbl = ttk.Label(bar, text="", style="Status.TLabel", font=T.FONTS["mono_s"])
             lbl.pack(side="right")
             self.sb[key] = lbl
         self._refresh_src()
+
+    def _check_staged_update(self) -> None:
+        """Arka planda (otomatik güncelleme ya da kurulum) daha yeni bir sürüm etkinleştirildiyse bildirir."""
+        try:
+            ver = staged_version(cpaths.app_dir(), __version__)
+        except (OSError, ValueError):
+            ver = ""
+        if ver and ver != self.staged_update:
+            self.ops.oplog.write("SISTEM", "GUNCELLEME", {"surum": ver, "calisan": __version__})
+        self.staged_update = ver
+        if self.sb and "update" in self.sb:
+            self.sb["update"].configure(
+                text=f"Yeni sürüm {ver} kuruldu; program yeniden açıldığında başlar" if ver else "")
 
     def _refresh_src(self) -> None:
         ok, text = self.ops.source_status()
@@ -977,6 +997,9 @@ class MainWindow:
                 self._refresh_status()
             self._badges()
             self._link_status()
+            if now - self._last_update_check >= UPDATE_CHECK_S:
+                self._last_update_check = now
+                self._check_staged_update()
             if now - self._last_snapshot >= 2.0:
                 self._last_snapshot = now
                 self.ops.write_snapshot()

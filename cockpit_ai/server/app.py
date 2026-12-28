@@ -20,7 +20,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .. import notify as notify_mod
@@ -33,6 +33,7 @@ from . import rules
 from .clientcheck import ClientPolicy, ClientVerdict, event_details
 from .db import DocConflict, ServerDB, ServerStore
 from .limits import Limits, LoginGuard, wait_text
+from .updates import UpdateFeed
 
 API = 2
 SERVER_STATION = "SUNUCU"            # sunucunun kendi kayıtlarındaki istasyon adı
@@ -305,9 +306,10 @@ def escalation_tick(db: ServerDB, now: Optional[datetime] = None) -> list[str]:
 
 def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = None,
                escalation_interval: float = 0, clients: Optional[ClientPolicy] = None,
-               tls: Optional[bool] = None) -> FastAPI:
+               tls: Optional[bool] = None, updates: Optional[UpdateFeed] = None) -> FastAPI:
     """escalation_interval > 0 ise sunucu bu aralıkla (sn) onaylanmayan bildirimleri üst kademeye iletir.
-    clients: istemci denetimi (en düşük sürüm, program özeti); verilmezse ortam değişkenlerinden."""
+    clients: istemci denetimi (en düşük sürüm, program özeti); verilmezse ortam değişkenlerinden.
+    updates: istasyonlara güncelleme dağıtımı; verilmezse sunucunun kendi kurulumu (GOKVATAN_UPDATE)."""
 
     runtime = {"started": time.time(), "started_at": datetime.now().isoformat(timespec="seconds"),
                "escalation_last": "", "escalation_error": ""}
@@ -335,6 +337,7 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
     app.state.db = db
     guard = app.state.guard = LoginGuard(limits)
     cpol = app.state.clients = clients or ClientPolicy.from_env()
+    feed = app.state.updates = updates or UpdateFeed()
     client_seen: dict = {}                 # aynı istasyonun aynı bulgusu saatte bir kez kayda geçer
     client_lock = threading.Lock()
 
@@ -455,6 +458,30 @@ def create_app(db: ServerDB, api_docs: bool = False, limits: Optional[Limits] = 
             return JSONResponse({"ok": False, "api": API, "error": "Veritabanına ulaşılamıyor.", "code": "db"},
                                 status_code=503)
         return {"ok": True, "api": API, "version": VERSION, "time": datetime.now().isoformat(timespec="seconds")}
+
+    # ------------------------------------------------------------ istasyon güncellemesi (fark güncellemesi)
+    @app.get("/v2/update/manifest")
+    def update_manifest(w: Who = Depends(who)):
+        """Dağıtılan istasyon sürümünün dosya listesi. İstasyon anahtarı yeterli (güncelleme görevi personelsiz
+        çalışır)."""
+        if not feed.enabled:
+            raise ApiError(404, "Sunucu güncelleme dağıtmıyor (GOKVATAN_UPDATE=off).", "update_off")
+        m = feed.manifest()
+        if m is None:
+            raise ApiError(503, f"Güncelleme dosya listesi hazırlanamadı: {feed.error}", "update_error")
+        return m
+
+    @app.get("/v2/update/file/{sha}")
+    def update_file(sha: str, gz: int = 0, w: Who = Depends(who)):
+        if not feed.enabled:
+            raise ApiError(404, "Sunucu güncelleme dağıtmıyor (GOKVATAN_UPDATE=off).", "update_off")
+        data = feed.file(sha)
+        if data is None:
+            raise ApiError(404, "Dosya bu sürümde yok.", "not_found")
+        if gz:
+            import gzip
+            return Response(gzip.compress(data, compresslevel=6, mtime=0), media_type="application/gzip")
+        return Response(data, media_type="application/octet-stream")
 
     @app.get("/v2/status")
     def status(w: Who = Depends(who)):

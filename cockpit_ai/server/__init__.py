@@ -4,6 +4,8 @@
   app.py    HTTP API v2: istasyon anahtarı, personel jetonu, giriş, oturum, hesap, belge, kayıt
   rules.py  sunucu tarafı yetki kuralları
   cli.py    komut satırı (gokvatan_server.py)
+  updates.py istasyon güncellemesi: sunucunun kendi istasyon dosyaları (aynı sürüm) istasyonlara dağıtılır;
+            istasyon yalnızca özeti farklı dosyaları alır. GOKVATAN_UPDATE=off ile kapatılır.
 
 Sunucu bağımlılıkları yalnızca sunucu bilgisayarında gerekir: pip install -r requirements-server.txt
 """

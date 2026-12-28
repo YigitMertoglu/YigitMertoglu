@@ -13,7 +13,8 @@ import json
 import sys
 from pathlib import PurePosixPath
 
-INTERACTIVE = {"cockpit_ai/ui.py", "cockpit_ai/admin_gui.py", "cockpit_ai/admin.py", "gokvatan/sound.py"}
+INTERACTIVE = {"cockpit_ai/ui.py", "cockpit_ai/admin_gui.py", "cockpit_ai/admin.py", "gokvatan/sound.py",
+               "gokvatan/kurulum/sihirbaz.py"}
 
 GROUPS = [
     ("havacilik", "Havacılık hesapları (`avionics`)", lambda p: p.startswith("avionics/")),

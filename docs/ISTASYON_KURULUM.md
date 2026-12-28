@@ -7,14 +7,18 @@ kurulumu için `docs/SUNUCU_KURULUM.md`, istasyonun işletim sistemi sıkılaşt
 
 | | Windows 10/11 | Linux (Ubuntu, Debian, RHEL ailesi) |
 |---|---|---|
+| Sihirbaz | `KURULUM.cmd` (çift tıklama) | `./kurulum.sh` |
 | Betik | `deploy\windows\install-client.ps1` | `deploy/linux/install-client.sh` |
-| Program | `C:\Program Files\GOKVATAN\app` | `/opt/gokvatan/app` |
+| Program | `C:\Program Files\GOKVATAN\surumler\<sürüm>` | `/opt/gokvatan/surumler/<sürüm>` |
+| Etkin sürüm | `C:\Program Files\GOKVATAN\guncel.json` | `/opt/gokvatan/guncel.json` |
 | Python ortamı | `C:\Program Files\GOKVATAN\venv` | `/opt/gokvatan/venv` |
 | İstasyon ayarı (bilgisayar geneli) | `C:\ProgramData\GOKVATAN\station.json` | `/etc/gokvatan/station.json` |
 | Personel verisi | `Belgeler\GOKVATAN` (her kullanıcı) | `~/GOKVATAN` (her kullanıcı) |
 | Başlatma | Başlat menüsü / masaüstü kısayolu | `gokvatan` komutu / uygulama menüsü |
+| Kaldırma | Ayarlar → Uygulamalar → GÖKVATAN → Kaldır | `install-client.sh --uninstall` |
+| Otomatik güncelleme | "GOKVATAN Güncelleme" zamanlanmış görevi | `gokvatan-guncelleme.timer` |
 
-Her iki betik de:
+Sihirbaz da betik de:
 
 - Programı yalnızca yöneticinin yazabileceği bir klasöre kurar; personel programı değiştiremez.
 - Python'u `-E -s` ile başlatır: `PYTHONPATH` gibi ortam değişkenleri ve kullanıcının kendi paketleri yok
@@ -22,7 +26,90 @@ Her iki betik de:
 - İstasyonda sunucu kodunu kurmaz (gerekmez).
 - Sonunda kurulumun **program özetini** yazar. Sunucu, `GOKVATAN_CLIENT_CHECK=enforce` kipinde yalnızca
   onaylı özetle oturum açtırır; aynı sürümün değiştirilmemiş her kurulumunda özet aynıdır.
-- Yeniden çalıştırıldığında programı günceller (önce yeni klasöre kurar, sonra yer değiştirir).
+- Yeniden çalıştırıldığında programı günceller: yalnızca değişen dosyalar kopyalanır (aşağıda *Güncelleme ve
+  disk kullanımı*).
+- İlerlemeyi `[adım/toplam] açıklama` satırlarıyla yazar (sihirbaz ilerleme çubuğunu bunlardan çizer).
+
+## Kurulum sihirbazı
+
+Kurulum dosyalarının bulunduğu klasörde:
+
+- **Windows**: `KURULUM.cmd` çift tıklanır, yönetici onayı (UAC) verilir.
+- **Linux**: `./kurulum.sh` çalıştırılır; masaüstünde yönetici parolası sorulur (pkexec, yoksa sudo).
+
+Sihirbaz adımları: **Hoş geldiniz** (kurulacak sürüm, bu bilgisayarda kurulu sürüm) → **Kurulum türü**
+(istasyon / merkezi sunucu) → **Klasör** (gerekli ve boş alan; klasörde kurulu sürüm varsa işlem
+"5.4.0 -> 5.5.0 güncelleme" olarak gösterilir) → **Bağlantı** (bağımsız ya da merkezi sunucu: adres, istasyon
+anahtarı, kök sertifika, *Bağlantıyı sına*) → **Seçenekler** (masaüstü kısayolu, otomatik güncelleme) →
+**Özet** → **Kurulum** (ilerleme çubuğu, *Ayrıntıları göster* ile betiğin tüm çıktısı) → **Tamamlandı**
+(*GÖKVATAN'ı şimdi başlat*; program yönetici olmayan kullanıcı hesabıyla açılır). Merkezi sunucu seçilirse
+*Bağlantı* ve *Seçenekler* yerine *Sunucu ayarları* (veritabanı, TLS sertifikası, Windows'ta NSSM, hizmeti
+başlat) gelir ve `install-server` betiği çalışır.
+
+Kurulum başarısız olursa etkin sürüm değişmez; sihirbaz hata satırlarını ve günlüğün son satırlarını gösterir,
+*Geri* ile ayarlar düzeltilip yeniden denenebilir, günlük dosyaya kaydedilebilir. İstasyon anahtarı ve veritabanı
+parolası günlükte gizlenir.
+
+Sihirbaz yalnızca bir arayüzdür: aynı kurulum aşağıdaki betiklerle komut satırından (ve Grup İlkesi, Intune,
+Configuration Manager, Ansible ile toplu olarak) yapılır.
+
+**Python yoksa (Windows):** `KURULUM.cmd` önce Python 3.11+ arar. Bulamazsa ve kurulum klasöründe (veya
+`kurulum\` altında) python.org'dan indirilmiş `python-3.12.x-amd64.exe` varsa, dosyanın Python Software
+Foundation imzasını doğrular ve Python'u tüm kullanıcılar için, Tcl/Tk ile, sessizce kurar. İnternetten bir şey
+indirilmez; ağı kapalı istasyonlar için Python kurulum dosyası USB'deki kurulum klasörüne konur.
+
+**İmza uyarısı:** `KURULUM.cmd` ve betikler kod imzalama sertifikasıyla imzalanmadığı için Windows SmartScreen
+ilk açılışta uyarı gösterebilir. Kurum içi dağıtımda betikler kurumun kod imzalama sertifikasıyla imzalanmalı
+(`Set-AuthenticodeSignature`) ya da dağıtım aracıyla çalıştırılmalıdır.
+
+## Güncelleme ve disk kullanımı
+
+Her sürüm `surumler/<sürüm>` altında kendi klasöründedir; hangisinin çalışacağını `guncel.json` belirler.
+Güncelleme (sihirbaz, betik ya da otomatik güncelleme):
+
+1. Yeni sürümün dosya listesi (`manifest.json`: her dosyanın SHA-256 özeti ve boyutu) okunur.
+2. Yeni sürüm ayrı bir klasöre hazırlanır. **Özeti aynı olan dosyalar kopyalanmaz**: önceki sürümdeki dosyaya
+   sabit bağlantı (hard link) verilir, diskte ikinci kez yer tutmaz. Yalnızca değişen dosyalar kaynaktan alınır
+   (merkezi sunucudan güncellemede yalnızca bunlar ağdan iner, sıkıştırılarak).
+3. Kullanılan her yerel dosyanın özeti yeniden hesaplanır; değiştirilmiş (kurcalanmış) bir dosya yeni sürüme
+   taşınmaz, kaynaktan temizi alınır ve "onarıldı" olarak bildirilir.
+4. Hazırlanan klasörün tamamı dosya listesine karşı doğrulanır (fazla dosya da hatadır); bağımlılıklar yalnızca
+   `requirements.txt` değiştiyse ve önbelleksiz kurulur; Python dosyaları önceden derlenir.
+5. `guncel.json` tek adımda (atomik) değiştirilir. Açık program etkilenmez; program yeniden açıldığında yeni sürüm
+   başlar. Açık programın durum çubuğunda "Yeni sürüm X kuruldu; program yeniden açıldığında başlar" görünür.
+6. **Etkin sürüm ve bir önceki sürüm saklanır**, daha eskileri silinir. Böylece disk kullanımı en çok iki sürüm
+   kadardır; değişmeyen dosyalar paylaşıldığı için pratikte bir sürüm + değişen dosyalar kadardır.
+
+Herhangi bir adım başarısız olursa yarım klasör silinir, etkin sürüm değişmez. Aynı anda iki güncelleme
+çalışmaz (kilit dosyası). Her işlem `guncelleme.jsonl` günlüğüne yazılır (günlük 256 KB'ı aşınca kısaltılır).
+
+```bash
+# Durum: etkin sürüm, önceki sürüm, disk kullanımı (sabit bağlantılar bir kez sayılır), son işlemler
+gokvatan --kurulum durum
+# Bir önceki sürüme dönüş (program yeniden açıldığında önceki sürüm başlar)
+sudo gokvatan --kurulum geri-al
+```
+
+Windows'ta aynı komutlar: `"C:\Program Files\GOKVATAN\venv\Scripts\python.exe" -E -s
+"C:\Program Files\GOKVATAN\baslat.pyw" --kurulum durum` (geri alma yönetici komut isteminde).
+
+Örnek ölçüm (78 dosya, 2,4 MB program; tek dosyası değişen yeni sürüm): alınan 2 dosya (10,9 KB), değişmeyen
+76 dosya yeniden kullanıldı; iki sürüm diskte 7,9 MB yerine 4,0 MB.
+
+### Merkezi sunucudan otomatik güncelleme
+
+Merkezi sunucu, kendi kurulumundaki istasyon dosyalarını (aynı sürüm) istasyonlara dağıtır
+(`/v2/update/manifest`, `/v2/update/file/<özet>`; istasyon anahtarı gerekir, sunucu kodu dağıtılmaz). Sunucu
+yeni sürüme yükseltildiğinde istasyonlar da kendiliğinden yükselir:
+
+- Kurulumda `-AutoUpdate` / `--auto-update` (sihirbazda *Merkezi sunucudan otomatik güncelle*) verilirse
+  denetim **açılıştan 3 dakika sonra ve her gün 03:30'da** (20 dakikaya kadar rastgele gecikmeyle) çalışır:
+  Windows'ta SYSTEM hesabıyla "GOKVATAN Güncelleme" zamanlanmış görevi, Linux'ta `gokvatan-guncelleme.timer`.
+- Elle: `sudo gokvatan --kurulum guncelle --sunucu`.
+- Sunucudaki sürüm istasyondakinden eskiyse güncelleme yapılmaz (geri dönüş yalnızca `geri-al` ile, bilinçli).
+- İstasyona inen dosyalar sunucunun program özetini taşır; sunucu kendi özetini her zaman onaylı saydığı için
+  `GOKVATAN_CLIENT_CHECK=enforce` kipinde de güncellenen istasyonlar oturum açabilir.
+- Sunucuda `GOKVATAN_UPDATE=off` ile dağıtım kapatılır.
 
 ## Gereksinim: Python 3.11+
 
@@ -36,16 +123,20 @@ Her iki betik de:
 Yönetici PowerShell'inde, GÖKVATAN klasörünün içinden:
 
 ```powershell
-# Merkezi sunucuya bağlı istasyon (önerilen)
+# Merkezi sunucuya bağlı istasyon, sunucudan otomatik güncelleme (önerilen)
 powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1 `
-    -Server https://gv-sunucu.kurum.local:8790 -Key <istasyon-anahtarı> -Ca C:\kurulum\kok.crt
+    -Server https://gv-sunucu.kurum.local:8790 -Key <istasyon-anahtarı> -Ca C:\kurulum\kok.crt -AutoUpdate
 
 # Yerel mod (tek bilgisayar)
 powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1
 
-# Kaldırma (istasyon ayarı ve personel verileri korunur)
+# Kaldırma (istasyon ayarı ve personel verileri korunur); Ayarlar > Uygulamalar > Kaldır da aynısını yapar
 powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1 -Uninstall
 ```
+
+Diğer seçenekler: `-InstallDir`, `-Python`, `-NoDesktopShortcut`. Kurulum Ayarlar → Uygulamalar listesine
+"GÖKVATAN" olarak (sürüm, yayıncı, boyut) kaydedilir; kaldırma betiği `kaldir.ps1` olarak kurulum klasörüne
+kopyalanır.
 
 İzinler dil bağımsız hesap kimlikleriyle (SID) verilir; Türkçe Windows'ta da (*Yöneticiler*, *Kullanıcılar*)
 doğru çalışır. Çok sayıda istasyon için betik, Grup İlkesi başlangıç betiği veya Intune / Configuration Manager
@@ -55,7 +146,7 @@ ile dağıtılabilir.
 
 ```bash
 sudo ./deploy/linux/install-client.sh --server https://gv-sunucu.kurum.local:8790 \
-     --key <istasyon-anahtarı> --ca /yol/kok.crt
+     --key <istasyon-anahtarı> --ca /yol/kok.crt --auto-update
 sudo ./deploy/linux/install-client.sh                  # yerel mod
 sudo ./deploy/linux/install-client.sh --uninstall
 ```
@@ -139,5 +230,8 @@ verdiği her uyarıyı zamanıyla listeler. Bu liste aynı zaman aralığının 
    güncelle* ile taban çizgisi alır.
 2. *Program bütünlüğü → İstemci koruması* bölümündeki sıkılaştırma önerileri giderilir (yönetici olmayan hesap,
    uygulama denetimi: `docs/ISTEMCI_KORUMASI.md`).
-3. Sürüm güncellemesinde betik yeni sürümle yeniden çalıştırılır; sunucuda `GOKVATAN_MIN_CLIENT` tüm
-   istasyonlar güncellendikten sonra yükseltilir.
+3. Sürüm güncellemesi: otomatik güncelleme açıksa sunucu yükseltildiğinde istasyonlar kendiliğinden yükselir;
+   değilse sihirbaz veya betik yeni sürümün klasöründen yeniden çalıştırılır. Sunucuda `GOKVATAN_MIN_CLIENT`
+   tüm istasyonlar güncellendikten sonra yükseltilir.
+4. Güncellemeden sonra siber güvenlik sorumlusu taban çizgisini yeniden alır (program dosyaları değiştiği için
+   bütünlük denetimi farkları gösterir).

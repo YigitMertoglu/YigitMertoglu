@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.5 | 28.12.2026 | Kurulum sihirbazı (İleri / Geri / Son), fark güncellemesi (yalnızca değişen dosyalar, sabit bağlantı), sunucudan otomatik güncelleme |
 | 5.4 | 28.12.2026 | Gerçek trafik: ADS-B alıcısı (SBS-1, aircraft.json), kayıt ve oynatma, STCA ve acil kod uyarıları, doğrulama aracı |
 | 5.3.1 | 28.12.2026 | QC düzeltmeleri: bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, çakışmasız harita etiketleri |
 | 5.3 | 28.12.2026 | Sertifikasyona hazırlık: mimari, tehdit modeli, izlenebilirlik, test kapsamı; iki güvenlik düzeltmesi |
@@ -22,6 +23,73 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 3.3 | — | Orijinal sürüm |
 
 ---
+
+## 5.5 — Kurulum sihirbazı ve fark güncellemesi (28.12.2026)
+
+Kurulum artık bilinen "İleri > İleri > Son" penceresiyle yapılır; güncellemeler her seferinde programın tamamını
+indirip kopyalamaz, diskte birikmez. Veritabanı şeması değişmedi. Bu sürüme ilk geçiş, yeni sürümün kurulum
+dosyalarıyla (sihirbaz veya betik) yapılır; 5.4 kurulumu (`app` klasörü) kendiliğinden yeni yerleşime taşınır ve
+eski klasör silinir. Sonraki sürümler sunucudan otomatik gelebilir.
+
+### Yeni
+- **Kurulum sihirbazı** (`KURULUM.cmd` çift tıklama / `./kurulum.sh`): Hoş geldiniz (kurulacak ve kurulu sürüm)
+  → Kurulum türü (istasyon / merkezi sunucu) → Klasör (gerekli ve boş alan, "5.4.0 -> 5.5.0 güncelleme") →
+  Bağlantı (bağımsız / sunucu: adres, istasyon anahtarı, kök sertifika, *Bağlantıyı sına*) → Seçenekler
+  (masaüstü kısayolu, otomatik güncelleme) → Özet → Kurulum (ilerleme çubuğu, *Ayrıntıları göster*) →
+  Tamamlandı (*GÖKVATAN'ı şimdi başlat*). Sunucu türünde *Sunucu ayarları* (SQLite / PostgreSQL, TLS
+  sertifikası, Windows'ta NSSM, hizmeti başlat). Her adım girdiyi doğrular; hata sayfası nedeni ve günlüğün son
+  satırlarını gösterir, *Geri* ile yeniden denenir. İstasyon anahtarı ve veritabanı parolası günlükte gizlenir.
+  Program, yönetici olmayan kullanıcı hesabıyla açılır. Sihirbaz yalnızca arayüzdür; kurulum betikleri aynen
+  komut satırından ve toplu dağıtım araçlarıyla kullanılabilir.
+- **Python yoksa** (Windows): kurulum klasöründeki python.org kurulum dosyası (`python-3.12.x-amd64.exe`) imzası
+  doğrulanarak tüm kullanıcılar için, Tcl/Tk ile, sessizce kurulur; internetten bir şey indirilmez.
+- **Sürümlü yerleşim**: `surumler/<sürüm>/` (her sürümün kendi klasörü ve `manifest.json` dosya listesi),
+  `guncel.json` (etkin ve önceki sürüm), `baslat.pyw` (etkin sürümü çalıştıran başlatıcı), ortak `venv`.
+- **Fark güncellemesi** (`gokvatan/kurulum/motor.py`): yalnızca SHA-256 özeti değişen dosyalar alınır;
+  değişmeyenler önceki sürüme **sabit bağlantıyla** (hard link, NTFS ve Linux) bağlanır, diskte ikinci kez yer
+  tutmaz. Etkin ve bir önceki sürüm saklanır, daha eskileri silinir. Bağımlılıklar yalnızca `requirements.txt`
+  değiştiğinde ve önbelleksiz kurulur. Ölçüm: tek dosyası değişen sürümde 78 dosyadan 2'si alındı (10,9 KB);
+  iki sürüm diskte 7,9 MB yerine 4,0 MB.
+- **Güvenli güncelleme**: yeni sürüm ayrı klasöre hazırlanır, tamamı dosya listesine karşı doğrulanmadan
+  etkinleşmez, etkin sürüm tek atomik yazmayla değişir; hata olursa yarım klasör silinir ve eski sürüm çalışmaya
+  devam eder. Kurcalanmış yerel dosya yeni sürüme taşınmaz, kaynaktan temizi alınır ("onarıldı"). Eski sürüme
+  düşürme reddedilir. Kilit, boş alan denetimi, günlük (`guncelleme.jsonl`, 256 KB'ta kısaltılır).
+- **Sunucudan otomatik güncelleme**: merkezi sunucu kendi istasyon dosyalarını dağıtır
+  (`/v2/update/manifest`, `/v2/update/file/<özet>?gz=1`; istasyon anahtarı gerekir, sunucu kodu dağıtılmaz,
+  `GOKVATAN_UPDATE=off` ile kapatılır). Kurulumda `-AutoUpdate` / `--auto-update` ile istasyon açılıştan 3 dk
+  sonra ve her gün 03:30'da sunucudaki sürümü denetler, yalnızca değişen dosyaları sıkıştırılmış olarak indirir
+  (Windows: SYSTEM hesabıyla "GOKVATAN Güncelleme" görevi; Linux: `gokvatan-guncelleme.timer`, sıkılaştırılmış).
+  Sunucu yükseltilince istasyonlar da yükselir; sunucunun program özeti onaylı olduğu için `enforce` kipinde de
+  oturum açılır.
+- **Açık programda bildirim**: arka planda yeni sürüm etkinleştirilirse durum çubuğunda "Yeni sürüm X kuruldu;
+  program yeniden açıldığında başlar" görünür ve operasyon kaydına "Program güncellemesi" yazılır.
+- **Komut satırı**: `python -m gokvatan.kurulum kur | guncelle | geri-al | durum | temizle | manifest`; kurulu
+  istasyonda `gokvatan --kurulum durum`, `sudo gokvatan --kurulum geri-al`.
+- **Windows**: Ayarlar → Uygulamalar listesinde "GÖKVATAN" (sürüm, yayıncı, boyut) ve *Kaldır* (yönetici onayı
+  ister; görev, kısayollar ve kayıt silinir; istasyon ayarı ve personel verileri korunur). `-NoDesktopShortcut`.
+
+### Değişen
+- `install-client.ps1` / `install-client.sh` sürümlü yerleşimi kurar ve `[adım/toplam]` ilerleme satırları yazar;
+  yeniden çalıştırıldığında program güncelse hiçbir dosya kopyalanmaz.
+- Kısayollar ve `gokvatan` komutu `baslat.pyw`'yi açar; menü simgesi kurulum köküne kopyalanır.
+- Docker imajına `requirements.txt` eklendi (istasyon dosya listesinde gerekli).
+- Tehdit modeline G9 (güncelleme kanalı), izlenebilirlik tablosuna KUR-08 … KUR-15 eklendi.
+
+### Güncelleme notu
+- 5.4'ten: yeni sürümün kurulum dosyalarıyla sihirbaz veya betik çalıştırılır. Eski `app` klasöründeki dosyalar
+  yeni yerleşimde yeniden kullanılır (yalnızca değişenler kopyalanır), sonra `app` silinir. 5.4 programı açıksa
+  `app` silinemeyebilir; bir sonraki güncellemede yeniden denenir.
+- Otomatik güncelleme isteniyorsa istasyon kurulumu `-AutoUpdate` / `--auto-update` ile (veya sihirbazda) bir
+  kez yeniden çalıştırılır; sunucunun da 5.5 olması gerekir (eski sunucuda dağıtım ucu yoktur).
+- Siber güvenlik sorumlusu güncellemeden sonra bütünlük taban çizgisini yeniden alır.
+
+### Bilinen sınırlar
+- `KURULUM.cmd` ve betikler imzasızdır; Windows SmartScreen ilk açılışta uyarabilir. Kurumda kod imzalama
+  sertifikasıyla imzalanmalıdır.
+- Dağıtılan dosya listesi ayrıca imzalanmaz; güven çapası TLS ile bağlanılan merkezi sunucudur (TEHDIT_MODELI
+  G9-1). Listenin çevrimdışı anahtarla imzalanması yol haritasındadır.
+- Sihirbaz Linux'ta sanal ekranda test edildi; Windows'ta sihirbaz penceresi elle denenmedi (betikler ve
+  zamanlanmış görev Windows'ta otomatik testte gerçek makinede denenir).
 
 ## 5.4 — Gerçek trafik verisi (28.12.2026)
 

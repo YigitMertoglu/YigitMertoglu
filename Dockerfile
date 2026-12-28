@@ -28,7 +28,7 @@ RUN --mount=type=secret,id=kurum_ca \
     pip install -r requirements-server.txt; \
     status=$?; rm -f /tmp/ca.pem; exit $status
 
-COPY main.py admin_app.py cockpit_bridge.py gokvatan_server.py ./
+COPY main.py admin_app.py cockpit_bridge.py gokvatan_server.py requirements.txt ./
 COPY gokvatan ./gokvatan
 COPY cockpit_ai ./cockpit_ai
 COPY avionics ./avionics

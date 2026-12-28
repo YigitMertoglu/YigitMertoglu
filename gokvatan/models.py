@@ -216,6 +216,7 @@ class DataMgr:
 
 
 ACTION_TEXT = {
+    "GUNCELLEME": "Program güncellemesi",
     "UYARI": "Uyarı", "TCAS_RA": "TCAS RA", "DIVERT": "Divert", "RAPOR": "Rapor", "YAZDIRMA": "Yazdırma",
     "PLAN_EKLENDI": "Plan eklendi", "PLAN_DEGISTI": "Plan değişti", "UCUS_KALDIRILDI": "Uçuş kaldırıldı",
     "KURUM_BILGISI": "Kurum bilgisi", "RAPOR_HATASI": "Rapor hatası", "ACIL_DURUM": "Acil durum",
@@ -248,6 +249,9 @@ def describe_record(rec: dict) -> tuple[str, str, str, str]:
         det = f"{d.get('type', '')} ({d.get('severity', '')}) — iniş {d.get('landing', '')}, operatör {d.get('operator', '')}"
     elif act == "YAZDIRMA":
         det = ("Gönderildi" if d.get("ok") else "Gönderilemedi") + f"  {d.get('pdf', '')}"
+    elif act == "GUNCELLEME":
+        det = f"Yeni sürüm {d.get('surum', '')} etkinleştirildi (çalışan {d.get('calisan', '')}); " \
+              "program yeniden açıldığında başlar"
     else:
         det = ", ".join(f"{k}: {v}" for k, v in d.items() if not isinstance(v, (dict, list)))
     ts = rec.get("timestamp", "").replace("T", " ")

@@ -173,3 +173,8 @@ Adımlar:
   `gokvatan/traffic.py`, `OpsEngine` canlı kipi, *Trafik kaynağı* penceresi, `gokvatan/surveillance_check.py`;
   `tests/test_adsb.py` (23 test) ve 1 arayüz testi. Gerçek antenle deneme yapılamadı. Aday sonraki iş: kurumun
   onaylı gözetim verisi (ASTERIX CAT021 / CAT062) — resmi şartname ve örnek veri gerektirir.
+- 28.12.2026 — 5.5 tamam (kullanıcı isteği: "kurulum kısmı olsun, ileri ileri son; her güncellemede yer
+  kaplamasın"): `gokvatan/kurulum/` (motor, kaynak, komut satırı, sihirbaz), `cockpit_ai/server/updates.py` ve
+  `/v2/update/*` uçları, kurulum betikleri sürümlü yerleşime geçti (zamanlanmış görev / systemd zamanlayıcısı,
+  Windows Uygulamalar kaydı), `KURULUM.cmd`, `kurulum.sh`, uygulamada güncelleme bildirimi. Tehdit modeli G9,
+  KUR-08 … KUR-15. Sihirbaz ekranları sanal ekranda denetlendi; Windows'ta sihirbaz penceresi elle denenmedi.

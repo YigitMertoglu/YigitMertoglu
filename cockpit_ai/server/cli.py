@@ -50,6 +50,7 @@ def run(db: ServerDB, host: str, port: int, cert: str = "", key: str = "", api_d
         sys.exit(f"HATA: {ex}")
     app = create_app(db, api_docs=api_docs, escalation_interval=60, clients=clients, tls=bool(cert))
     print(f"İstemci denetimi: {clients.describe()}")
+    print(f"İstasyon güncellemesi: {app.state.updates.summary()}")
     system_event(db, "SERVER_START", {"db": db.backend, "tls": bool(cert), "port": port,
                                       "client_check": clients.mode, "min_client": clients.min_version})
     try:

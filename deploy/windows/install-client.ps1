@@ -7,18 +7,28 @@
 
       powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1
       powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1 `
-          -Server https://gv-sunucu.kurum.local:8790 -Key <istasyon-anahtarı> -Ca C:\kurulum\kok.crt
+          -Server https://gv-sunucu.ornek-havalimani.local:8790 -Key <istasyon-anahtarı> -Ca C:\kurulum\kok.crt `
+          [-AutoUpdate]
       powershell -ExecutionPolicy Bypass -File deploy\windows\install-client.ps1 -Uninstall
 
     Yapılanlar:
-      * Program "C:\Program Files\GOKVATAN\app" altına kopyalanır. Yöneticiler ve SYSTEM tam yetkili,
-        kullanıcılar yalnızca okuyup çalıştırabilir (izinler dil bağımsız SID'lerle verilir).
-      * "C:\Program Files\GOKVATAN\venv" içinde Python sanal ortamı ve bağımlılıklar (pillow, reportlab).
-      * Başlat menüsü ve ortak masaüstünde kısayol: pythonw -E -s (PYTHONPATH vb. ortam değişkenleri ve kullanıcı
-        site-packages yok sayılır).
+      * Program "C:\Program Files\GOKVATAN\surumler\<sürüm>" altına kurulur (gokvatan.kurulum motoru); etkin
+        sürüm guncel.json'dadır. Yeni sürümün klasöründen yeniden çalıştırmak güncellemedir: yalnızca değişen
+        dosyalar kopyalanır, değişmeyenler önceki sürüme sabit bağlantıyla (NTFS hard link) bağlanır; etkin ve
+        bir önceki sürüm dışındakiler silinir. Yöneticiler ve SYSTEM tam yetkili, kullanıcılar yalnızca okuyup
+        çalıştırabilir (izinler dil bağımsız SID'lerle verilir).
+      * "C:\Program Files\GOKVATAN\venv" içinde Python sanal ortamı; bağımlılıklar (pillow, reportlab) yalnızca
+        liste değiştiğinde ve önbelleksiz kurulur.
+      * Başlat menüsü ve ortak masaüstünde kısayol: pythonw -E -s baslat.pyw (PYTHONPATH vb. ortam değişkenleri
+        ve kullanıcı site-packages yok sayılır).
+      * Ayarlar > Uygulamalar listesine "GÖKVATAN" kaydı (sürüm, yayıncı, boyut, Kaldır düğmesi).
       * -Server verilirse istasyon ayarı bilgisayar geneline yazılır (%ProgramData%\GOKVATAN\station.json);
         personel uygulamadan değiştiremez.
+      * -AutoUpdate: "GOKVATAN Güncelleme" zamanlanmış görevi (SYSTEM; açılıştan 3 dk sonra ve her gün 03:30)
+        merkezi sunucudaki sürümü denetler, yalnızca değişen dosyaları alır. Açık program etkilenmez; yeniden
+        açıldığında yeni sürüm başlar.
     Personel verileri her kullanıcının Belgeler\GOKVATAN klasöründe tutulur.
+    İlerleme satırları "[adım/toplam] açıklama" biçimindedir (kurulum sihirbazı bunları okur).
 
     Python 3.11+ "tüm kullanıcılar için" ve Tcl/Tk ile kurulmuş olmalıdır (python.org kurulum programında
     "Install Python for all users" ve "tcl/tk and IDLE").
@@ -30,6 +40,8 @@ param(
     [string]$Server = '',
     [string]$Key = '',
     [string]$Ca = '',
+    [switch]$AutoUpdate,
+    [switch]$NoDesktopShortcut,
     [switch]$Uninstall
 )
 
@@ -44,6 +56,11 @@ try {
 function Fail([string]$Message) {
     Write-Host "HATA: $Message" -ForegroundColor Red
     exit 1
+}
+
+$Steps = 6
+function Step([int]$N, [string]$Text) {
+    Write-Host "[$N/$Steps] $Text"
 }
 
 # Dil bağımsız hesap kimlikleri: Yöneticiler, SYSTEM, Kullanıcılar
@@ -70,6 +87,17 @@ function Set-ReadOnlyForUsers([string]$Path) {
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if ($Uninstall) {
+        # Ayarlar > Uygulamalar > Kaldır yükseltilmemiş çalıştırır: yönetici onayı (UAC) istenip yeniden başlatılır
+        $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Uninstall',
+                     '-InstallDir', "`"$InstallDir`"")
+        try {
+            $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait -PassThru
+            exit $p.ExitCode
+        } catch {
+            Fail 'Kaldırma için yönetici onayı verilmedi.'
+        }
+    }
     Fail 'Kurulum yönetici olarak çalıştırılmalı (PowerShell > Yönetici olarak çalıştır).'
 }
 
@@ -77,16 +105,34 @@ $Src = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $MachineDir = Join-Path $env:ProgramData 'GOKVATAN'
 $StartMenuLink = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\GOKVATAN.lnk'
 $DesktopLink = Join-Path $env:PUBLIC 'Desktop\GOKVATAN.lnk'
+$UninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GOKVATAN'
+$TaskName = 'GOKVATAN Güncelleme'
+
+function Remove-UpdateTask {
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    }
+}
 
 if ($Uninstall) {
-    foreach ($p in @($InstallDir, $StartMenuLink, $DesktopLink)) {
+    Remove-UpdateTask
+    foreach ($p in @($StartMenuLink, $DesktopLink, $UninstallKey)) {
         if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+    }
+    if (Test-Path $InstallDir) {
+        # Bu betiğin kopyası (kaldir.ps1) kurulum klasöründe olabilir: PowerShell betiği belleğe yüklediği için
+        # silinebilir. Açık bir GÖKVATAN penceresi dosyaları kilitliyse kullanıcı uyarılır.
+        try {
+            Remove-Item -Recurse -Force $InstallDir
+        } catch {
+            Fail "Kurulum klasörü tümüyle silinemedi ($InstallDir); açık GÖKVATAN pencerelerini kapatıp yeniden deneyin."
+        }
     }
     Write-Host "GÖKVATAN kaldırıldı. İstasyon ayarı ($MachineDir\station.json) ve kullanıcı verileri (Belgeler\GOKVATAN) korunur."
     exit 0
 }
 
-if (-not (Test-Path (Join-Path $Src 'main.py'))) { Fail "Betik GÖKVATAN klasörünün içinden çalıştırılmalı ($Src)." }
+if (-not (Test-Path (Join-Path $Src 'gokvatan\kurulum\motor.py'))) { Fail "Betik GÖKVATAN klasörünün içinden çalıştırılmalı ($Src)." }
 
 if ($Server) {
     if ($Server -notmatch '^https?://') { Fail '-Server http:// veya https:// ile başlamalı.' }
@@ -94,8 +140,17 @@ if ($Server) {
     if ($Ca -and -not (Test-Path $Ca)) { Fail "Kök sertifika bulunamadı: $Ca" }
     if ($Server -match '^http://') { Write-Host 'UYARI: Sunucu adresi şifrelenmemiş (http). Yalnızca kapalı test ağında kullanın.' -ForegroundColor Yellow }
 }
+$StationFile = Join-Path $MachineDir 'station.json'
+if ($AutoUpdate -and -not $Server) {
+    $managed = $false
+    if (Test-Path $StationFile) {
+        try { $managed = ((Get-Content $StationFile -Raw -Encoding UTF8 | ConvertFrom-Json).mode -eq 'server') } catch { $managed = $false }
+    }
+    if (-not $managed) { Fail '-AutoUpdate yalnızca merkezi sunucuya bağlı istasyonda kullanılır (-Server ile).' }
+}
 
 # --- Python 3.11+ (Tkinter ile, tüm kullanıcılar için kurulmuş)
+Step 1 'Python denetleniyor'
 function Find-Python([string[]]$Command) {
     $exe = $Command[0]
     $rest = @()
@@ -128,43 +183,35 @@ Write-Host "Kaynak  : $Src"
 Write-Host "Kurulum : $InstallDir"
 Write-Host "Python  : $PyExe"
 
-# --- Program dosyaları: önce yeni klasöre, sonra yer değiştirme
+# --- Sanal ortam (sürümler arasında ortak)
+Step 2 'Python sanal ortamı hazırlanıyor'
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-$New = Join-Path $InstallDir 'app.yeni'
-if (Test-Path $New) { Remove-Item -Recurse -Force $New }
-New-Item -ItemType Directory -Force -Path $New | Out-Null
-foreach ($f in @('main.py', 'admin_app.py', 'cockpit_bridge.py', 'requirements.txt')) {
-    Copy-Item (Join-Path $Src $f) $New
-}
-foreach ($d in @('gokvatan', 'cockpit_ai', 'avionics')) {
-    Copy-Item -Recurse (Join-Path $Src $d) $New
-}
-Get-ChildItem -Path $New -Recurse -Directory -Filter '__pycache__' | Remove-Item -Recurse -Force
-$serverCode = Join-Path $New 'cockpit_ai\server'
-if (Test-Path $serverCode) { Remove-Item -Recurse -Force $serverCode }   # istasyonda sunucu kodu gerekmez
-
-# --- Sanal ortam ve bağımlılıklar
 $Venv = Join-Path $InstallDir 'venv'
 $VPy = Join-Path $Venv 'Scripts\python.exe'
 if (-not (Test-Path $VPy)) {
     & $PyExe -m venv $Venv
     if ($LASTEXITCODE -ne 0) { Fail 'Sanal ortam oluşturulamadı.' }
+    & $VPy -m pip install --quiet --no-cache-dir --disable-pip-version-check --upgrade pip
 }
-& $VPy -m pip install --quiet --disable-pip-version-check --upgrade pip
-& $VPy -m pip install --quiet --disable-pip-version-check -r (Join-Path $New 'requirements.txt')
-if ($LASTEXITCODE -ne 0) { Fail 'Bağımlılıklar kurulamadı (ağ / vekil sunucu ayarlarını denetleyin).' }
 
-$App = Join-Path $InstallDir 'app'
-if (Test-Path $App) {
-    try {
-        Remove-Item -Recurse -Force $App
-    } catch {
-        Fail 'Eski sürüm kaldırılamadı; GÖKVATAN açıksa kapatıp kurulumu yeniden çalıştırın.'
-    }
+# --- Program dosyaları: yeni sürüm ayrı klasöre hazırlanır, doğrulanır, sonra etkinleştirilir (yarım kurulum
+#     kalmaz). Değişmeyen dosyalar kopyalanmaz; bağımlılıklar yalnızca liste değiştiyse kurulur.
+Step 3 'Program dosyaları kuruluyor (yalnızca değişenler)'
+$New = Join-Path $InstallDir 'app.yeni'                  # 5.4 ve öncesinin yarım kalmış klasörü
+if (Test-Path $New) { Remove-Item -Recurse -Force $New }
+Push-Location $Src
+try {
+    & $VPy -E -s -m gokvatan.kurulum kur --hedef $InstallDir --kaynak $Src
+    $code = $LASTEXITCODE
+} finally {
+    Pop-Location
 }
-Move-Item $New $App
-& $VPy -m compileall -q $App | Out-Null
+if ($code -ne 0) { Fail 'Program dosyaları kurulamadı (ayrıntı yukarıda).' }
+$Pointer = Get-Content (Join-Path $InstallDir 'guncel.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$Cur = Join-Path $InstallDir $Pointer.klasor
+$Launcher = Join-Path $InstallDir 'baslat.pyw'
 
+Step 4 'İzinler, kısayollar ve Uygulamalar kaydı'
 # Simge: logodan kare .ico üretilir (pillow sanal ortamda kurulu)
 $Icon = Join-Path $InstallDir 'gokvatan.ico'
 $iconScript = @'
@@ -180,29 +227,62 @@ canvas.save(dst, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
 $iconPy = Join-Path $env:TEMP 'gokvatan_simge.py'
 Set-Content -Path $iconPy -Value $iconScript -Encoding ASCII
 try {
-    & $VPy -E -s $iconPy (Join-Path $App 'gokvatan\assets\logo_light.png') $Icon
+    & $VPy -E -s $iconPy (Join-Path $Cur 'gokvatan\assets\logo_light.png') $Icon
     if ($LASTEXITCODE -ne 0) { $Icon = '' }
 } catch {
     $Icon = ''                      # simge yoksa kısayol Python simgesiyle oluşturulur
 }
 Remove-Item $iconPy -ErrorAction SilentlyContinue
 
+# Kaldırma betiği kurulum klasörüne kopyalanır (Ayarlar > Uygulamalar > Kaldır bunu çalıştırır)
+$UninstallScript = Join-Path $InstallDir 'kaldir.ps1'
+Copy-Item -LiteralPath $PSCommandPath -Destination $UninstallScript -Force
+
 Set-ReadOnlyForUsers $InstallDir
 
 # --- Kısayollar
 $Pyw = Join-Path $Venv 'Scripts\pythonw.exe'
 $shell = New-Object -ComObject WScript.Shell
-foreach ($link in @($StartMenuLink, $DesktopLink)) {
+$links = @($StartMenuLink)
+if ($NoDesktopShortcut) {
+    if (Test-Path $DesktopLink) { Remove-Item -Force $DesktopLink }
+} else {
+    $links += $DesktopLink
+}
+foreach ($link in $links) {
     $s = $shell.CreateShortcut($link)
     $s.TargetPath = $Pyw
-    $s.Arguments = '-E -s "' + (Join-Path $App 'main.py') + '"'
-    $s.WorkingDirectory = $App
+    $s.Arguments = '-E -s "' + $Launcher + '"'
+    $s.WorkingDirectory = $InstallDir
     $s.Description = 'GÖKVATAN - Uçuş Operasyon ve Emniyet Sistemi'
     if ($Icon) { $s.IconLocation = "$Icon,0" }
     $s.Save()
 }
 
+# --- Ayarlar > Uygulamalar kaydı
+$status = (& $VPy -E -s $Launcher --kurulum durum --hedef $InstallDir --json) -join "`n" | ConvertFrom-Json
+$venvBytes = (Get-ChildItem -LiteralPath $Venv -Recurse -File -Force -ErrorAction SilentlyContinue |
+              Measure-Object -Property Length -Sum).Sum
+$sizeKb = [int][Math]::Ceiling(([double]$status.disk_fiziksel + [double]$venvBytes) / 1024)
+$uninstallCmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $UninstallScript + '" -Uninstall -InstallDir "' + $InstallDir + '"'
+New-Item -Path $UninstallKey -Force | Out-Null
+$props = [ordered]@{
+    DisplayName = 'GÖKVATAN'
+    DisplayVersion = [string]$status.etkin
+    Publisher = 'GÖKVATAN Projesi'
+    InstallLocation = $InstallDir
+    UninstallString = $uninstallCmd
+    QuietUninstallString = $uninstallCmd
+    Comments = 'Uçuş Operasyon ve Emniyet Sistemi (istasyon)'
+}
+if ($Icon) { $props['DisplayIcon'] = $Icon }
+foreach ($k in $props.Keys) { New-ItemProperty -Path $UninstallKey -Name $k -Value $props[$k] -PropertyType String -Force | Out-Null }
+New-ItemProperty -Path $UninstallKey -Name 'EstimatedSize' -Value $sizeKb -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $UninstallKey -Name 'NoModify' -Value 1 -PropertyType DWord -Force | Out-Null
+New-ItemProperty -Path $UninstallKey -Name 'NoRepair' -Value 1 -PropertyType DWord -Force | Out-Null
+
 # --- Bilgisayar geneli istasyon ayarı
+Step 5 'İstasyon ayarı'
 if ($Server) {
     New-Item -ItemType Directory -Force -Path $MachineDir | Out-Null
     $caDst = ''
@@ -215,10 +295,38 @@ if ($Server) {
     [IO.File]::WriteAllText((Join-Path $MachineDir 'station.json'), $cfg, $utf8NoBom)
     Set-ReadOnlyForUsers $MachineDir
     Write-Host "İstasyon ayarı yazıldı: $MachineDir\station.json (kullanıcılar değiştiremez)"
+} else {
+    Write-Host 'İstasyon ayarı değiştirilmedi.'
+}
+
+# --- Otomatik güncelleme (merkezi sunucudan)
+Step 6 'Otomatik güncelleme'
+if ($AutoUpdate) {
+    $action = New-ScheduledTaskAction -Execute $VPy -Argument ('-E -s "' + $Launcher + '" --kurulum guncelle --sunucu') -WorkingDirectory $InstallDir
+    $atBoot = New-ScheduledTaskTrigger -AtStartup
+    $atBoot.Delay = 'PT3M'
+    $daily = New-ScheduledTaskTrigger -Daily -At '03:30' -RandomDelay (New-TimeSpan -Minutes 20)
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1) `
+        -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 7
+    $taskPrincipal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atBoot, $daily) -Settings $settings `
+        -Principal $taskPrincipal -Description 'GÖKVATAN istasyon güncellemesi: merkezi sunucudan, yalnızca değişen dosyalar.' `
+        -Force | Out-Null
+    Write-Host "Otomatik güncelleme açık: '$TaskName' zamanlanmış görevi (açılıştan 3 dk sonra ve her gün 03:30)."
+} else {
+    Remove-UpdateTask
+    Write-Host 'Otomatik güncelleme kapalı (güncellemek için bu betik yeni sürümün klasöründen yeniden çalıştırılır).'
 }
 
 Write-Host ''
-& $VPy -E -s (Join-Path $App 'main.py') --client-digest
+& $VPy -E -s $Launcher --kurulum durum --hedef $InstallDir
+Write-Host ''
+Push-Location $InstallDir
+try {
+    & $VPy -E -s $Launcher --client-digest
+} finally {
+    Pop-Location
+}
 Write-Host ''
 Write-Host 'Kurulum tamamlandı. GÖKVATAN, Başlat menüsünden veya masaüstündeki kısayoldan açılır.'
 Write-Host 'Siber güvenlik sorumlusu ilk girişte: Güvenlik operasyon merkezi > Program bütünlüğü > Taban çizgisini güncelle.'

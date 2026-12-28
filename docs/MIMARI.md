@@ -1,6 +1,6 @@
 # GÖKVATAN — Mimari belgesi
 
-Sürüm 5.4 itibarıyla geçerlidir. Bu belge sistemin bileşenlerini, verinin nasıl aktığını, güven sınırlarını ve
+Sürüm 5.5 itibarıyla geçerlidir. Bu belge sistemin bileşenlerini, verinin nasıl aktığını, güven sınırlarını ve
 kurulum biçimlerini anlatır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, gereksinimlerin koda ve
 testlere izlenmesi `docs/IZLENEBILIRLIK.md` dosyasındadır.
 
@@ -56,6 +56,7 @@ katmanındadır (`cockpit_ai/store.py`).
 | `avionics/` | Havacılık hesap çekirdeği: STCA / TCAS-II (`conflict`), ICAO Annex 6 yakıt planı (`fuel`), A* rota (`routing`), kısıtlı sahalar (`airspace`), divert sıralaması (`diversion`), METAR (`weather`), EASA FTL (`fatigue`), motor trend (`health`), kuş çarpması (`birdstrike`), kinematik simülasyon (`sim`), ADS-B ayrıştırma ve iz birleştirme (`adsb`) | Yalnızca standart kütüphane; arayüzden bağımsız |
 | `cockpit_ai/` | Erişim, güvenlik, kayıt ve veri katmanı: hesaplar ve PIN (`accounts`), izinler ve roller (`permissions`, 26 izin, 8 rol), oturumlar (`sessions`), erişim politikası (`policy`), hash zincirli kayıtlar (`audit`, `comms`), veri deposu (`store`), e-posta bildirimi (`notify`), istemci denetimi (`client_guard`), program bütünlüğü (`integrity`), tehdit bulguları (`threats`), localhost köprüsü (`bridge`, `firewall`), operasyon asistanı (`engine`) | `urllib` (sunucuyla konuşma); isteğe bağlı yerel Ollama |
 | `gokvatan/` | Uygulama: uçuş verisi ve operasyon kaydı (`models`), simülasyon ve izleme motoru (`ops`), trafik kaynağı: alıcı bağlantısı, kayıt ve oynatma (`traffic`), kayıt doğrulama aracı (`surveillance_check`), vardiya devri (`handover`), Emniyet Yönetim Sistemi (`sms`), NOTAM (`notam`), otomatik yazdırma (`printing`), PDF raporlar (`reporting`), açılış (`intro`) | reportlab, pillow; isteğe bağlı pygame |
+| `gokvatan/kurulum/` | Kurulum ve fark güncellemesi: sürüm dosya listesi, sürümlü yerleşim, sabit bağlantı, geri alma (`motor`), klasör / sunucu kaynağı (`kaynak`), komut satırı, kurulum sihirbazı (`sihirbaz`) | Yalnızca standart kütüphane; sihirbaz Tkinter |
 | `gokvatan/ui/` | Tkinter / ttk arayüzü: ana pencere ve operasyon konsolu, harita (`scope`), güvenlik merkezi (`security`), kayıt merkezi, EYS, NOTAM, bildirimler, istasyon ayarı, trafik kaynağı (`trafficsrc`) | Tkinter |
 
 Arayüz uzun süren işleri (PBKDF2, ağ çağrıları, yazıcı taraması, zincir doğrulama) iş parçacığında yapar;
@@ -196,6 +197,33 @@ bir onaylanmamış bildirimi üst kademeye iletir. Personel e-posta adresleri is
   dosyasına yazılır (256 MB'da yeni dosya). Kayıt, `python -m gokvatan.surveillance_check` ile rapora
   dönüştürülür (QC K-1).
 
+### 4.7 Kurulum ve güncelleme
+
+Kurulum motoru `gokvatan/kurulum/` altındadır (yalnızca standart kütüphane):
+
+- `motor.py`: sürüm dosya listesi (`manifest.json`: yol, SHA-256, boyut; program özeti istemci denetimiyle aynı
+  kural), sürümlü yerleşim (`surumler/<sürüm>`, `guncel.json`, `baslat.pyw`), hazırlama, doğrulama,
+  etkinleştirme, geri alma, temizlik, kilit ve günlük.
+- `kaynak.py`: dosyaların kaynağı: kurulum klasörü (`FolderSource`) veya merkezi sunucu (`ServerSource`,
+  `/v2/update/manifest` ve `/v2/update/file/<özet>?gz=1`, istasyon anahtarıyla).
+- `__main__.py`: komut satırı (`kur`, `guncelle`, `geri-al`, `durum`, `temizle`, `manifest`).
+- `sihirbaz.py`: Tkinter kurulum sihirbazı; seçimlere göre `deploy/` altındaki betiği çalıştırır.
+- Sunucu tarafı: `cockpit_ai/server/updates.py` sunucunun kendi istasyon dosyalarından listeyi üretir.
+
+```
+ kaynak (klasör / sunucu)          istasyon kurulum kökü
+ manifest.json ───────────────►  1. listeyi doğrula (yol, özet, boyut, program özeti)
+                                  2. surumler/.<yeni>.yarim/ hazırla:
+ değişen dosyalar ────────────►      özeti aynı yerel dosya → sabit bağlantı (yeniden özetlenir)
+                                     değişen / bozuk dosya  → kaynaktan al, özetle karşılaştır
+                                  3. tüm klasörü listeye karşı doğrula, bağımlılık (gerekirse), derle
+                                  4. surumler/<yeni>/ adını ver, guncel.json'u atomik değiştir
+                                  5. etkin + önceki dışındaki sürümleri sil, günlüğe yaz
+```
+
+Açık program etkilenmez; başlatıcı bir sonraki açılışta `guncel.json`'daki sürümü çalıştırır. Çalışan program
+dakikada bir daha yeni bir sürümün etkinleştirilip etkinleştirilmediğine bakar ve durum çubuğunda bildirir.
+
 ## 5. Güven sınırları
 
 | No | Sınır | Karşı taraf neye güvenmez | Ana önlemler |
@@ -207,6 +235,7 @@ bir onaylanmamış bildirimi üst kademeye iletir. Personel e-posta adresleri is
 | G5 | Sunucu ↔ SMTP | — | Parola yalnızca sunucuda; STARTTLS / SSL |
 | G6 | İstasyon ↔ dış veri (METAR, rüzgar) | Verinin doğru olduğuna | Yalnızca karar desteği; yoksa program çalışır; operasyonel karar onaylı kaynaklardan |
 | G8 | İstasyon ↔ ADS-B alıcısı | Verinin doğru ve dürüst olduğuna (ADS-B kimlik doğrulamasızdır) | Salt okunur bağlantı, satır / tampon / yanıt boyutu sınırı, alan doğrulama, imkânsız sıçrama reddi, iz sayısı sınırı, kesinti uyarısı; yalnızca karar desteği |
+| G9 | Güncelleme kanalı (kurulum kaynağı / sunucu → istasyon) | Dağıtılan dosyaların değiştirilmediğine | TLS ve istasyon anahtarı; her dosyanın SHA-256 özeti ve boyutu denetlenir; yol denetimi; ayrı klasörde hazırlama, tam doğrulama, atomik etkinleştirme; eski sürüme düşürme reddi; iki sürüm saklama |
 | G7 | Köprü (127.0.0.1) ↔ yerel araçlar (EFB) | Yerel sürecin yetkili olduğuna | Yalnızca geri döngü adresi, `X-Bridge-Token` (sabit zamanlı karşılaştırma), IP izin listesi, istek sınırı, acil kilit, 64 KB gövde, denetim kaydı |
 
 Ayrıntılı tehditler: `docs/TEHDIT_MODELI.md`.

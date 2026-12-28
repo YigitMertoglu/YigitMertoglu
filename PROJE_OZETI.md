@@ -20,7 +20,7 @@ Uygulama eğitim ve karar destek amaçlıdır; nihai karar yetkili personelindir
 **Ekip**: Yazılım Ekibi Lideri Yiğit MERTOĞLU · Yazılım Ekibi Yiğit MERTOĞLU, Rüzgar ŞENTABAKLAR, Hüseyin AKKOÇ ·
 Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
 
-**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.4**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
+**Depo**: GitHub `YigitMertoglu/YigitMertoglu`, çalışma dalı `claude/modest-hopper-ca0zy5`. Güncel sürüm **5.5**. Geliştirme yol haritası ve kalınan adım: `docs/YOL_HARITASI.md`.
 
 ## 2. Nereden nereye geldi?
 
@@ -68,6 +68,13 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   çağrı işaretinden eşleştirir ve STCA, saha, NOTAM, acil durum kodu (7500/7600/7700), **GÖZETİM VERİSİ YOK**
   uyarıları üretir; `python -m gokvatan.surveillance_check` kayıt doğrulama raporu (QC K-1 aracı). Gerçek antenle
   deneme yapılmadı; testler yerel sunucu ve kayıtlarla.
+- **v5.5**: Kurulum sihirbazı ve fark güncellemesi. `KURULUM.cmd` (Windows) / `kurulum.sh` (Linux) İleri / Geri /
+  Son sihirbazını açar (istasyon veya merkezi sunucu; klasör, bağlantı, otomatik güncelleme, özet, ilerleme,
+  sonuç). Program `surumler/<sürüm>/` altında; `guncel.json` etkin sürümü, `baslat.pyw` başlatıcıyı tutar.
+  Güncellemede yalnızca SHA-256 özeti değişen dosyalar alınır, değişmeyenler sabit bağlantıyla paylaşılır,
+  etkin + bir önceki sürüm saklanır; hazırlama ayrı klasörde, tam doğrulama, atomik etkinleştirme, geri alma.
+  Merkezi sunucu kendi istasyon dosyalarını dağıtır (`/v2/update/*`); istasyonlar zamanlanmış görev / systemd
+  zamanlayıcısıyla sunucudan güncellenir. Windows Uygulamalar listesi kaydı ve Kaldır.
 
 ## 3. Teknoloji
 
@@ -130,6 +137,8 @@ gokvatan/               Uygulama
   notam.py              NOTAM çözümleme, içe aktarma (yapıştır / dosya / gelen klasörü), saha + kapanış yansıması
   printing.py           Otomatik yazdırma (ağ → USB → kaydet), yazıcı bulma (Windows / CUPS)
   intro.py              Açılış animasyonu (assets/intro.webp + intro.wav), ayar: config/acilis.json
+  kurulum/              motor (sürümlü kurulum, fark güncellemesi), kaynak (klasör / sunucu), sihirbaz (Tk),
+                        __main__ (komut satırı: python -m gokvatan.kurulum)
   assets/               Animasyon, ses ve Quinta Software logosu (koyu / açık zemin)
   reporting.py          PDF uçuş operasyon raporu, yazdırma
   passenger.py          SHY-YOLCU yolcu hakları; mapdata.py çevrimdışı harita; sound.py uyarı tonu
@@ -138,7 +147,8 @@ gokvatan/               Uygulama
 tests/                  pytest testleri (test_avionics, test_cockpit_ai, test_gokvatan, test_security,
                         test_server, test_handover, test_notify, test_sms, test_notam, test_printing,
                         test_foureyes, test_backup, test_client_guard, test_intro, test_gui (arayüz),
-                        test_traceability (belge başvuruları))
+                        test_traceability (belge başvuruları), test_adsb, test_kurulum)
+KURULUM.cmd, kurulum.sh Kurulum sihirbazını açar (kurulum.pyw); Windows tarafı deploy/windows/sihirbaz.ps1
 deploy/linux/           install-client.sh (/opt/gokvatan), install-server.sh (/opt/gokvatan-sunucu,
                         gokvatan-sunucu yönetim komutu), gokvatan-server.service (sıkılaştırılmış systemd)
 deploy/windows/         install-client.ps1 (Program Files\GOKVATAN), install-server.ps1 (NSSM hizmeti,
@@ -244,6 +254,11 @@ Tüm kalıcı veri `cockpit_ai/store.py` üzerinden geçer ve iki türdür:
   `load_config` / `save_config`, bilgisayar geneli `trafik.json`), `gokvatan/ops.py` (`LiveFlight`,
   `OpsEngine.set_source` / `traffic()` / `state()` / `get()`; canlı kipte simülasyon ilerlemez, plan nesneleri
   değişmez), `gokvatan/ui/trafficsrc.py`, `gokvatan/surveillance_check.py`. Güven sınırı G8.
+- 5.5 kurulum: `gokvatan/kurulum/motor.py` (`Manifest`, `build_manifest`, `Install.update / stage / activate /
+  rollback / prune`, `staged_version`, başlatıcı metni), `kaynak.py` (`FolderSource`, `ServerSource`),
+  `__main__.py` (komut satırı), `sihirbaz.py` (Tk sihirbaz; `build_command` betik komutunu üretir),
+  `cockpit_ai/server/updates.py` (`UpdateFeed`). Betikler `[adım/toplam]` satırları yazar. Güven sınırı G9.
+  Kurulu istasyonda: `gokvatan --kurulum durum | guncelle --sunucu | geri-al`.
 
 ## 7. Çalıştırma
 
@@ -291,7 +306,9 @@ VS Code: klasörü açın, *Run and Debug* panelinden çalıştırma ayarını s
 1. **Gerçek ortamda deneme**: kurumun Windows 10/11 istasyonlarında (GPO, vekil sunucu, virüs koruması) ve çok
    bilgisayarlı ağda kurulum; tehdit modelindeki kalan risklerin kurumla değerlendirilmesi (çevrimdışı giriş
    süresi, TLS zorunluluğu, hız sınırının tek süreçte tutulması).
-2. **Windows kurulum paketi**: Python kurmadan çalışan imzalı kurulum (MSI); WDAC / AppLocker için yayıncı kuralı.
+2. **Windows kurulum paketi** (sihirbaz ve fark güncellemesi 5.5'te yapıldı): Python'u içinde taşıyan, kod
+   imzalama sertifikasıyla imzalı paket (MSI / MSIX); dağıtılan dosya listesinin çevrimdışı anahtarla
+   imzalanması; WDAC / AppLocker için yayıncı kuralı.
 3. **AIS bağlantısı**: NOTAM gelen klasörünü besleyen otomatik aktarım (kurumun AIS / EAD erişimiyle).
 4. **Gözetim verisi, ikinci adım** (ADS-B 5.4'te yapıldı): gerçek alıcı kaydıyla QC K-1 karşılaştırması;
    kurumun onaylı gözetim verisi ASTERIX CAT021 / CAT062 (resmi şartname ve örnek veri gerekir); MLAT ile çapraz
