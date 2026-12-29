@@ -11,6 +11,7 @@ from avionics import geo as avgeo
 
 from . import __version__
 from .config import CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, dirs, type_code
+from .marka import pdf_isim
 
 try:
     from reportlab.lib import colors as RC
@@ -119,7 +120,9 @@ class FlightReport:
             canvas.saveState()
             w, h = A4
             canvas.setFont(fnb, 8)
-            canvas.drawString(1.8 * cm, h - 1.2 * cm, T(co_name or "GÖKVATAN Uçuş Operasyon"))
+            logo_w = pdf_isim(canvas, 1.8 * cm, h - 1.23 * cm, 0.42 * cm)
+            canvas.drawString(1.8 * cm + (logo_w + 0.3 * cm if logo_w else 0), h - 1.2 * cm,
+                              T(co_name or ("Uçuş Operasyon" if logo_w else "GÖKVATAN Uçuş Operasyon")))
             canvas.setFont(fn, 8)
             canvas.drawRightString(w - 1.8 * cm, h - 1.2 * cm, T(f"Belge No: {doc_no}"))
             canvas.setLineWidth(0.6)

@@ -135,6 +135,7 @@ class MainWindow:
         self.root = tk.Tk()
         T.setup(self.root)
         self.root.title(f"GÖKVATAN {__version__}")
+        uintro.set_window_icon(self.root)
         self.root.configure(bg=T.BG)
         self.root.geometry("1440x860")
         self.root.minsize(1180, 700)
@@ -309,7 +310,11 @@ class MainWindow:
         a = self.actor
         head = tk.Frame(self.root, bg=T.PANEL)
         head.pack(fill="x")
-        tk.Label(head, text="GÖKVATAN", bg=T.PANEL, fg="#ffffff", font=T.FONTS["title"], padx=16, pady=9).pack(side="left")
+        gv = uintro.gokvatan_logo(head, 24, bg=T.PANEL)
+        if gv is not None:
+            gv.pack(side="left", padx=16, pady=(6, 9))
+        else:
+            tk.Label(head, text="GÖKVATAN", bg=T.PANEL, fg="#ffffff", font=T.FONTS["title"], padx=16, pady=9).pack(side="left")
         tk.Frame(head, bg=T.BORDER, width=1).pack(side="left", fill="y", pady=8)
         self.lbl_module = tk.Label(head, text="", bg=T.PANEL, fg=T.TEXT, font=T.FONTS["title"], padx=14)
         self.lbl_module.pack(side="left")

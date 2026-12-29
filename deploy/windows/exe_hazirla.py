@@ -158,33 +158,17 @@ def paketleri_indir(gereksinim: Path, hedef: Path, platform: str = "", python_su
 
 
 # ----------------------------------------------------------------------------- görseller
-def _yazitipi(boyut: int, kalin: bool = False):
+def _yazitipi(boyut: int):
     from PIL import ImageFont
-    adaylar = (["seguisb.ttf", "segoeuib.ttf"] if kalin else []) + ["segoeui.ttf"]
-    windir = Path(r"C:\Windows\Fonts")
-    yollar = [windir / a for a in adaylar]
-    yollar += [Path("/usr/share/fonts/truetype/dejavu") / ("DejaVuSans-Bold.ttf" if kalin else "DejaVuSans.ttf")]
-    for yol in yollar:
+    for yol in (Path(r"C:\Windows\Fonts\segoeui.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")):
         if yol.exists():
             return ImageFont.truetype(str(yol), boyut)
     raise HazirlamaHatasi("Türkçe karakterli yazı tipi bulunamadı (Segoe UI / DejaVu Sans).")
 
 
-def _isaret(logo_yolu: Path):
-    """Logonun sol taraftaki 'Q' işareti (kare simge ve küçük görsel için)."""
+def _kareye(im, kenar: int, dolgu: float = 0.0):
     from PIL import Image
-    im = Image.open(logo_yolu).convert("RGBA")
-    alfa = im.split()[3]
-    w, h = im.size
-    sutun = [sum(1 for y in range(h) if alfa.getpixel((x, y)) > 20) for x in range(w)]
-    sag = next((x for x in range(1, w) if sutun[x] == 0 and sutun[x - 1] > 0), w)
-    parca = im.crop((0, 0, sag, h))
-    return parca.crop(parca.split()[3].getbbox())
-
-
-def _kareye(im, kenar: int, dolgu: float = 0.0, zemin=None):
-    from PIL import Image
-    tuval = Image.new("RGBA", (kenar, kenar), zemin or (0, 0, 0, 0))
+    tuval = Image.new("RGBA", (kenar, kenar), (0, 0, 0, 0))
     ic = int(kenar * (1 - 2 * dolgu))
     oran = min(ic / im.width, ic / im.height)
     kucuk = im.resize((max(1, round(im.width * oran)), max(1, round(im.height * oran))), Image.LANCZOS)
@@ -206,11 +190,10 @@ def _buyuk_gorsel(logo, surum: str, w: int, h: int):
     y += lg.height + round(22 * k)
     d.rectangle((kenar, y, kenar + round(28 * k), y + max(2, round(3 * k))), fill=VURGU)
     y += round(14 * k)
-    d.text((kenar, y), "GÖKVATAN", font=_yazitipi(round(19 * k), kalin=True), fill=METIN)
-    y += round(30 * k)
     for satir in ("Uçuş Operasyon ve", "Emniyet Sistemi"):
-        d.text((kenar, y), satir, font=_yazitipi(round(11 * k)), fill=SOLUK)
-        y += round(17 * k)
+        d.text((kenar, y), satir, font=_yazitipi(round(12 * k)), fill=METIN)
+        y += round(18 * k)
+    d.text((kenar, h - round(50 * k)), "Quinta Software Inc.", font=_yazitipi(round(9.5 * k)), fill=SOLUK)
     d.text((kenar, h - round(34 * k)), "İstasyon kurulumu · sürüm " + surum, font=_yazitipi(round(9.5 * k)),
            fill=SOLUK)
     return im
@@ -221,9 +204,9 @@ def gorselleri_uret(varliklar: Path, hedef: Path, surum: str) -> list:
     if hedef.exists():
         shutil.rmtree(hedef)
     hedef.mkdir(parents=True)
-    logo = Image.open(varliklar / "logo_dark.png").convert("RGBA")
+    logo = Image.open(varliklar / "gokvatan_koyu.png").convert("RGBA")
     logo = logo.crop(logo.split()[3].getbbox())
-    isaret = _isaret(varliklar / "logo_dark.png")
+    simge = Image.open(varliklar / "gokvatan_simge.png").convert("RGBA")
     uretilen = []
     for w, h in BUYUK_BOYUTLAR:
         p = hedef / f"sihirbaz-{w}.bmp"
@@ -231,10 +214,9 @@ def gorselleri_uret(varliklar: Path, hedef: Path, surum: str) -> list:
         uretilen.append(p.name)
     for n in KUCUK_BOYUTLAR:
         p = hedef / f"kucuk-{n}.png"
-        _kareye(isaret, n, dolgu=0.06).save(p)
+        _kareye(simge, n, dolgu=0.04).save(p)
         uretilen.append(p.name)
-    simge = _kareye(isaret, 256, dolgu=0.14, zemin=PANEL + (255,))
-    simge.save(hedef / "gokvatan.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    simge.save(hedef / "gokvatan.ico", sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
     uretilen.append("gokvatan.ico")
     return uretilen
 

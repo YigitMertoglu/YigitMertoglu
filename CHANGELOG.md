@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.5.1 | 29.12.2026 | GÖKVATAN logosu: giriş, üst çubuk, kilit ekranı, kurulum, simge ve PDF belgeler |
 | 5.5 | 28.12.2026 | Windows kurulum programı (exe, Python içinde), kurulum sihirbazı (İleri / Geri / Son), fark güncellemesi (yalnızca değişen dosyalar, sabit bağlantı), sunucudan otomatik güncelleme |
 | 5.4 | 28.12.2026 | Gerçek trafik: ADS-B alıcısı (SBS-1, aircraft.json), kayıt ve oynatma, STCA ve acil kod uyarıları, doğrulama aracı |
 | 5.3.1 | 28.12.2026 | QC düzeltmeleri: bağlantı dönüşünde sayfa yenileme, küçük ekranda konsol düğmeleri, çakışmasız harita etiketleri |
@@ -23,6 +24,16 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 3.3 | — | Orijinal sürüm |
 
 ---
+
+## 5.5.1 — GÖKVATAN logosu (29.12.2026)
+
+- GÖKVATAN'ın kendi logosu ve uygulama simgesi eklendi (kaynak çizimler: `docs/marka/`). Kullanıldığı yerler: giriş
+  penceresi, üst çubuk, kilit ekranı, *GÖKVATAN hakkında*, kurulum programı ve sihirbazı,
+  pencere / görev çubuğu / kısayol simgesi, bütün PDF belgelerin sayfa başlığı ve yazıcı deneme sayfası.
+- Kurum adı tanımlıysa PDF başlığında logonun yanında gösterilmeye devam eder.
+- Quinta Software açılış animasyonu ve geliştirici logosu (giriş penceresinin altı, *Hakkında*) yerinde kaldı.
+- Kısayol simgesi kurulum programı veya kurulum betiği çalıştırılınca yenilenir; yalnızca sunucudan otomatik
+  güncellenen istasyonlarda program içi görseller değişir, kısayol simgesi eski kalır.
 
 ## 5.5 — Kurulum sihirbazı ve fark güncellemesi (28.12.2026)
 

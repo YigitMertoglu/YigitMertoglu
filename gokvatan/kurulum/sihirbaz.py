@@ -793,15 +793,15 @@ class Wizard:
         side.pack_propagate(False)
         self._logo = None
         try:
-            img = tk.PhotoImage(file=str(SRC / "gokvatan" / "assets" / "logo_dark.png"))
-            self._logo = img.subsample(max(1, img.width() // 170))
-            tk.Label(side, image=self._logo, background=theme.PANEL).pack(anchor="w", padx=22, pady=(26, 4))
-            root.iconphoto(True, img)
-            self._icon = img
+            varlik = SRC / "gokvatan" / "assets"             # Pillow henüz kurulu olmayabilir: hazır boyutlar
+            self._logo = tk.PhotoImage(master=root, file=str(varlik / "gokvatan_koyu_176.png"))
+            tk.Label(side, image=self._logo, background=theme.PANEL).pack(anchor="w", padx=20, pady=(26, 8))
+            self._icons = [tk.PhotoImage(master=root, file=str(varlik / ad))
+                           for ad in ("gokvatan_simge.png", "gokvatan_simge_32.png")]
+            root.iconphoto(True, *self._icons)
         except tk.TclError:
-            tk.Frame(side, background=theme.PANEL, height=16).pack()
-        tk.Label(side, text="GÖKVATAN", background=theme.PANEL, foreground=theme.TEXT,
-                 font=theme.FONTS["title"]).pack(anchor="w", padx=24, pady=(10, 0))
+            tk.Label(side, text="GÖKVATAN", background=theme.PANEL, foreground=theme.TEXT,
+                     font=theme.FONTS["title"]).pack(anchor="w", padx=24, pady=(26, 0))
         tk.Label(side, text=f"Kurulum  ·  sürüm {self.version}", background=theme.PANEL, foreground=theme.MUTED,
                  font=theme.FONTS["small"]).pack(anchor="w", padx=24, pady=(0, 22))
         self.steps_box = tk.Frame(side, background=theme.PANEL)

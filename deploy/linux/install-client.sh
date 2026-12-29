@@ -128,7 +128,7 @@ CUR="$PREFIX/$("$VPY" -E -s -c 'import json,sys; print(json.load(open(sys.argv[1
 step 4 "İzinler, başlatıcı ve menü kaydı"
 chown -R root:root "$PREFIX"
 chmod -R u+rwX,go+rX,go-w "$PREFIX"
-install -m 644 -o root -g root "$CUR/gokvatan/assets/logo_light.png" "$PREFIX/gokvatan.png"
+install -m 644 -o root -g root "$CUR/gokvatan/assets/gokvatan_simge.png" "$PREFIX/gokvatan.png"
 
 cat > /usr/local/bin/gokvatan <<LAUNCH
 #!/bin/sh

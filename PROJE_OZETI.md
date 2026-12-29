@@ -142,7 +142,8 @@ gokvatan/               Uygulama
   intro.py              Açılış animasyonu (assets/intro.webp + intro.wav), ayar: config/acilis.json
   kurulum/              motor (sürümlü kurulum, fark güncellemesi), kaynak (klasör / sunucu), sihirbaz (Tk),
                         __main__ (komut satırı: python -m gokvatan.kurulum)
-  assets/               Animasyon, ses ve Quinta Software logosu (koyu / açık zemin)
+  marka.py              GÖKVATAN logosu ve simgesi (kaynak SVG'ler: docs/marka/)
+  assets/               GÖKVATAN logosu ve simgesi; animasyon, ses ve Quinta Software logosu
   reporting.py          PDF uçuş operasyon raporu, yazdırma
   passenger.py          SHY-YOLCU yolcu hakları; mapdata.py çevrimdışı harita; sound.py uyarı tonu
   ui/                   theme, mainwindow (kabuk + konsol), overview, scope (harita), records, security,

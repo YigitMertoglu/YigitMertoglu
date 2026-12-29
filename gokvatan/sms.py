@@ -613,6 +613,7 @@ def _pdf(title: str, doc_no: str, story_fn, out_dir: Optional[Path], company: Op
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 
     from . import __version__
+    from .marka import pdf_isim
     from .reporting import FlightReport
 
     fn, fnb = FlightReport._font()
@@ -671,7 +672,9 @@ def _pdf(title: str, doc_no: str, story_fn, out_dir: Optional[Path], company: Op
         canvas.saveState()
         w, h = A4
         canvas.setFont(fnb, 8)
-        canvas.drawString(1.8 * cm, h - 1.2 * cm, T(co or "GÖKVATAN Uçuş Operasyon"))
+        logo_w = pdf_isim(canvas, 1.8 * cm, h - 1.23 * cm, 0.42 * cm)
+        canvas.drawString(1.8 * cm + (logo_w + 0.3 * cm if logo_w else 0), h - 1.2 * cm,
+                          T(co or ("Uçuş Operasyon" if logo_w else "GÖKVATAN Uçuş Operasyon")))
         canvas.setFont(fn, 8)
         canvas.drawRightString(w - 1.8 * cm, h - 1.2 * cm, T(f"Belge No: {doc_no}"))
         canvas.setLineWidth(0.6)

@@ -1,6 +1,6 @@
 # GÖKVATAN — Gereksinim izlenebilirlik tablosu
 
-Sürüm 5.5.0 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
+Sürüm 5.5.1 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
 bağlanmıştır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, mimari `docs/MIMARI.md` dosyasındadır.
 
 **Otomatik denetim** (`tests/test_traceability.py`, her gönderimde GitHub Actions'ta çalışır):
@@ -14,7 +14,7 @@ Yeni bir test veya gereksinim eklendiğinde bu tablo aynı değişiklikte günce
 Kaynak sütunu gereksinimin dayandığı düzenlemeyi gösterir. Sistem bir karar destek aracıdır; düzenlemeye
 uygunluk beyanı değildir. *İç gereksinim*: kurumun / projenin kendi gereksinimi.
 
-Özet: 94 gereksinim, 236 doğrulama başvurusu.
+Özet: 95 gereksinim, 238 doğrulama başvurusu.
 
 ---
 
@@ -52,6 +52,7 @@ Karar desteği olarak sunulan hesaplar. Sonuçlar personelin değerlendirmesine 
 | OP-10 | Açılış animasyonu: varlıklar programın içinde, kareler süreleriyle çözülür, en-boy oranı korunur, kapatılabilir | İç gereksinim | `gokvatan/intro.py` | `tests/test_intro.py::test_assets_present`, `tests/test_intro.py::test_frames_decode_with_durations`, `tests/test_intro.py::test_fit_keeps_aspect`, `tests/test_intro.py::test_settings_and_switches` |
 | OP-11 | Operasyon asistanı rol kapsamında yanıt verir, yetkisiz istekleri reddeder; siber güvenlik rolüne denetim özeti verir | İç gereksinim | `cockpit_ai/engine.py` | `tests/test_cockpit_ai.py::test_engine_role_enforcement`, `tests/test_cockpit_ai.py::test_engine_audit_summary_for_cyber` |
 | OP-12 | Localhost köprüsü EFB / tablet için canlı durum ve hesap araçlarını sunar | İç gereksinim | `cockpit_ai/bridge.py` | `tests/test_cockpit_ai.py::test_bridge_live_state_and_tools` |
+| OP-13 | GÖKVATAN logosu ve simgesi programın içindedir; PDF belgelerin başlığında yer alır, görsel yoksa belge yine üretilir | İç gereksinim | `gokvatan/marka.py` | `tests/test_marka.py::test_assets`, `tests/test_marka.py::test_pdf_logo` |
 
 ## Gözetim verisi (ADS-B)
 

@@ -10,6 +10,8 @@ from typing import Callable, Optional
 from cockpit_ai.audit import AuditLog
 
 from .. import intro as I
+from .. import marka as M
+from ..config import IS_WINDOWS
 from . import theme as T
 
 
@@ -132,9 +134,33 @@ def play(root: tk.Misc, on_done: Callable[[], None], force: bool = False) -> Non
 
 def logo(parent: tk.Misc, height: int = 40, dark: bool = True, bg: Optional[str] = None) -> Optional[tk.Label]:
     """Koyu (veya açık) zemine uygun Quinta Software logosu; dosya yoksa None."""
+    return _image_label(parent, I.LOGO_DARK if dark else I.LOGO_LIGHT, height, bg)
+
+
+def gokvatan_logo(parent: tk.Misc, height: int = 40, slogan: bool = False,
+                  bg: Optional[str] = None) -> Optional[tk.Label]:
+    """Koyu zemine uygun GÖKVATAN logosu (slogan=True: altında "Uçuş Emniyet Sistemleri"); dosya yoksa None."""
+    return _image_label(parent, M.LOGO_KOYU if slogan else M.ISIM_KOYU, height, bg)
+
+
+def set_window_icon(root: tk.Tk) -> None:
+    """Bütün pencerelerin başlık ve görev çubuğu simgesi. Hata programın açılmasını engellemez."""
+    if IS_WINDOWS:
+        try:                       # görev çubuğunda Python simgesi yerine programınki gösterilsin
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("QuintaSoftware.GOKVATAN")
+        except Exception:
+            pass
+    try:
+        root._gv_icons = [tk.PhotoImage(master=root, file=str(p)) for p in (M.SIMGE, M.SIMGE_32)]  # type: ignore
+        root.iconphoto(True, *root._gv_icons)                                                      # type: ignore
+    except tk.TclError:
+        pass
+
+
+def _image_label(parent: tk.Misc, path, height: int, bg: Optional[str]) -> Optional[tk.Label]:
     try:
         from PIL import Image, ImageTk
-        path = I.LOGO_DARK if dark else I.LOGO_LIGHT
         im = Image.open(path)
         im = im.resize((max(1, int(im.width * height / im.height)), height), Image.LANCZOS)
         ph = ImageTk.PhotoImage(im, master=parent)

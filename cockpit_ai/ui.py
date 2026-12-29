@@ -16,6 +16,17 @@ from .engine import CockpitEngine
 from .permissions import Actor
 
 
+def _brand(parent, height: int) -> None:
+    """GÖKVATAN logosu; görsel açılamazsa yazıyla."""
+    lbl = None
+    try:
+        from gokvatan.ui.intro import gokvatan_logo
+        lbl = gokvatan_logo(parent, height, bg=T.PANEL)
+    except Exception:
+        pass
+    (lbl or ttk.Label(parent, text="GÖKVATAN", style="Panel.TLabel", font=T.FONTS["big"])).pack(anchor="w")
+
+
 def _field(parent, label: str, show: str = "") -> ttk.Entry:
     ttk.Label(parent, text=label, style="Muted.TLabel").pack(anchor="w")
     e = ttk.Entry(parent, show=show, font=T.FONTS["mono_l"])
@@ -49,8 +60,8 @@ class CockpitLogin(tk.Toplevel):
 
         head = ttk.Frame(self, style="Panel.TFrame", padding=(28, 16))
         head.pack(fill="x")
-        ttk.Label(head, text="GÖKVATAN", style="Panel.TLabel", font=T.FONTS["big"]).pack(anchor="w")
-        ttk.Label(head, text=subtitle, style="PanelMuted.TLabel").pack(anchor="w")
+        _brand(head, 42)
+        ttk.Label(head, text=subtitle, style="PanelMuted.TLabel").pack(anchor="w", pady=(8, 0))
         tk.Frame(self, height=1, bg=T.BORDER).pack(fill="x")
         self.body = ttk.Frame(self, padding=(28, 18, 28, 8))
         self.body.pack(fill="both")
@@ -213,7 +224,7 @@ class LockOverlay(tk.Frame):
         box.place(relx=0.5, rely=0.42, anchor="center")
         inner = ttk.Frame(box, style="Panel.TFrame", padding=(32, 24))
         inner.pack()
-        ttk.Label(inner, text="GÖKVATAN", style="Panel.TLabel", font=T.FONTS["big"]).pack(anchor="w")
+        _brand(inner, 42)
         ttk.Label(inner, text="Oturum kilitli", style="PanelTitle.TLabel").pack(anchor="w", pady=(10, 0))
         why = "İşlem yapılmadığı için kilitlendi" if reason == "idle" else "Kullanıcı tarafından kilitlendi"
         ttk.Label(inner, text=f"{actor.staff_id}  {actor.full_name}  ·  {actor.role_label}", style="PanelMuted.TLabel").pack(anchor="w")

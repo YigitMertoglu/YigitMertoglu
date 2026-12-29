@@ -66,7 +66,7 @@ ve personel verileri korunur.
 **Toplu (sessiz) kurulum** (Grup İlkesi, Intune, Configuration Manager):
 
 ```
-GOKVATAN-Kurulum-5.5.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\kurulum\gokvatan.log
+GOKVATAN-Kurulum-5.5.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\kurulum\gokvatan.log
     [/SUNUCU=https://gv-sunucu.kurum.local:8790 /ANAHTARDOSYASI=C:\kurulum\OPS-01.anahtar]
     [/KOKSERTIFIKA=C:\kurulum\kok.crt] [/OTOMATIKGUNCELLEME=1] [/MASAUSTU=0] [/ESKISURUM=1]
 ```
@@ -85,7 +85,7 @@ Setup kodlarıdır (ör. `1`: başlatılamadı veya eski sürüm onaylanmadı, `
 
 **İmza ve doğrulama:** Kurulum programı kod imzalama sertifikasıyla imzalanmamıştır; Windows SmartScreen ilk
 açılışta "Windows bilgisayarınızı korudu" uyarısı gösterebilir (*Ek bilgi → Yine de çalıştır*). Dosyanın
-yanındaki `.sha256` dosyasındaki özet `Get-FileHash GOKVATAN-Kurulum-5.5.0.exe` çıktısıyla karşılaştırılmalıdır.
+yanındaki `.sha256` dosyasındaki özet `Get-FileHash GOKVATAN-Kurulum-5.5.1.exe` çıktısıyla karşılaştırılmalıdır.
 Kurumsal dağıtımda exe kurumun kod imzalama sertifikasıyla imzalanmalıdır (`signtool sign`).
 
 **Üretim:** `deploy\windows\build-exe.ps1` (Windows, Python 3.11+ ile): Python çalışma ortamını, program

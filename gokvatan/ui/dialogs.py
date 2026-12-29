@@ -532,17 +532,19 @@ class AboutDialog(T.Dialog):
 
     def __init__(self, app):
         super().__init__(app.root, "GÖKVATAN hakkında", f"Uçuş Operasyon ve Emniyet Karar Destek Sistemi — sürüm {__version__}",
-                         size="620x520", modal=True, resizable=False)
+                         size="620x560", modal=True, resizable=False)
         b = self.body
         b.columnconfigure(1, weight=1)
         r = 0
-        from .intro import logo
-        lg = logo(b, 46, bg=T.BG)
+        from .intro import gokvatan_logo, logo
+        gv, lg = gokvatan_logo(b, 64, slogan=True, bg=T.BG), logo(b, 34, bg=T.BG)
+        if gv is not None:
+            gv.grid(row=r, column=0, columnspan=2, sticky="w", pady=(0, 10))
+            r += 1
         if lg is not None:
-            lg.grid(row=r, column=0, columnspan=2, sticky="w", pady=(0, 4))
-            ttk.Label(b, text="Geliştiren: Quinta Software", style="Muted.TLabel").grid(
-                row=r + 1, column=0, columnspan=2, sticky="w", pady=(0, 10))
-            r += 2
+            ttk.Label(b, text="Geliştiren", style="Muted.TLabel").grid(row=r, column=0, sticky="w", pady=(0, 10))
+            lg.grid(row=r, column=1, sticky="w", pady=(0, 10))
+            r += 1
         for title, rows in (("Proje ekibi", self.TEAM), ("Veri kaynakları", self.SOURCES)):
             T.section(b, title).grid(row=r, column=0, columnspan=2, sticky="ew", pady=(0 if r <= 2 else 12, 4))
             r += 1

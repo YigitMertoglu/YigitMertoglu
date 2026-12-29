@@ -58,7 +58,7 @@ def test_payload_program_files_python_runtime_and_mark(tmp_path):
     assert surum == gokvatan.__version__
     kopyalanan = {p.relative_to(tmp_path / "kaynak").as_posix() for p in (tmp_path / "kaynak").rglob("*") if p.is_file()}
     for gerekli in ("main.py", "requirements.txt", "gokvatan/__init__.py", "gokvatan/kurulum/motor.py",
-                    "deploy/windows/install-client.ps1", "gokvatan/assets/logo_dark.png"):
+                    "deploy/windows/install-client.ps1", "gokvatan/assets/gokvatan_koyu.png"):
         assert gerekli in kopyalanan, gerekli
     assert not any(r.startswith("cockpit_ai/server/") or "__pycache__" in r for r in kopyalanan)
     _, liste = arac.program_dosyalari(ROOT)

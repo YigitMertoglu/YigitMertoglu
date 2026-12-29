@@ -251,27 +251,26 @@ $Cur = Join-Path $InstallDir $Pointer.klasor
 $Launcher = Join-Path $InstallDir 'baslat.pyw'
 
 Step 4 'İzinler, kısayollar ve Uygulamalar kaydı'
-# Simge: logodan kare .ico üretilir (pillow sanal ortamda kurulu)
-$Icon = Join-Path $InstallDir 'gokvatan.ico'
+# Simge: .ico uygulama simgesinden üretilir (pillow sanal ortamda kurulu). Dosya adı 5.5.0'dakinden farklıdır:
+# Windows simgeleri dosya yoluna göre önbellekte tutar, aynı ad eski simgeyi göstermeye devam ederdi.
+$Icon = Join-Path $InstallDir 'gokvatan-simge.ico'
 $iconScript = @'
 import sys
 from PIL import Image
 src, dst = sys.argv[1], sys.argv[2]
 im = Image.open(src).convert('RGBA')
-side = max(im.size)
-canvas = Image.new('RGBA', (side, side), (0, 0, 0, 0))
-canvas.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
-canvas.save(dst, sizes=[(16, 16), (32, 32), (48, 48), (256, 256)])
+im.save(dst, sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (256, 256)])
 '@
 $iconPy = Join-Path $env:TEMP 'gokvatan_simge.py'
 Set-Content -Path $iconPy -Value $iconScript -Encoding ASCII
 try {
-    & $VPy -E -s $iconPy (Join-Path $Cur 'gokvatan\assets\logo_light.png') $Icon
+    & $VPy -E -s $iconPy (Join-Path $Cur 'gokvatan\assets\gokvatan_simge.png') $Icon
     if ($LASTEXITCODE -ne 0) { $Icon = '' }
 } catch {
     $Icon = ''                      # simge yoksa kısayol Python simgesiyle oluşturulur
 }
 Remove-Item $iconPy -ErrorAction SilentlyContinue
+if ($Icon) { Remove-Item -LiteralPath (Join-Path $InstallDir 'gokvatan.ico') -Force -ErrorAction SilentlyContinue }
 
 # Kaldırma betiği kurulum klasörüne kopyalanır (Ayarlar > Uygulamalar > Kaldır bunu çalıştırır)
 $UninstallScript = Join-Path $InstallDir 'kaldir.ps1'

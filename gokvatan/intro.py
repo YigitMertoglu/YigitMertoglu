@@ -1,4 +1,4 @@
-"""Açılış animasyonu (Quinta Software) ve logo dosyaları: ayar, kare çözme, ses.
+"""Açılış animasyonu (Quinta Software) ve geliştirici logosu: ayar, kare çözme, ses.
 
 Animasyon program açılırken giriş ekranından önce bir kez oynatılır; tıklama veya herhangi bir tuşla geçilir.
 Dosya yoksa ya da açılamazsa program animasyonsuz açılır. Ayar istasyona özeldir (config/acilis.json).
@@ -20,7 +20,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 VIDEO = ASSETS / "intro.webp"            # 1280x720, 30 kare/sn, kaynak: Quinta-logo-imza.mp4
 SOUND = ASSETS / "intro.wav"
 LOGO_DARK = ASSETS / "logo_dark.png"     # koyu zemin için (uygulama içi)
-LOGO_LIGHT = ASSETS / "logo_light.png"   # açık zemin için (PDF, sunum)
+LOGO_LIGHT = ASSETS / "logo_light.png"   # açık zemin için (belge, sunum)
 BACKGROUND = "#f1f3f4"                   # videonun zemin rengi (kenar çizgisi görünmesin)
 MAX_SECONDS = 8.0                        # ne olursa olsun bu süreden sonra giriş ekranına geçilir
 

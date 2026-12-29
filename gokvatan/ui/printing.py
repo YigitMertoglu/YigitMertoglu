@@ -235,14 +235,16 @@ class PrinterDialog(T.Dialog):
         from reportlab.pdfgen import canvas
 
         from ..config import dirs
+        from ..marka import pdf_isim
         from ..reporting import FlightReport
         fn, fnb = FlightReport._font()
         out = dirs().reports / f"GV-YAZICI-DENEME-{datetime.now():%y%m%d%H%M%S}.pdf"
         out.parent.mkdir(parents=True, exist_ok=True)
         c = canvas.Canvas(str(out), pagesize=A4)
         w, h = A4
+        pdf_isim(c, 60, h - 72, 26)
         c.setFont(fnb, 16)
-        c.drawString(60, h - 90, "GÖKVATAN — Yazıcı deneme sayfası")
+        c.drawString(60, h - 98, "Yazıcı deneme sayfası")
         c.setFont(fn, 10)
         for i, line in enumerate((f"İstasyon: {self.app.station}", f"Tarih: {datetime.now():%d.%m.%Y %H:%M}",
                                   f"Personel: {self.app.actor.full_name}",

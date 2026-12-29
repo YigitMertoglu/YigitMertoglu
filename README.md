@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/marka/gokvatan-turkce-koyu-zemin.svg">
+  <img src="docs/marka/gokvatan-turkce-acik-zemin.svg" alt="GÖKVATAN Uçuş Emniyet Sistemleri" width="460">
+</picture>
+
 # GÖKVATAN v5.5 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
@@ -387,7 +392,8 @@ gokvatan/            Uygulama paketi
   notam.py           NOTAM çözümleme / içe aktarma, haritaya ve divert hesabına yansıma, uçuş brifingi
   printing.py        Otomatik yazdırma: yazıcı bulma, ağ → USB sırası, yazdırma kaydı
   intro.py           Açılış animasyonu ayarı, kare çözme, ses
-  assets/            Açılış animasyonu (intro.webp, intro.wav) ve Quinta Software logosu
+  marka.py           GÖKVATAN logosu ve simgesi (ekran, PDF başlığı); kaynak SVG'ler docs/marka/
+  assets/            GÖKVATAN logosu ve simgesi, açılış animasyonu (intro.webp, intro.wav), Quinta Software logosu
   mapdata.py         Çevrimdışı vektör harita (data/basemap.json)
   ui/                theme, mainwindow (kabuk + konsol), overview (genel bakış), scope (harita),
                      records (kayıt merkezi), security (güvenlik merkezi), handover (vardiya devri),
