@@ -37,7 +37,7 @@ Sihirbaz da betik de:
 programın kullandığı kütüphaneler (Pillow, ReportLab, pygame) dosyanın içindedir: bilgisayarda Python kurulu
 olması, internet ya da komut satırı gerekmez. Windows 10/11, 64 bit; yönetici onayı (UAC) istenir.
 
-Pencereler: **Hoş geldiniz** (yeni kurulum ya da "5.5.0 kurulu, 5.5.1 sürümüne güncellenecek") → **Klasör**
+Pencereler: **Hoş geldiniz** (yeni kurulum ya da "5.5.1 kurulu, 5.6.0 sürümüne güncellenecek") → **Klasör**
 (varsayılan `C:\Program Files\GOKVATAN`; güncellemede sorulmaz) → **Bağlantı** (*Bağımsız: veriler bu
 bilgisayarda* / *Merkezi sunucuya bağlı*; istasyon zaten bir sunucuya bağlıysa *Mevcut bağlantıyı koru* /
 *Başka bir merkezi sunucuya bağla*) → **Merkezi sunucu** (adres ve istasyon anahtarı) → **Kök sertifika**
@@ -66,7 +66,7 @@ ve personel verileri korunur.
 **Toplu (sessiz) kurulum** (Grup İlkesi, Intune, Configuration Manager):
 
 ```
-GOKVATAN-Kurulum-5.5.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\kurulum\gokvatan.log
+GOKVATAN-Kurulum-5.6.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=C:\kurulum\gokvatan.log
     [/SUNUCU=https://gv-sunucu.kurum.local:8790 /ANAHTARDOSYASI=C:\kurulum\OPS-01.anahtar]
     [/KOKSERTIFIKA=C:\kurulum\kok.crt] [/OTOMATIKGUNCELLEME=1] [/MASAUSTU=0] [/ESKISURUM=1]
 ```
@@ -85,7 +85,7 @@ Setup kodlarıdır (ör. `1`: başlatılamadı veya eski sürüm onaylanmadı, `
 
 **İmza ve doğrulama:** Kurulum programı kod imzalama sertifikasıyla imzalanmamıştır; Windows SmartScreen ilk
 açılışta "Windows bilgisayarınızı korudu" uyarısı gösterebilir (*Ek bilgi → Yine de çalıştır*). Dosyanın
-yanındaki `.sha256` dosyasındaki özet `Get-FileHash GOKVATAN-Kurulum-5.5.1.exe` çıktısıyla karşılaştırılmalıdır.
+yanındaki `.sha256` dosyasındaki özet `Get-FileHash GOKVATAN-Kurulum-5.6.0.exe` çıktısıyla karşılaştırılmalıdır.
 Kurumsal dağıtımda exe kurumun kod imzalama sertifikasıyla imzalanmalıdır (`signtool sign`).
 
 **Üretim:** `deploy\windows\build-exe.ps1` (Windows, Python 3.11+ ile): Python çalışma ortamını, program
@@ -236,6 +236,53 @@ Ayar dosyasının biçimi:
 İstasyon anahtarı bilgisayarı tanıtır, tek başına oturum açtırmaz (personel ayrıca sicil ve PIN ile girer).
 Anahtar iptal edildiğinde (`--remove-station`) istasyon sunucuya bağlanamaz; yeni anahtarla kurulum yeniden
 çalıştırılır.
+
+## Uçuş tarifesi: dosya veya servis
+
+Kaynak tanımlanmadıkça program yerleşik örnek uçuşları gösterir. Tarife bağlandığında örnek uçuşlar kalkar, yerlerine
+tarifedeki uçuşlar gelir; istasyonda elle girilmiş planlar kalır.
+
+1. Yönetici veya siber güvenlik sorumlusu olarak **Dosya → Tarife kaynağı** penceresini açın.
+2. Tarifenin ait olduğu meydanın kodunu girin (ör. `ESB`) ve kaynağı seçin:
+   - **Dosya**: işletme veri tabanının (AODB) ya da tarife programının düzenli olarak yazdığı CSV veya JSON dosyası.
+     Ağ paylaşımı olabilir. Dosya 5 saniyede bir denetlenir, değişince okunur. Excel dosyası (`.xlsx`) okunmaz; *CSV
+     UTF-8* olarak kaydedilmelidir.
+   - **Servis**: CSV veya JSON veren HTTP(S) adresi; seçilen aralıkla sorulur. Erişim anahtarı yalnızca `https://`
+     adresine gönderilir. Başlık adı boşsa `Authorization: Bearer <anahtar>` kullanılır.
+3. **Kaynağı sına** okunan uçuşları, atlanan satırları ve nedenlerini gösterir. En yakın uçuşların saatlerini
+   denetleyin: kaynaktaki saatler UTC ise bunu seçin. Tanınmayan sütunlar **Sütun eşlemesi** ile elle bağlanır.
+4. **Kaydet ve uygula**. Değişiklik hemen uygulanır ve denetim kaydına yazılır.
+
+**Gerekli bilgiler:** uçuş numarası, planlanan saat ve yön + karşı meydan (ya da kalkış ve varış meydanı). İsteğe bağlı:
+tarih, tahmini ve gerçekleşen saat, uçak tipi, tescil, çağrı işareti, terminal, kapı, park, bant, durum, rötar,
+açıklama. Tarih yoksa bugün kabul edilir. Örnek:
+
+```
+Tarih;Uçuş No;Yön;Meydan;Planlanan;Tahmini;Gerçekleşen;Uçak Tipi;Kapı;Park;Bant;Durum
+30.12.2026;GV 101;Gidiş;IST;14:35;15:10;;A21N;104;7;;Rötarlı
+```
+
+Denemek için penceredeki **Örnek dosya oluştur** düğmesi, saatleri şimdiye göre ayarlanmış uydurma uçuşlardan bir dosya
+üretir. Komut satırı: `python -m gokvatan.schedule --ornek ornek.csv --meydan ESB`, `--sina tarife.csv`.
+
+**Kesinti.** Dosya kaybolur, bozulur, boşalır, belirlenen süreden uzun yenilenmez ya da servis yanıt vermezse son tarife
+ekranda kalır ve **TARİFE GÜNCEL DEĞİL** uyarısı verilir.
+
+**Haritadaki konum.** Gözetim kaynağı yoksa havadaki tarife uçuşları saatlerinden hesaplanan **tahmini** konumla (kesikli
+sembol ve haritada uyarı yazısı) gösterilir; çatışma, yakıt ve saha uyarısına girmez. ADS-B alıcısı bağlıysa konum
+alıcıdan gelir ve tarife uçuşu çağrı işaretiyle eşleştirilir. Kaynakta çağrı işareti yoksa uçuş numarasından türetilir
+(`TK1846` → `THY1846`); havayolu farklı bir çağrı işareti kullanıyorsa eşleşme olmaz, bu durumda çağrı işareti sütunu
+eklenmelidir.
+
+**Bilgisayar geneli ayar.** `trafik.json` gibi, istasyon ayarıyla aynı klasöre `tarife.json` konur:
+
+```json
+{"source": "file", "home": "ESB", "file": "//sunucu/tarife/gunluk.csv", "tz": "TR", "max_age_min": 60}
+```
+
+Servis için: `{"source": "http", "home": "ESB", "url": "https://tarife.ornek-havalimani.local/v1/flights",
+"header": "X-API-Key", "token": "…", "interval": 60}`. Anahtar bu dosyada açık durur ve istasyon kullanıcısı
+okuyabilir: yalnızca tarifeyi okuyabilen ayrı bir anahtar kullanın.
 
 ## Gerçek trafik: ADS-B alıcısı
 

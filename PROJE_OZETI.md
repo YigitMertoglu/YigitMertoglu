@@ -68,6 +68,9 @@ Proje Koordinatörü Ayşen Mercan DUYAR · Tanıtım ve Sunum Mete KARACA.
   çağrı işaretinden eşleştirir ve STCA, saha, NOTAM, acil durum kodu (7500/7600/7700), **GÖZETİM VERİSİ YOK**
   uyarıları üretir; `python -m gokvatan.surveillance_check` kayıt doğrulama raporu (QC K-1 aracı). Gerçek antenle
   deneme yapılmadı; testler yerel sunucu ve kayıtlarla.
+- **v5.6**: Uçuş tarifesi (`gokvatan/schedule.py`, `ui/schedule.py`): CSV / JSON dosya veya HTTP servisinden otomatik;
+  `DataMgr.flights` = elle girilen planlar + tarife uçuşları (açıkken yerleşik örnekler gizlenir), istasyon işlemleri
+  `tarife_islemleri.json`; gözetim yoksa konum `OpsEngine.est` ile tahmini, emniyet taramasına girmez.
 - **v5.5**: Kurulum sihirbazı ve fark güncellemesi. `KURULUM.cmd` (Windows) / `kurulum.sh` (Linux) İleri / Geri /
   Son sihirbazını açar (istasyon veya merkezi sunucu; klasör, bağlantı, otomatik güncelleme, özet, ilerleme,
   sonuç). Program `surumler/<sürüm>/` altında; `guncel.json` etkin sürümü, `baslat.pyw` başlatıcıyı tutar.

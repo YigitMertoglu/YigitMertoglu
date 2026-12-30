@@ -511,6 +511,62 @@ def test_live_traffic_from_recording(app, tmp_path):
     assert seen["planned"] >= 10
 
 
+def test_schedule_page_and_source_dialog(app, tmp_path):
+    """5.6: tarife kaynağı ayar penceresinden bağlanır; uçuşlar tarife sayfasında, havadakiler haritada tahmini konumla
+    görünür; tarife uçuşunun planı düzenlenemez; yolcu hakları seçilen uçuşla açılır; kaynak kaybolunca uyarı verilir."""
+    from cockpit_ai.accounts import AccountStore
+    from gokvatan import schedule
+    from gokvatan.ui import schedule as uisched
+    AccountStore().create("1001", "Ayşe Yılmaz", "admin", "740318", by="test")
+    path = tmp_path / "tarife.csv"
+    schedule.write_sample(path, "ESB")
+    os.utime(path, (time.time() - 60,) * 2)
+    mw = app()
+
+    def script():
+        yield from _login_with_dialog(mw, "1001", "740318")
+        mw.open_module("schedule")
+        page = find(mw.root, uisched.ScheduleCenter)
+        assert page.empty.winfo_manager() and not page.main.winfo_manager()
+        dlg = uisched.ScheduleSourceDialog(mw.root, "1001", mw._schedule_saved)
+        dlg.src.set("file")
+        dlg._sync()
+        dlg.e["home"].insert(0, "ESB")
+        dlg.e["file"].insert(0, str(path))
+        dlg._test()
+        yield (lambda: "48 uçuş" in dlg.lbl.cget("text"), "kaynak sınaması")
+        m = uisched.MappingDialog(dlg, dlg.report, {}, lambda _m: None)
+        assert "Uçuş No" in m.c["flight"].get()
+        m.close()
+        dlg._save()
+        yield (lambda: mw.ops.schedule is not None and mw.ops.schedule.entries, "tarifenin okunması")
+        page.fill(True)
+        rows = page.tv.get_children()
+        assert page.main.winfo_manager() and len(rows) > 20
+        late = next(i for i in rows if "late" in page.tv.item(i, "tags"))
+        page.tv.selection_set(late)
+        yield 0.3
+        page.on_pax()
+        assert mw.current == "ground"
+        mw.open_module("console")
+        yield (lambda: mw.ops.est and mw.tv.get_children(), "tahmini konumlar")
+        ident = next(iter(mw.ops.est))
+        mw.select(ident)
+        assert "taranmıyor" in mw.det["tr"].cget("text")
+        mw._edit_selected()
+        mw._delete_selected()
+        assert mw.ops.data.get(ident) is not None and not [w for w in toplevels(mw.root)]
+        for mod in mw.modules:
+            mw.open_module(mod.key)
+            yield 0.2
+        path.unlink()
+        mw.ops.schedule.poll()
+        yield (lambda: "SCHED" in mw.ops.alerts, "kesinti uyarısı")
+        assert not mw.schedule_status()[0]
+    drive(mw.root, script)
+    assert schedule.load_config()["home"] == "ESB"
+
+
 def test_install_wizard_pages_install_and_failure(tmp_path, monkeypatch):
     """Kurulum sihirbazı: sayfalar, doğrulama, sahte kurulum betiğiyle ilerleme, sonuç ve hata sayfası."""
     try:

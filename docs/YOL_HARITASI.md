@@ -184,3 +184,6 @@ Adımlar:
   `-Wheels`; CI işi *Windows · kurulum programı (exe)* ve taslak sürüm. KUR-16, `tests/test_exe.py`. Pencereler
   Wine altında denetlendi; gerçek Windows'ta pencere elle denenmedi (CI sessiz kurulumu dener). Exe imzasızdır:
   kurumsal dağıtımda kod imzalama sertifikası gerekir.
+- 31.12.2026 — 5.6 uçuş tarifesi (kullanıcı isteği: gerçek havalimanı sistemlerine bağlanma, 2. adım):
+  `gokvatan/schedule.py`, `ui/schedule.py`, OP-14 … OP-17, `tests/test_schedule.py`. Gerçek bir AODB çıktısıyla
+  denenmedi. Sonraki adımlar: gerçek ADS-B alıcısıyla saha denemesi, ASTERIX okuma.

@@ -163,6 +163,8 @@ Kapsam incelemesinde test edilmediği görülen güvenlik yolları için:
   indirilmesi, sihirbazın ürettiği betik komutları ve gizli bilgilerin günlükte gizlenmesi. `tests/test_gui.py`'ye
   sihirbazın tüm sayfaları, başarılı ve başarısız kurulum, sunucu türü ve yönetici olmayan kullanıcı için iki test
   eklendi (toplam 8). Kurulum motoru %88, sunucu dağıtımı (`updates.py`) %91.
+- 5.6: `tests/test_schedule.py` (23 test fonksiyonu, parametreli durumlarla 35 test) ve bir arayüz testi: tarife okuma,
+  kesinti davranışı, servis anahtarı, uçuş planlarına ve haritaya yansıma.
 - 5.5 kurulum programı: `tests/test_exe.py` (3 test): exe içeriğini hazırlayan araç (program dosyaları, Python
   çalışma ortamından çıkarılanlar, ortam işareti, paket indirme komutu, görsel boyutları, komut satırı) ve
   Inno Setup betiğinin içerik ve kurulum betiğiyle tutarlılığı. Araç `deploy/` altında olduğundan kapsam ölçümüne

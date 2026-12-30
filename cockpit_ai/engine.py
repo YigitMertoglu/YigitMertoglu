@@ -165,7 +165,7 @@ class CockpitEngine:
 
         if any(k in n for k in ("aktif ucus", "ucuslari", "ucus listesi", "durum")):
             self._need("radar.view", "uçuş listesi")
-            fl = ctx.get("flights") or []
+            fl = [f for f in ctx.get("flights") or [] if f.get("source") != "schedule" or f["status"] == "ACTIVE"]
             if not fl:
                 return "Kayıtlı aktif uçuş yok."
             rows = [f"Aktif uçuşlar ({len(fl)}):"]
@@ -238,16 +238,19 @@ class CockpitEngine:
 
     def _find_flight(self, text: str, ctx: dict) -> Optional[dict]:
         up = text.upper()
-        for f in ctx.get("flights") or []:
-            if f["ident"].upper() in up or f["callsign"].upper() in up:
-                return f
-        return None
+        found = [f for f in ctx.get("flights") or []
+                 if f["ident"].upper() in up or (f["callsign"] and f["callsign"].upper() in up)
+                 or (f.get("flight") and f["flight"] in up.replace(" ", "").replace("-", ""))]
+        # Tarifede aynı numara her gün uçar: havadaki uçuş öne alınır
+        return next((f for f in found if f.get("status") == "ACTIVE"), found[0] if found else None)
 
     def _divert(self, text: str, ctx: dict) -> str:
         f = self._find_flight(text, ctx)
         if not f:
             ids = ", ".join(x["ident"] for x in (ctx.get("flights") or [])[:8])
             return f"Hangi uçuş? Örnek: 'acil TK-1846 motor arızası'. Uçuşlar: {ids or '—'}"
+        if f.get("lat") is None:
+            return f"{f['ident']} için konum bilgisi yok (uçuş havada değil ya da gözetim verisi gelmiyor)."
         n = _norm(text)
         emergency = "Motor arızası"
         for key in diversion.URGENCY:
@@ -259,6 +262,9 @@ class CockpitEngine:
         for o in opts[:4]:
             lines.append("  " + o.line())
             lines.append("      " + "; ".join(o.notes[:3]))
+        if f.get("position_estimated"):
+            lines.append("Konum tarife saatlerinden hesaplanan tahmindir, gözetim verisi değildir; gerçek konumu ATC'den "
+                         "doğrulayın.")
         lines.append("Not: Kesin karar kaptan pilotundur; ATC'ye 'MAYDAY/PAN PAN' bildirimi ve transponder 7700.")
         return "\n".join(lines)
 

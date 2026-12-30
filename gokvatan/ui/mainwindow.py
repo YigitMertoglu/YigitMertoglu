@@ -26,7 +26,7 @@ from cockpit_ai.policy import SecurityPolicy, this_station
 from cockpit_ai.sessions import SessionRegistry
 from cockpit_ai.ui import AssistantPanel, CockpitAIWindow, CockpitLogin, LockOverlay, PinChangeDialog
 
-from .. import __version__, notam, traffic
+from .. import __version__, notam, schedule, traffic
 from .. import printing as gprint
 from ..kurulum.motor import staged_version
 from ..config import CATEGORIES, IS_WINDOWS, PHASE_TEXT, STATUS_TEXT, ZONES, dirs, type_code
@@ -50,7 +50,7 @@ UPDATE_CHECK_S = 60         # arka planda etkinleştirilen yeni sürüm denetimi
 NOTAM_SYNC_S = 60           # NOTAM gelen klasörü + harita / divert yansıması
 PRINTER_SCAN_S = 600        # yazıcı listesinin yenilenmesi
 ALERT_NOTIFY = {"RA": "traffic", "LOSS": "traffic", "MAYDAY_FUEL": "fuel", "MINIMUM_FUEL": "fuel", "AIRSPACE": "airspace",
-                "EMERG": "emergency"}
+                "EMERG": "emergency", "SCHED": "schedule"}
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,9 @@ MODULES = [
     Module("overview", "", "Genel bakış", "Rolünüze göre özet göstergeler, modüller ve son olaylar.", ()),
     Module("console", "OPERASYON", "Operasyon konsolu",
            "Radar görüntüsü, trafik listesi, aktif uyarılar ve uçuş işlemleri.", ("radar.view",)),
+    Module("schedule", "OPERASYON", "Uçuş tarifesi",
+           "Geliş ve gidiş uçuşları: saat, kapı, park yeri, rötar ve iptaller; tarife kaynağından kendiliğinden "
+           "güncellenir.", ("schedule.view",)),
     Module("notam", "OPERASYON", "NOTAM",
            "AIS'ten gelen NOTAM'lar: içe aktarma, haritaya ve divert hesabına yansıma, uçuş öncesi bilgi bülteni.",
            ("notam.view",)),
@@ -149,6 +152,8 @@ class MainWindow:
         self.ops = OpsEngine()
         self._traffic_problem = ""
         self._apply_traffic(traffic.load_config())
+        self._schedule_problem = ""
+        self._apply_schedule(schedule.load_config())
         self.report = FlightReport()
         self.toasts: Optional[uprint.ToastStack] = None
         self.printers: list = []
@@ -409,6 +414,8 @@ class MainWindow:
             cls = safety.EngineTool if mod.key == "technical" else safety.PassengerRightsTool
             tool = cls(page, self)
             tool.pack(fill="both", expand=True, padx=4)
+            if mod.key == "ground":
+                page.prefill = tool.prefill                              # type: ignore[attr-defined]
             page.after(150, lambda: tool.winfo_exists() and tool.run())   # örnek değerlendirmeyle aç
         elif mod.key == "records":
             from .records import RecordsCenter
@@ -423,6 +430,11 @@ class MainWindow:
         elif mod.key == "handover":
             from .handover import HandoverCenter
             inner = HandoverCenter(page, self)
+            inner.pack(fill="both", expand=True)
+            page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
+        elif mod.key == "schedule":
+            from .schedule import ScheduleCenter
+            inner = ScheduleCenter(page, self)
             inner.pack(fill="both", expand=True)
             page.select, page.on_show = inner.select, inner.on_show      # type: ignore[attr-defined]
         elif mod.key == "notam":
@@ -482,6 +494,7 @@ class MainWindow:
             m.add_command(label="İstasyon ve sunucu bağlantısı…", command=self._station_settings)
             if radar:
                 m.add_command(label="Trafik kaynağı…", command=self._traffic_settings)
+            m.add_command(label="Tarife kaynağı…", command=self.schedule_settings)
             m.add_command(label="Açılış animasyonu…", command=lambda: uintro.IntroSettingsDialog(self))
             m.add_separator()
         m.add_command(label="PIN değiştir…", command=lambda: PinChangeDialog(self.root, self.store, a.staff_id))
@@ -833,12 +846,23 @@ class MainWindow:
             mb.showinfo("Uçuş seçilmedi", "Önce trafik listesinden veya haritadan bir uçuş seçin.", parent=self.root)
             return
         f = self._sel_plan()
+        if f and self._from_schedule(f, "düzenlenemez"):
+            return
         if f and self.require("flights.manage"):
             dialogs.FlightPlanDialog(self, f, on_saved=lambda _f: self.on_data_changed())
 
+    def _from_schedule(self, f: Flight, what: str) -> bool:
+        """Tarifeden gelen uçuşun planı burada değiştirilemez; asıl kayıt kaynak sistemdedir."""
+        if f.schedule is None:
+            return False
+        mb.showinfo("Tarife uçuşu", f"{f.ident} uçuş tarifesinden geliyor; planı burada {what}. Değişiklik tarifenin "
+                    "alındığı sistemde yapılmalıdır.\n\nRötar, olay ve acil iniş kaydı için “Operasyon kaydı” kullanılır.",
+                    parent=self.root)
+        return True
+
     def _delete_selected(self) -> None:
         f = self._sel_plan() if self._sel_flight() else None
-        if not f or not self.require("flights.manage"):
+        if not f or not self.require("flights.manage") or self._from_schedule(f, "kaldırılamaz"):
             return
         if not mb.askyesno("Uçuşu kaldır", f"{f.ident} ({f.callsign}) kaldırılsın mı?\n\n"
                            "Kaldırmadan önce kapanış raporu oluşturulacak.", parent=self.root):
@@ -984,6 +1008,7 @@ class MainWindow:
         try:
             self._clock()
             new = self.ops.step(dt, now)
+            self._schedule_events()
             if new:
                 worst = new[0].level
                 if self.has_permission("radar.view"):
@@ -1177,8 +1202,73 @@ class MainWindow:
             return self.require("security.manage")
         trafficsrc.TrafficSourceDialog(self.root, self.actor_id, self._apply_traffic)
 
+    # ------------------------------------------------------------ uçuş tarifesi
+    def _apply_schedule(self, cfg: dict) -> str:
+        """Tarife kaynağını ayara göre bağlar. Sorun varsa tarife kapalı kalır ve sorun döner."""
+        problem, feed = "", None
+        if cfg.get("invalid"):
+            problem = f"Bilgisayar geneli tarife ayarı okunamadı ({cfg.get('managed_file')}); tarife kapalı."
+        elif cfg.get("source") != "off":
+            err = schedule.validate(cfg)
+            if err:
+                problem = f"Tarife kaynağı ayarı geçersiz: {err} Tarife kapalı."
+            else:
+                feed = schedule.Feed(cfg).start()
+        self.ops.set_schedule(feed)
+        self._schedule_problem = problem
+        actor = getattr(self, "actor", None)
+        if actor is not None:
+            self.ops.oplog.write("TARİFE", "TARIFE_KAYNAGI", {
+                "source": cfg.get("source") if feed is not None else "off", "target": schedule.target_text(cfg),
+                "operator": actor.staff_id})
+            if self.scope is not None and self.tv is not None:
+                self.tv.delete(*self.tv.get_children())
+                self.select(None)
+                self.scope.draw_dynamic()
+                self._refresh_status()
+        return problem
+
+    def schedule_status(self) -> tuple[bool, str]:
+        if self._schedule_problem:
+            return False, self._schedule_problem
+        if self.ops.schedule is None:
+            return True, "Tarife kaynağı tanımlı değil"
+        return self.ops.schedule.status()
+
+    def schedule_settings(self) -> None:
+        if not (self.actor.can("admin.users") or self.actor.can("security.manage")):
+            return self.require("security.manage")
+        from .schedule import ScheduleSourceDialog
+        ScheduleSourceDialog(self.root, self.actor_id, self._schedule_saved)
+
+    def _schedule_saved(self, cfg: dict) -> str:
+        problem = self._apply_schedule(cfg)
+        page = self.pages.get("schedule")
+        if page is not None:
+            page.on_show()
+        return problem
+
+    def _schedule_events(self) -> None:
+        """Kaynaktan gelen iptal / divert: uygulama içi bilgi ve bildirim; diğer değişiklikler tarife sayfasında."""
+        feed = self.ops.schedule
+        if feed is None:
+            return
+        big = [c for c in feed.take_events() if c.kind in ("CANCELLED", "DIVERTED")]
+        for c in big[:20]:
+            self.ops.oplog.write(c.key, "TARIFE", {"değişiklik": c.text, "kaynak": "tarife"})
+            notify.post("schedule", f"{c.key}:{c.kind}", c.text, f"{c.text}\nKaynak   : uçuş tarifesi", c.key)
+        if big and self.toasts is not None and self.has_permission("schedule.view"):
+            self.toasts.show("Uçuş tarifesi", big[0].text + ("." if len(big) == 1 else f" ve {len(big) - 1} uçuş daha."),
+                             T.CAUTION, "İptal ve divertler", (("Tarifeyi aç", lambda: self.open_module("schedule")),),
+                             timeout_ms=20000)
+
     def _badges(self) -> None:
         now = time.time()
+        item = self.nav.get("schedule")
+        if item is not None:
+            n = sum(1 for f in self.ops.data.flights if f.schedule is not None and f.status in ("DELAYED", "CANCELLED"))
+            ok = self.schedule_status()[0]
+            item.set_badge(str(n) if n and ok else "" if ok else "!", T.CAUTION if ok else T.WARNING)
         item = self.nav.get("notifications")
         if item is not None and now - self._last_badge >= BADGE_S:
             self._last_badge = now
@@ -1246,6 +1336,8 @@ class MainWindow:
         if self.ops.is_live:
             n_plan = sum(1 for f in shown if f.plan is not None)
             extra = f"  ·  {n_plan} planlı"
+        elif self.ops.schedule is not None:
+            extra = "  ·  konumlar tahmini"
         self.lbl_count.configure(text=f"{len(shown)} iz{extra}" + (f"  ·  {n_alert} uyarılı" if n_alert else ""))
 
     def _update_details(self) -> None:
@@ -1267,6 +1359,8 @@ class MainWindow:
             b.state(["!disabled"] if ok else ["disabled"])
         if live:
             return self._update_details_live(f)
+        if f.schedule is not None:
+            return self._update_details_schedule(f)
         ops = self.ops
         st = ops.sim.state.get(f.ident)
         fs = ops.fuel_status.get(f.ident)
@@ -1304,6 +1398,30 @@ class MainWindow:
             put("tr", "Çatışma yok", T.OK)
         zw = ops.zone_warn.get(f.ident)
         put("as", zw or "Temiz", T.CAUTION if zw else T.OK)
+
+    def _update_details_schedule(self, f: Flight) -> None:
+        """Tarife uçuşu, gözetim verisi yokken: konum ve seviye saatlerden hesaplanan tahmindir."""
+        d, st, e = self.det, self.ops.est.get(f.ident), f.schedule
+        feed = self.ops.schedule
+
+        def put(key, text, color=T.TEXT):
+            d[key].configure(text=text, foreground=color)
+
+        def hm(t):
+            return datetime.fromtimestamp(t, feed.tz).strftime("%H:%M") if feed else "—"
+        put("cs", f"{f.callsign}  ({f.ident})")
+        put("ac", f"{type_code(f.model)}  {f.model}" if f.model else "Tip tarifede yok")
+        put("rt", f"{f.origin} → {f.dest}   {CATEGORIES.get(f.kind, f.kind)}")
+        late = e.delay(feed.home) if feed else 0
+        put("st", STATUS_TEXT.get(f.status, f.status) + (f"   rötar {late} dk" if late >= schedule.DELAY_MIN else ""),
+            T.CAUTION if late >= schedule.DELAY_MIN else T.TEXT)
+        put("lv", f"FL{int(st.alt) // 100:03d}   tahmini" if st else "—", T.MUTED)
+        put("spd", f"{st.gs_kt:.0f} kt   tahmini" if st else "—", T.MUTED)
+        put("eta", f"kalkış {hm(e.dep)}   varış {hm(e.arr)}")
+        put("fuel", "Tarifede yok", T.MUTED)
+        put("fs", "—", T.MUTED)
+        put("tr", "Gözetim yok, taranmıyor", T.CAUTION)
+        put("as", "Gözetim yok, taranmıyor", T.CAUTION)
 
     def _update_details_live(self, f) -> None:
         """Gözetim izi: değerler alıcıdan; plan varsa kimlik, tip ve rota plandan. Yakıt bilinmez."""

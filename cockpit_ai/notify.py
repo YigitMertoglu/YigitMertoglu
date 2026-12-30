@@ -55,6 +55,7 @@ CATEGORIES: dict[str, tuple[str, str, tuple, bool]] = {
     "fuel":      ("Yakıt acil durumu (MINIMUM / MAYDAY FUEL)", "ACİL", ("ops", "atc"), True),
     "traffic":   ("Trafik çatışması (TCAS RA / ayrım kaybı)", "ACİL", ("atc",), True),
     "divert":    ("Divert kararı", "UYARI", ("ops", "ground"), True),
+    "schedule":  ("Uçuş tarifesi: iptal, divert, kaynak kesintisi", "UYARI", ("ops", "ground"), True),
     "airspace":  ("Kısıtlı hava sahası ihlali", "UYARI", ("atc",), True),
     "account":   ("Hesap kilitlenmesi", "UYARI", ("cybersecurity",), True),
     "integrity": ("Program veya kayıt bütünlüğü bozulması", "ACİL", ("cybersecurity", "admin"), True),

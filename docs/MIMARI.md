@@ -1,6 +1,6 @@
 # GÖKVATAN — Mimari belgesi
 
-Sürüm 5.5 itibarıyla geçerlidir. Bu belge sistemin bileşenlerini, verinin nasıl aktığını, güven sınırlarını ve
+Sürüm 5.6 itibarıyla geçerlidir. Bu belge sistemin bileşenlerini, verinin nasıl aktığını, güven sınırlarını ve
 kurulum biçimlerini anlatır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, gereksinimlerin koda ve
 testlere izlenmesi `docs/IZLENEBILIRLIK.md` dosyasındadır.
 
@@ -54,8 +54,8 @@ katmanındadır (`cockpit_ai/store.py`).
 | Paket | Sorumluluk | Dış bağımlılık |
 |---|---|---|
 | `avionics/` | Havacılık hesap çekirdeği: STCA / TCAS-II (`conflict`), ICAO Annex 6 yakıt planı (`fuel`), A* rota (`routing`), kısıtlı sahalar (`airspace`), divert sıralaması (`diversion`), METAR (`weather`), EASA FTL (`fatigue`), motor trend (`health`), kuş çarpması (`birdstrike`), kinematik simülasyon (`sim`), ADS-B ayrıştırma ve iz birleştirme (`adsb`) | Yalnızca standart kütüphane; arayüzden bağımsız |
-| `cockpit_ai/` | Erişim, güvenlik, kayıt ve veri katmanı: hesaplar ve PIN (`accounts`), izinler ve roller (`permissions`, 26 izin, 8 rol), oturumlar (`sessions`), erişim politikası (`policy`), hash zincirli kayıtlar (`audit`, `comms`), veri deposu (`store`), e-posta bildirimi (`notify`), istemci denetimi (`client_guard`), program bütünlüğü (`integrity`), tehdit bulguları (`threats`), localhost köprüsü (`bridge`, `firewall`), operasyon asistanı (`engine`) | `urllib` (sunucuyla konuşma); isteğe bağlı yerel Ollama |
-| `gokvatan/` | Uygulama: uçuş verisi ve operasyon kaydı (`models`), simülasyon ve izleme motoru (`ops`), trafik kaynağı: alıcı bağlantısı, kayıt ve oynatma (`traffic`), kayıt doğrulama aracı (`surveillance_check`), vardiya devri (`handover`), Emniyet Yönetim Sistemi (`sms`), NOTAM (`notam`), otomatik yazdırma (`printing`), PDF raporlar (`reporting`), açılış (`intro`) | reportlab, pillow; isteğe bağlı pygame |
+| `cockpit_ai/` | Erişim, güvenlik, kayıt ve veri katmanı: hesaplar ve PIN (`accounts`), izinler ve roller (`permissions`, 27 izin, 8 rol), oturumlar (`sessions`), erişim politikası (`policy`), hash zincirli kayıtlar (`audit`, `comms`), veri deposu (`store`), e-posta bildirimi (`notify`), istemci denetimi (`client_guard`), program bütünlüğü (`integrity`), tehdit bulguları (`threats`), localhost köprüsü (`bridge`, `firewall`), operasyon asistanı (`engine`) | `urllib` (sunucuyla konuşma); isteğe bağlı yerel Ollama |
+| `gokvatan/` | Uygulama: uçuş verisi ve operasyon kaydı (`models`), simülasyon ve izleme motoru (`ops`), trafik kaynağı: alıcı bağlantısı, kayıt ve oynatma (`traffic`), uçuş tarifesi (`schedule`), kayıt doğrulama aracı (`surveillance_check`), vardiya devri (`handover`), Emniyet Yönetim Sistemi (`sms`), NOTAM (`notam`), otomatik yazdırma (`printing`), PDF raporlar (`reporting`), açılış (`intro`) | reportlab, pillow; isteğe bağlı pygame |
 | `gokvatan/kurulum/` | Kurulum ve fark güncellemesi: sürüm dosya listesi, sürümlü yerleşim, sabit bağlantı, geri alma (`motor`), klasör / sunucu kaynağı (`kaynak`), komut satırı, kurulum sihirbazı (`sihirbaz`) | Yalnızca standart kütüphane; sihirbaz Tkinter |
 | `gokvatan/ui/` | Tkinter / ttk arayüzü: ana pencere ve operasyon konsolu, harita (`scope`), güvenlik merkezi (`security`), kayıt merkezi, EYS, NOTAM, bildirimler, istasyon ayarı, trafik kaynağı (`trafficsrc`) | Tkinter |
 
@@ -239,6 +239,7 @@ dakikada bir daha yeni bir sürümün etkinleştirilip etkinleştirilmediğine b
 | G6 | İstasyon ↔ dış veri (METAR, rüzgar) | Verinin doğru olduğuna | Yalnızca karar desteği; yoksa program çalışır; operasyonel karar onaylı kaynaklardan |
 | G8 | İstasyon ↔ ADS-B alıcısı | Verinin doğru ve dürüst olduğuna (ADS-B kimlik doğrulamasızdır) | Salt okunur bağlantı, satır / tampon / yanıt boyutu sınırı, alan doğrulama, imkânsız sıçrama reddi, iz sayısı sınırı, kesinti uyarısı; yalnızca karar desteği |
 | G9 | Güncelleme kanalı (kurulum kaynağı / sunucu → istasyon) | Dağıtılan dosyaların değiştirilmediğine | TLS ve istasyon anahtarı; her dosyanın SHA-256 özeti ve boyutu denetlenir; yol denetimi; ayrı klasörde hazırlama, tam doğrulama, atomik etkinleştirme; eski sürüme düşürme reddi; iki sürüm saklama |
+| G10 | İstasyon ↔ uçuş tarifesi kaynağı (dosya / servis) | Verinin doğru ve eksiksiz olduğuna | Salt okuma, boyut ve satır sınırı, alan doğrulama, son geçerli tarifeyi koruma ve kesinti uyarısı; anahtar yalnızca https ile ve yalnızca tanımlı sunucuya |
 | G7 | Köprü (127.0.0.1) ↔ yerel araçlar (EFB) | Yerel sürecin yetkili olduğuna | Yalnızca geri döngü adresi, `X-Bridge-Token` (sabit zamanlı karşılaştırma), IP izin listesi, istek sınırı, acil kilit, 64 KB gövde, denetim kaydı |
 
 Ayrıntılı tehditler: `docs/TEHDIT_MODELI.md`.
@@ -251,6 +252,7 @@ Ayrıntılı tehditler: `docs/TEHDIT_MODELI.md`.
 | Erişim politikası (deneme sınırı, kilit, oturum süresi, dört göz, istasyon izin listesi, çevrimdışı giriş) | `policy` belgesi | `security.manage` izni (+ dört göz) |
 | Sunucu ortamı (`GOKVATAN_DB_URL`, TLS, istemci denetimi, hız sınırı) | Ortam değişkenleri veya `--env-file` (`/etc/gokvatan/sunucu.env`, `C:\ProgramData\GOKVATAN-Sunucu\sunucu.env`, Docker `.env`) | Sunucu yöneticisi; dosya yalnızca yönetici ve hizmet hesabına okunur |
 | SMTP | Sunucu veritabanı (`/v2/notify/smtp`) | `notify.manage` izni |
+| Uçuş tarifesi kaynağı (kapalı, dosya, servis adresi ve anahtarı, meydan, sütun eşlemesi) | Bilgisayar geneli `tarife.json` (istasyon ayarıyla aynı klasör); yoksa kullanıcı klasöründe `config/tarife.json` | Trafik kaynağıyla aynı. Anahtar denetim kaydına ve tarife önbelleğine yazılmaz |
 | Trafik kaynağı (simülasyon, SBS adresi, aircraft.json adresi, kayıt dosyası, kayıt açık / kapalı) | Bilgisayar geneli: `/etc/gokvatan/trafik.json`, `%ProgramData%\GOKVATAN\trafik.json` (istasyon ayarıyla aynı klasör); yoksa kullanıcı klasöründe `config/trafik.json` | Bilgisayar geneli: yalnızca yönetici. Varsa uygulamadan değiştirilemez. Aksi halde `admin.users` veya `security.manage`; her değişiklik denetim kaydına yazılır |
 
 ## 7. Kurulum görünümleri
@@ -303,11 +305,12 @@ riskler).
 | aviationweather.gov, api.open-meteo.com | İstasyon (isteğe bağlı) | METAR, yüksek irtifa rüzgarı | Elle METAR girişi; rüzgarsız hesap |
 | Ollama (yerel, isteğe bağlı) | İstasyon | Operasyon asistanında serbest metin | Deterministik yanıtlar |
 | Natural Earth | Programın içinde | Çevrimdışı harita | — |
+| Tarife dosyası veya servisi (AODB) | Kurum ağında (isteğe bağlı) | Gerçek uçuş tarifesi | Son bilinen tarife (uyarıyla); hiç yoksa yerleşik örnek uçuşlar |
 | ADS-B alıcısı (dump1090, readsb veya SBS-1 çıkışı veren başka çözücü) | Kurum ağında (isteğe bağlı) | Gerçek trafik | Simülasyon veya kayıttan oynatma |
 
 ## 9. Doğrulama
 
-- `pytest` (212 test fonksiyonu, parametreli durumlarla birlikte 225 test; sunucu testleri SQLite ve PostgreSQL ile).
+- `pytest` (258 test fonksiyonu, parametreli durumlarla birlikte 294 test; sunucu testleri SQLite ve PostgreSQL ile).
 - GitHub Actions (`.github/workflows/test.yml`), her gönderimde: Linux Python 3.11 / 3.12 / 3.13 + PostgreSQL,
   pyflakes; Windows testler ve kurulum betikleri (istasyon, NSSM hizmeti, oturum, durdurma, kaldırma, dosya
   izinleri); Linux systemd kurulumu (`systemd-analyze security`); program özetinin Windows ve Linux'ta aynı

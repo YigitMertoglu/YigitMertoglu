@@ -415,6 +415,9 @@ class Scope(tk.Canvas):
             self._draw_block(t)
 
         self._draw_scale(w, h)
+        if ops.est and not ops.is_live:
+            self.create_text(12, 12, anchor="nw", fill=T.CAUTION, font=T.FONTS["small_b"], tags="dyn",
+                             text="TAHMİNİ KONUM: tarife saatlerinden hesaplandı, gözetim verisi değildir")
         if self._pick_cb is not None:
             msg = "KONUM SEÇİMİ  —  haritada bir noktaya tıklayın   (Esc: iptal)"
             tid = self.create_text(w / 2, 14, text=msg, anchor="n", fill="#ffffff", font=T.FONTS["ui_b"], tags="dyn")
@@ -437,6 +440,7 @@ class Scope(tk.Canvas):
         live = getattr(f, "live", False)
         landed = (st and st.phase in ("LANDED", "GROUND")) or f.status in ("COMPLETED", "EMERGENCY_LANDED")
         coast = live and f.coasting
+        estimated = getattr(st, "estimated", False)     # tarifeden hesaplanan konum: kesikli sembol
         shown = self._visible_kind(f.kind)
         level = ops.worst_level(f.ident)
         base = T.TRACK_COLORS.get(f.kind, S["label"])
@@ -451,7 +455,7 @@ class Scope(tk.Canvas):
 
         s = 4 if shown else 3
         self.create_rectangle(x - s, y - s, x + s, y + s, outline=col, width=1 if not selected else 2, tags="dyn",
-                              dash=(2, 2) if coast else ())
+                              dash=(2, 2) if coast or estimated else ())
         if f.kind == "military" and shown:
             self.create_line(x - s, y - s, x + s, y + s, fill=col, tags="dyn")
         if not shown:

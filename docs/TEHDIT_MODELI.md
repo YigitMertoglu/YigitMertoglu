@@ -127,6 +127,15 @@ sunucunun sürümünü alır.
 | G9-9 | R | Hangi istasyonun ne zaman hangi sürüme geçtiğinin bilinmemesi | Her kurulum, güncelleme, denetim, geri alma ve hata `guncelleme.jsonl`'a yazılır; açık programda yeni sürüm operasyon kaydına işlenir; Windows'ta Uygulamalar listesinde sürüm görünür | `tests/test_kurulum.py::test_install_update_reuses_unchanged_files_rollback_and_prune`, `tests/test_kurulum.py::test_launcher_runs_active_version_and_staged_notice` | Günlük istasyondadır; merkezi toplama (SIEM) kurumun işidir |
 | G9-10 | S, T | Değiştirilmiş kurulum programının (exe) veya içindeki Python / paketlerin dağıtılması; kurulum sırasında paket deposundan başka paket çekilmesi | Exe her gönderimde otomatik testte temiz makinede üretilir; derleyici sabit sürümle ve SHA-256 denetimiyle indirilir; exe'nin SHA-256 özeti yanında yayımlanır; paketler yalnızca exe'nin içinden kurulur (`PIP_NO_INDEX`), paket deposuna bağlanılmaz; anahtar komut satırında değil dosyada verilir ve günlüklere yazılmaz | `tests/test_exe.py::test_inno_script_matches_payload_and_install_script`, CI: `windows-exe.ps1` | Exe kod imzalama sertifikasıyla imzalanmamıştır: indiren kişi özeti elle karşılaştırmalıdır; kurumsal dağıtımda kurumun imzası gerekir. Paketlerin özetleri sabitlenmemiştir (`--require-hashes` yok), üretim anında PyPI'dan alınır |
 
+## G10 — İstasyon ↔ uçuş tarifesi kaynağı (dosya / servis)
+
+| No | STRIDE | Tehdit | Karşı önlem | Doğrulama | Kalan risk |
+|---|---|---|---|---|---|
+| G10-1 | T | Bozuk, boş veya kötü niyetli tarife verisi | 16 MB ve 20.000 satır sınırı, alan doğrulama; çoğu bozuk ya da boş veri eldeki tarifeyi silmez | `tests/test_schedule.py::test_unusable_sources_are_rejected` | İçeriği doğru görünen yanlış tarife ayırt edilemez; kaynak dosyanın yazma izni kurumca sınırlanmalıdır |
+| G10-2 | D | Kaynak kesilince eski tarifenin güncel sanılması | "TARİFE GÜNCEL DEĞİL" uyarısı, son okuma zamanı | `tests/test_schedule.py::test_feed_keeps_last_good_schedule`, `tests/test_schedule.py::test_stale_schedule_raises_alert` | — |
+| G10-3 | I | Servis anahtarının sızması | Yalnızca https; başka sunucuya yönlendirme izlenmez; kayda, önbelleğe ve hata metnine yazılmaz | `tests/test_schedule.py::test_http_source_and_key`, `tests/test_schedule.py::test_validation` | Anahtar istasyondaki ayar dosyasında açık durur: yalnızca okuma yetkili anahtar kullanılmalıdır |
+| G10-4 | S | Tarifeden hesaplanan konumun gerçek konum sanılması | Haritada sürekli uyarı yazısı, kesikli sembol; çatışma, yakıt ve saha taramasına girmez | `tests/test_schedule.py::test_schedule_replaces_sample_flights` | — |
+
 ## Genel: tedarik zinciri ve işletme
 
 | No | Tehdit | Durum | Öneri |

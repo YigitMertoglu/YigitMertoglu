@@ -8,7 +8,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from .config import (AIRPORT_LOOKUP, BUILTIN_FLIGHTS, BUILTIN_MODELS, CITY_AIRPORTS,
+from cockpit_ai.paths import write_json_atomic
+
+from .config import (AIRPORT_LOOKUP, BUILTIN_FLIGHT_IDS, BUILTIN_FLIGHTS, BUILTIN_MODELS, CITY_AIRPORTS,
                      NO_AIRPORT_CITIES, dirs)
 
 
@@ -57,6 +59,7 @@ class Flight:
     incident: str = ""
     completed_at: float = 0.0
     last_report: str = ""
+    schedule: Optional[object] = None      # tarifeden gelen uçuşta gokvatan.schedule.Entry (dosyaya yazılmaz)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Flight":
@@ -133,7 +136,11 @@ class OperationLog:
 
 
 class DataMgr:
-    """models.json / flights.json / company.json okuma-yazma."""
+    """models.json / flights.json / company.json okuma-yazma.
+
+    `plans`: bu istasyonda kayıtlı uçuş planları (flights.json). Uçuş tarifesi açıkken `set_scheduled` ile gelen
+    uçuşlar yerleşik örnek uçuşların yerine geçer; elle girilen planlar kalır. Tarife uçuşları flights.json'a
+    yazılmaz; istasyonda onlara yapılan işlemler (rötar, acil iniş, divert) `tarife_islemleri.json`'da tutulur."""
 
     DEFAULT_COMPANY = {"name": "", "slogan": "", "address": "", "phone": "", "email": "",
                        "tax_office": "", "tax_no": "", "website": ""}
@@ -142,7 +149,11 @@ class DataMgr:
         cdir = config_dir or dirs().config
         self.MF, self.FF, self.CF = cdir / "models.json", cdir / "flights.json", cdir / "company.json"
         self.models: dict[str, Model] = {}
-        self.flights: list[Flight] = []
+        self.plans: list[Flight] = []
+        self._scheduled: Optional[list[Flight]] = None
+        self._merged: list[Flight] = []
+        self.OF = cdir / "tarife_islemleri.json"
+        self.overrides: dict = {}
         self.company: dict = dict(self.DEFAULT_COMPANY)
         self._load()
 
@@ -163,7 +174,7 @@ class DataMgr:
             m = self.models.get(f.model)
             if m:
                 f.speed = m.speed_kt
-            self.flights.append(f)
+            self.plans.append(f)
         if not self.FF.exists():
             self._save_flights()
         if self.CF.exists():
@@ -179,7 +190,7 @@ class DataMgr:
                                       ensure_ascii=False, indent=2), "utf-8")
 
     def _save_flights(self) -> None:
-        self.FF.write_text(json.dumps({"flights": [f.to_dict() for f in self.flights]},
+        self.FF.write_text(json.dumps({"flights": [f.to_dict() for f in self.plans]},
                                       ensure_ascii=False, indent=2), "utf-8")
 
     def _save_company(self) -> None:
@@ -189,20 +200,71 @@ class DataMgr:
         self._save_models()
         self._save_flights()
 
+    # ------------------------------------------------------------ uçuşlar
+    @property
+    def flights(self) -> list[Flight]:
+        return self.plans if self._scheduled is None else self._merged
+
+    @flights.setter
+    def flights(self, value: list) -> None:
+        self.plans = [f for f in value if f.schedule is None]
+        self._merge()
+
+    def _merge(self) -> None:
+        if self._scheduled is not None:
+            self._merged = [f for f in self.plans if f.ident not in BUILTIN_FLIGHT_IDS] + self._scheduled
+
+    def set_scheduled(self, flights: Optional[list]) -> None:
+        """Tarifeden gelen uçuşlar; None: tarife kapalı (yerleşik örnek uçuşlar geri gelir)."""
+        self._scheduled = flights
+        self._merge()
+
+    def load_overrides(self) -> None:
+        try:
+            d = json.loads(self.OF.read_text("utf-8"))
+            self.overrides = {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            self.overrides = {}
+
+    def save_overrides(self) -> None:
+        try:
+            write_json_atomic(self.OF, self.overrides)
+        except OSError:
+            pass
+
     def add(self, f: Flight) -> None:
-        self.flights.append(f)
+        self.plans.append(f)
+        self._merge()
         self._save_flights()
 
     def remove(self, ident: str) -> None:
-        self.flights = [x for x in self.flights if x.ident != ident]
+        self.plans = [x for x in self.plans if x.ident != ident]
+        self._merge()
         self._save_flights()
 
     def update(self, f: Flight) -> None:
-        for i, x in enumerate(self.flights):
+        if f.schedule is not None:
+            self._keep_override(f)
+            return
+        for i, x in enumerate(self.plans):
             if x.ident == f.ident:
-                self.flights[i] = f
+                self.plans[i] = f
                 break
+        self._merge()
         self._save_flights()
+
+    def _keep_override(self, f: Flight) -> None:
+        """Tarife uçuşunda istasyonda yapılan işlem, tarife yeniden okunduğunda kaybolmasın."""
+        e = f.schedule
+        ov = {"status": f.status, "incident": f.incident, "completed_at": f.completed_at,
+              "last_report": f.last_report, "src_status": e.status, "src_dest": e.dest, "t": time.time()}
+        if f.dest != e.dest:
+            prev = self.overrides.get(f.ident) or {}
+            ov.update(dest=f.dest, route=[list(p) for p in f.route],
+                      divert_t=prev["divert_t"] if prev.get("dest") == f.dest and "divert_t" in prev
+                      else time.time())
+        self.overrides[f.ident] = ov
+        self.save_overrides()
 
     def get(self, ident: str) -> Optional[Flight]:
         return next((f for f in self.flights if f.ident == ident), None)
@@ -216,7 +278,7 @@ class DataMgr:
 
 
 ACTION_TEXT = {
-    "GUNCELLEME": "Program güncellemesi",
+    "GUNCELLEME": "Program güncellemesi", "TARIFE_KAYNAGI": "Tarife kaynağı", "TARIFE": "Uçuş tarifesi",
     "UYARI": "Uyarı", "TCAS_RA": "TCAS RA", "DIVERT": "Divert", "RAPOR": "Rapor", "YAZDIRMA": "Yazdırma",
     "PLAN_EKLENDI": "Plan eklendi", "PLAN_DEGISTI": "Plan değişti", "UCUS_KALDIRILDI": "Uçuş kaldırıldı",
     "KURUM_BILGISI": "Kurum bilgisi", "RAPOR_HATASI": "Rapor hatası", "ACIL_DURUM": "Acil durum",

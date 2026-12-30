@@ -267,7 +267,9 @@ class DivertTool(_Tool):
         shut = [c.icao for c in cl.values() if c.closed]
         self.info.configure(text=f"{f.ident}  {T.dms(f.lat, 'NS')} {T.dms(f.lon, 'EW')}  FL{f.altitude // 100:03d}  "
                                  f"GS {gs:.0f} kt  ·  gerekli pist ≥{req} m  ·  {fob_txt}"
-                                 + (f"  ·  NOTAM ile kapalı: {', '.join(shut)}" if shut else ""))
+                                 + (f"  ·  NOTAM ile kapalı: {', '.join(shut)}" if shut else "")
+                                 + ("  ·  KONUM TAHMİNİ (tarifeden), ATC'den doğrulayın"
+                                    if getattr(st, "estimated", False) else ""))
         self.tv.delete(*self.tv.get_children())
         for i, o in enumerate(self._opts):
             self.tv.insert("", "end", iid=str(i), values=(o.airport.name, o.airport.icao, f"{o.distance_nm:.0f}",
@@ -355,8 +357,9 @@ class BirdTool(_Tool):
     def refresh(self) -> None:
         self.tv.delete(*self.tv.get_children())
         for f in self.ops.traffic():
-            r = avbird.point_risk((f.lat, f.lon), f.altitude, BIRD_ROUTES)
-            self.tv.insert("", "end", values=(f.ident, f"{f.altitude:,}", r.level, f"{r.score:.2f}", r.corridor or "—",
+            alt = getattr(self.ops.est.get(f.ident), "alt", f.altitude)     # tarife uçuşu: tahmini seviye
+            r = avbird.point_risk((f.lat, f.lon), alt, BIRD_ROUTES)
+            self.tv.insert("", "end", values=(f.ident, f"{alt:,.0f}", r.level, f"{r.score:.2f}", r.corridor or "—",
                                               f"{r.corridor_nm:.0f}", r.advice), tags=(r.level,))
 
 
@@ -496,6 +499,21 @@ class PassengerRightsTool(_Tool):
                   style="Muted.TLabel").grid(row=5, column=0, columnspan=5, sticky="w", pady=(4, 0))
         self.out = T.text_box(self, 16)
         self.out.pack(fill="both", expand=True, pady=(10, 0))
+
+    def prefill(self, e, delay_min: int) -> None:
+        """Tarifeden seçilen uçuşla doldurur (gokvatan.schedule.Entry). Yurt dışı meydanda mesafe hesaplanır."""
+        from .. import schedule
+        a, b = schedule.place(e.origin), schedule.place(e.dest)
+        self.org.set(_choice_for(e.origin))
+        self.dst.set(_choice_for(e.dest))
+        self.event.set("İptal" if e.status == "CANCELLED" else "Rötar")
+        self.delay.delete(0, "end")
+        self.delay.insert(0, str(max(delay_min, 0)))
+        self.ext_km.delete(0, "end")
+        if a and b and not (avair.find(e.origin) and avair.find(e.dest)):
+            self.ext_km.insert(0, f"{avgeo.haversine_nm(a.pos, b.pos) * 1.852:.0f}")
+        self.domestic.set(bool(a and b and a.icao.startswith("LT") and b.icao.startswith("LT")))
+        self.run()
 
     def run(self) -> None:
         a, b = _ap_from_choice(self.org.get()), _ap_from_choice(self.dst.get())

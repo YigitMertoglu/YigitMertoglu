@@ -398,6 +398,7 @@ class OperationsWindow(T.Dialog):
         existing = set(self.tv.get_children())
         for f in flights:
             vals = (f.ident, f"{f.origin}–{f.dest}", STATUS_TEXT.get(f.status, f.status),
+                    "Tarife" if f.schedule is not None else
                     "Sistem" if f.ident in BUILTIN_FLIGHT_IDS else "Kullanıcı")
             if f.ident in existing:
                 self.tv.item(f.ident, values=vals)
@@ -429,7 +430,9 @@ class OperationsWindow(T.Dialog):
                 (f"{f.ident}   {f.callsign}   {f.origin} → {f.dest}", "h"),
                 f"Hava aracı      {f.model} ({type_code(f.model)})   {CATEGORIES.get(f.kind, f.kind)}",
                 f"Durum           {STATUS_TEXT.get(f.status, f.status)}   faz: {PHASE_TEXT.get(st.phase, st.phase) if st else '—'}",
-                f"Konum           {T.dms(f.lat, 'NS')}  {T.dms(f.lon, 'EW')}",
+                f"Konum           {T.dms(f.lat, 'NS')}  {T.dms(f.lon, 'EW')}"
+                + ("  (tarifeden tahmini)" if f.ident in ops.est else "") if f.schedule is None or f.ident in ops.est
+                else "Konum           —",
                 f"Seviye / sürat  FL{int(st.alt if st else f.altitude) // 100:03d}  /  GS {st.gs_kt:.0f} kt" if st else
                 f"Seviye          FL{f.altitude // 100:03d}",
                 f"Kalan / ETA     {st.remaining_nm:.0f} NM  /  {eta:.0f} dk (sim.)" if st and eta is not None else "Kalan / ETA     —",

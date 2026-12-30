@@ -1,6 +1,6 @@
 # GÖKVATAN — Gereksinim izlenebilirlik tablosu
 
-Sürüm 5.5.1 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
+Sürüm 5.6.0 itibarıyla geçerlidir. Her gereksinim, onu karşılayan koda ve doğrulayan teste
 bağlanmıştır. Tehditler ve karşı önlemler `docs/TEHDIT_MODELI.md`, mimari `docs/MIMARI.md` dosyasındadır.
 
 **Otomatik denetim** (`tests/test_traceability.py`, her gönderimde GitHub Actions'ta çalışır):
@@ -14,7 +14,7 @@ Yeni bir test veya gereksinim eklendiğinde bu tablo aynı değişiklikte günce
 Kaynak sütunu gereksinimin dayandığı düzenlemeyi gösterir. Sistem bir karar destek aracıdır; düzenlemeye
 uygunluk beyanı değildir. *İç gereksinim*: kurumun / projenin kendi gereksinimi.
 
-Özet: 95 gereksinim, 238 doğrulama başvurusu.
+Özet: 100 gereksinim, 262 doğrulama başvurusu.
 
 ---
 
@@ -53,6 +53,10 @@ Karar desteği olarak sunulan hesaplar. Sonuçlar personelin değerlendirmesine 
 | OP-11 | Operasyon asistanı rol kapsamında yanıt verir, yetkisiz istekleri reddeder; siber güvenlik rolüne denetim özeti verir | İç gereksinim | `cockpit_ai/engine.py` | `tests/test_cockpit_ai.py::test_engine_role_enforcement`, `tests/test_cockpit_ai.py::test_engine_audit_summary_for_cyber` |
 | OP-12 | Localhost köprüsü EFB / tablet için canlı durum ve hesap araçlarını sunar | İç gereksinim | `cockpit_ai/bridge.py` | `tests/test_cockpit_ai.py::test_bridge_live_state_and_tools` |
 | OP-13 | GÖKVATAN logosu ve simgesi programın içindedir; PDF belgelerin başlığında yer alır, görsel yoksa belge yine üretilir | İç gereksinim | `gokvatan/marka.py` | `tests/test_marka.py::test_assets`, `tests/test_marka.py::test_pdf_logo` |
+| OP-14 | Uçuş tarifesi CSV ve JSON kaynaktan okunur: Türkçe / İngilizce sütunlar, elle eşleme, kodlamalar, gece yarısı ve saat dilimi; bozuk satır atlanır ve satır numarasıyla bildirilir; kullanılamaz kaynak reddedilir | İç gereksinim | `gokvatan/schedule.py` | `tests/test_schedule.py::test_turkish_csv`, `tests/test_schedule.py::test_json_with_nested_fields_and_utc`, `tests/test_schedule.py::test_ambiguous_headers_and_midnight`, `tests/test_schedule.py::test_bad_rows_are_skipped_and_reported`, `tests/test_schedule.py::test_unusable_sources_are_rejected`, `tests/test_schedule.py::test_manual_mapping`, `tests/test_schedule.py::test_same_flight_number_on_two_days_and_legs`, `tests/test_schedule.py::test_status_words`, `tests/test_schedule.py::test_callsign_from_flight_number`, `tests/test_schedule.py::test_sample_file_is_readable` |
+| OP-15 | Tarife kaynağı kesilirse son geçerli tarife korunur ve "güncel değil" uyarısı verilir; yarım yazılmış dosya okunmaz; kapı, rötar, iptal ve divert değişiklikleri listelenir | İç gereksinim | `gokvatan/schedule.py`, `gokvatan/ops.py` | `tests/test_schedule.py::test_feed_keeps_last_good_schedule`, `tests/test_schedule.py::test_feed_waits_for_file_being_written`, `tests/test_schedule.py::test_old_file_is_reported`, `tests/test_schedule.py::test_changes_are_listed`, `tests/test_schedule.py::test_stale_schedule_raises_alert` |
+| OP-16 | Tarife servisinin anahtarı yalnızca https adresine gider, başka sunucuya yönlendirmede taşınmaz, kayda ve ekrana yazılmaz; bilgisayar geneli ayar üstündür | İç gereksinim | `gokvatan/schedule.py`, `cockpit_ai/paths.py` | `tests/test_schedule.py::test_http_source_and_key`, `tests/test_schedule.py::test_validation`, `tests/test_schedule.py::test_machine_config_overrides_station` |
+| OP-17 | Tarife uçuşları yerleşik örnek uçuşların yerine geçer, elle girilen planlar kalır; istasyonda yapılan rötar / divert kaydı yenilemede korunur; gözetim yokken konum tahminidir ve emniyet taramasına girmez; ADS-B iziyle eşleşir | İç gereksinim | `gokvatan/ops.py`, `gokvatan/models.py` | `tests/test_schedule.py::test_schedule_replaces_sample_flights`, `tests/test_schedule.py::test_station_actions_survive_refresh`, `tests/test_schedule.py::test_schedule_matches_surveillance`, `tests/test_schedule.py::test_phase_waits_for_departure_report`, `tests/test_schedule.py::test_estimated_position` |
 
 ## Gözetim verisi (ADS-B)
 
@@ -169,6 +173,7 @@ düşürür. Görsel tasarımın kendisi ekran görüntüleriyle elle denetlenir
 | ARY-05 | 1366×768 ve 1280×720 ekranda operasyon konsolunun işlem düğmeleri (acil durum / divert dahil) pencere içinde kalır | İç gereksinim (QC A-1) | `gokvatan/ui/mainwindow.py` | `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
 | ARY-06 | Haritada veri blokları birbirine ve başka iz sembollerine binmez; yeniden çizimde yer değiştirmez; operatör bloğu sürükleyerek taşıyabilir, taşınan blok yerinde kalır | ICAO Doc 4444 / Doc 8126 ATC ekran ilkeleri (okunabilirlik), QC A-2 | `gokvatan/ui/scope.py` | `tests/test_gui.py::test_console_layout_small_screen_and_data_blocks` |
 | ARY-07 | Gözetim verisi arayüzde: kayıttan oynatılan izler haritada ve trafik listesinde; planla eşleşmeyen iz SSR koduyla gösterilir; acil durum uyarısı listelenir; planı olmayan izde plan işlemleri kapalıdır; tüm modüller canlı kaynakla açılır; kaynak penceresinden simülasyona dönülür | İç gereksinim | `gokvatan/ui/mainwindow.py`, `gokvatan/ui/scope.py`, `gokvatan/ui/trafficsrc.py` | `tests/test_gui.py::test_live_traffic_from_recording` |
+| ARY-08 | Uçuş tarifesi sayfası ve kaynak penceresi: sınama, sütun eşlemesi, tablo, yolcu haklarına geçiş, haritada tahmini konum; tarife uçuşunun planı düzenlenemez; kesinti uyarısı görünür | İç gereksinim | `gokvatan/ui/schedule.py`, `gokvatan/ui/mainwindow.py` | `tests/test_gui.py::test_schedule_page_and_source_dialog` |
 
 ## Belgeler
 

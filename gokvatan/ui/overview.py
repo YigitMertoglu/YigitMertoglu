@@ -21,6 +21,7 @@ from cockpit_ai.sessions import SessionRegistry
 from .. import handover, notam, sms
 from .. import printing as gprint
 from ..models import describe_record, is_emergency
+from ..schedule import DELAY_MIN
 from . import theme as T
 from .records import FAIL_REASON, LOGIN_EVENTS
 
@@ -137,6 +138,8 @@ class Overview(ttk.Frame):
         spec = []
         if can("radar.view"):
             spec += [("flights", "Aktif uçuş", "console"), ("alerts", "Aktif uyarı", "console")]
+        if can("schedule.view"):
+            spec.append(("sched", "Uçuş tarifesi", "schedule"))
         if can("records.emergency"):
             spec.append(("emerg", "Acil durum (24 s)", "records:emergency"))
         if can("ground.ops"):
@@ -213,6 +216,18 @@ class Overview(ttk.Frame):
             worst = ops.sorted_alerts()[0].level if n else None
             t["alerts"].set(str(n), ops.sorted_alerts()[0].title if n else "uyarı yok",
                             T.LEVEL_COLORS.get(worst, T.TEXT) if n else T.OK)
+        if "sched" in t:
+            feed, (ok, _text) = ops.schedule, app.schedule_status()
+            if feed is None:
+                t["sched"].set("—", "kaynak tanımlı değil" if ok else "ayar geçersiz", T.MUTED if ok else T.WARNING)
+            else:
+                today = datetime.now(feed.tz).date()
+                day_e = [e for e in feed.entries.values()
+                         if datetime.fromtimestamp(e.time_at(feed.home)[0], feed.tz).date() == today]
+                late = sum(1 for e in day_e if e.status != "CANCELLED" and e.delay(feed.home) >= DELAY_MIN)
+                cnl = sum(1 for e in day_e if e.status == "CANCELLED")
+                t["sched"].set(str(len(day_e)), f"bugün · {late} rötarlı · {cnl} iptal" if ok else "güncel değil",
+                               T.TEXT if ok else T.WARNING, None if ok else T.WARNING)
         oprows = ops.oplog.tail(0) if ops is not None else []
         if "emerg" in t:
             em = [r for r in oprows if is_emergency(r) and (_ts(r.get("timestamp", "")) or now) >= day]

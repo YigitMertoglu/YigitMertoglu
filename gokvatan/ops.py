@@ -11,6 +11,7 @@ import time
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Optional
 
 from avionics import adsb
@@ -25,17 +26,17 @@ from avionics.routing import AviationRouter
 from avionics.sim import Simulator
 from cockpit_ai import paths as cpaths
 
-from . import notam
-from .config import BIRD_ROUTES, METAR_STATIONS, ZONES
+from . import notam, schedule
+from .config import BIRD_ROUTES, METAR_STATIONS, TYPE_CODES, ZONES
 from .models import DataMgr, Flight, OperationLog
 
 # Uyarı öncelik sırası (küçük = daha acil)
 ALERT_RANK = {"FEED": 0, "LOSS": 0, "EMERG": 1, "RA": 1, "MAYDAY_FUEL": 2, "TA": 3, "AIRSPACE": 4,
-              "MINIMUM_FUEL": 5, "NOTAM": 6, "PROXIMATE": 7, "LOW_FUEL": 8}
+              "MINIMUM_FUEL": 5, "NOTAM": 6, "SCHED": 6, "PROXIMATE": 7, "LOW_FUEL": 8}
 ALERT_TEXT = {"LOSS": "AYRIM KAYBI", "RA": "TCAS RA", "TA": "TCAS TA", "PROXIMATE": "YAKIN TRAFİK",
               "MAYDAY_FUEL": "MAYDAY FUEL", "MINIMUM_FUEL": "MINIMUM FUEL", "LOW_FUEL": "DÜŞÜK YAKIT",
               "AIRSPACE": "SAHA İHLALİ", "NOTAM": "NOTAM", "EMERG": "ACİL DURUM",
-              "FEED": "GÖZETİM VERİSİ YOK"}
+              "FEED": "GÖZETİM VERİSİ YOK", "SCHED": "TARİFE GÜNCEL DEĞİL"}
 # Gerçek gözetim verisinde çatışma öngörüsü yer sisteminindir (STCA); hava aracındaki TCAS'ın ne dediği bilinmez.
 ALERT_TEXT_LIVE = {"TA": "STCA ÖN UYARI", "RA": "STCA UYARI"}
 EMERG_TAG = {"general": "EMRG", "downed": "EMRG", "nordo": "RCF", "unlawful": "HIJ", "minfuel": "MINFUEL",
@@ -44,6 +45,16 @@ EMERG_TAG = {"general": "EMRG", "downed": "EMRG", "nordo": "RCF", "unlawful": "H
 # bastırma bölgesinin ve TCAS'ın alçak irtifa kısıtının sadeleştirilmiş karşılığı).
 TERMINAL_INHIBIT_NM = 6.0
 TERMINAL_INHIBIT_FT = 2500.0
+# Tarifeden operasyon ekranlarına (liste, NOTAM, devir, divert) alınan uçuşlar: bu pencerenin dışındakiler yalnızca
+# tarife sayfasında görünür.
+SCHED_AHEAD_S = 12 * 3600
+SCHED_BEHIND_S = 3 * 3600
+SCHED_REBUILD_S = 10.0
+_MODEL_BY_CODE = {code: name for name, code in TYPE_CODES.items()}
+# IATA uçak tipi kodları → ICAO tip belirteci (tarife kaynakları ikisinden birini verir)
+_IATA_TYPES = {"32Q": "A21N", "32N": "A20N", "320": "A320", "32A": "A320", "321": "A321", "319": "A319", "7M8": "B38M",
+               "7M9": "B39M", "738": "B738", "73H": "B738", "739": "B739", "77W": "B77W", "789": "B789",
+               "359": "A359", "333": "A333", "332": "A332", "33X": "A332", "AT7": "AT76", "AT5": "AT45"}
 
 
 @dataclass
@@ -142,6 +153,12 @@ class LiveFlight:
         return int(self.alt)
 
 
+def _type_name(acft: str) -> str:
+    """Tarifedeki uçak tipi → model kütüphanesindeki ad; kütüphanede yoksa tip belirteci."""
+    code = _IATA_TYPES.get(acft.upper(), acft.upper())
+    return _MODEL_BY_CODE.get(code, code if len(code) <= 4 else acft)
+
+
 class RoutePlanner:
     """A* havacılık rotalayıcısı + Open-Meteo seyir seviyesi rüzgarı (ağ yoksa rüzgarsız)."""
 
@@ -205,6 +222,105 @@ class OpsEngine:
         self.operator = ""
         self.source = None                         # None: simülasyon; aksi halde gokvatan.traffic.Source
         self.live: dict[str, LiveFlight] = {}
+        self.schedule: Optional[schedule.Feed] = None      # uçuş tarifesi; None: kapalı
+        self.est: dict[str, schedule.EstState] = {}         # tarifeden hesaplanan tahmini konumlar
+        self._sched_version = -1
+        self._sched_built = 0.0
+
+    # ------------------------------------------------------------ uçuş tarifesi
+    def set_schedule(self, feed: Optional[schedule.Feed]) -> None:
+        """Uçuş tarifesini bağlar (None = kapalı: yerleşik örnek uçuşlar ve hızlandırılmış simülasyon geri gelir).
+        Tarife açıkken saatler gerçektir: elle girilen planların simülasyonu da gerçek zamanlı yürür."""
+        old, self.schedule = self.schedule, None
+        if old is not None:
+            old.stop()
+        self.est, self._sched_version = {}, -1
+        self.history, self.alerts, self.advisories = {}, {}, []
+        self.sim.state.clear()
+        self._ra_pairs.clear()
+        self.sim.time_scale, self.sim.loop = (1.0, False) if feed is not None else (20.0, True)
+        if feed is None:
+            self.data.set_scheduled(None)
+            return
+        self.data.load_overrides()
+        self.schedule = feed
+        self.data.set_scheduled([])
+        self._sync_schedule(time.time())
+
+    def _sync_schedule(self, now: float) -> None:
+        """Tarifedeki uçuşları (zaman penceresi içindekiler) uçuş planı olarak kurar, durumlarını saate göre yeniler."""
+        feed = self.schedule
+        if feed is None or (feed.version == self._sched_version and 0 <= now - self._sched_built < SCHED_REBUILD_S):
+            return
+        self._sched_version, self._sched_built = feed.version, now
+        entries, reports = feed.entries, feed.reports
+        have = {f.ident: f for f in self.data.flights if f.schedule is not None}
+        taken = {f.ident for f in self.data.flights if f.schedule is None}
+        out = []
+        for key, e in entries.items():
+            ov = self.data.overrides.get(key)
+            if not (e.dep - SCHED_AHEAD_S <= now <= max(e.arr, e.sta) + SCHED_BEHIND_S):
+                continue
+            ident = key if key not in taken else f"{key}-T"
+            f = have.get(ident)
+            out.append(self._schedule_flight(f, ident, e, ov, now, reports))
+        out.sort(key=lambda f: (f.schedule.std, f.ident))
+        self.data.set_scheduled(out)
+        stale = [k for k, ov in self.data.overrides.items() if k not in entries and now - float(ov.get("t", 0)) > 172800]
+        if stale and entries:
+            for k in stale:
+                del self.data.overrides[k]
+            self.data.save_overrides()
+
+    def _schedule_flight(self, f: Optional[Flight], ident: str, e, ov: Optional[dict], now: float,
+                         reports: bool) -> Flight:
+        home = self.schedule.home
+        a, b = schedule.place(e.origin), schedule.place(e.dest)
+        if f is None or f.schedule.origin != e.origin or f.schedule.dest != e.dest:
+            pos = a or b
+            f = Flight(ident, e.kind, "", "", pos.lat if pos else 0.0, pos.lon if pos else 0.0, 0.0, 0, 0,
+                       e.origin, e.dest, [p.pos for p in (a, b) if p is not None])
+            f.start_time = e.std
+        f.schedule = e
+        f.kind, f.callsign, f.model = e.kind, e.callsign, _type_name(e.acft)
+        m = self.data.get_model(f.model)
+        f.altitude = min(33_000, m.alt_ft) if m else 33_000
+        f.speed = m.speed_kt if m else 0
+        ph = schedule.phase(e, now, home, reports)
+        late = e.status == "DELAYED" or e.delay(home) >= schedule.DELAY_MIN
+        f.status = {"CANCELLED": "CANCELLED", "ARRIVED": "COMPLETED", "AIRBORNE": "ACTIVE"}.get(
+            ph, "DELAYED" if late else "SCHEDULED")
+        f.completed_at = e.arr if ph == "ARRIVED" else 0.0
+        f.incident = "Başka meydana yönlendirildi (tarife kaynağı)" if e.status == "DIVERTED" else ""
+        if ov:
+            f.incident = ov.get("incident") or f.incident
+            f.last_report = ov.get("last_report", "")
+            if ov.get("status") in ("EMERGENCY_LANDED", "COMPLETED"):          # istasyonun kapattığı uçuş kapalı kalır
+                f.status, f.completed_at = ov["status"], ov.get("completed_at", 0.0)
+            elif ov.get("status") == "DELAYED" and f.status == "SCHEDULED" and ov.get("src_status") == e.status:
+                f.status = "DELAYED"
+            if ov.get("dest") and ov.get("src_dest") == e.dest:
+                f.dest, f.route = ov["dest"], [tuple(p) for p in ov.get("route", [])]
+        return f
+
+    def _estimate_positions(self, now: float) -> None:
+        """Gözetim verisi yokken havadaki tarife uçuşlarının konumu saatlerinden hesaplanır (tahmini)."""
+        est = {}
+        for f in self.data.flights:
+            e = f.schedule
+            if e is None or f.status != "ACTIVE" or e.status == "DIVERTED" and f.dest == e.dest:
+                continue
+            dep, arr = e.dep, e.arr
+            ov = self.data.overrides.get(f.ident) if f.dest != e.dest else None
+            if ov and len(f.route) == 2:                   # istasyonda divert: o andaki konumdan yeni meydana
+                dep = float(ov.get("divert_t", now))
+                arr = dep + avgeo.haversine_nm(*f.route) / 400 * 3600
+            st = schedule.estimate(f.route, dep, arr, f.altitude, now)
+            if st is None:
+                continue
+            f.lat, f.lon, f.heading = st.lat, st.lon, st.track
+            est[f.ident] = st
+        self.est = est
 
     # ------------------------------------------------------------ trafik kaynağı
     def set_source(self, src) -> None:
@@ -224,14 +340,21 @@ class OpsEngine:
     def stop(self) -> None:
         if self.source is not None:
             self.source.stop()
+        if self.schedule is not None:
+            self.schedule.stop()
 
     @property
     def is_live(self) -> bool:
         return self.source is not None
 
     def traffic(self) -> list:
-        """Haritada ve trafik listesinde gösterilen izler."""
-        return list(self.live.values()) if self.source is not None else self.data.flights
+        """Haritada ve trafik listesinde gösterilen izler. Gözetim yokken tarifeden yalnızca havadaki (konumu
+        hesaplanabilen) uçuşlar."""
+        if self.source is not None:
+            return list(self.live.values())
+        if self.schedule is None:
+            return self.data.flights
+        return [f for f in self.data.flights if f.schedule is None or f.ident in self.est]
 
     def get(self, ident: Optional[str]):
         if not ident:
@@ -244,17 +367,21 @@ class OpsEngine:
         """İzin anlık durumu (irtifa, yer sürati, dikey hız, faz). Canlı izde izin kendisi."""
         if self.source is not None:
             return self.live.get(ident)
-        return self.sim.state.get(ident)
+        return self.est.get(ident) or self.sim.state.get(ident)
 
     def ground_track(self, f) -> float:
         if getattr(f, "live", False):
             return f.track
+        if f.schedule is not None:
+            return f.heading
         return self.sim.ground_track(f)
 
     def clock(self) -> float:
         return self.source.clock() if self.source is not None else time.time()
 
     def source_status(self) -> tuple[bool, str]:
+        if self.source is None and self.schedule is not None:
+            return True, "Trafik kaynağı: tarifeden tahmini konum (gözetim verisi yok)"
         if self.source is None:
             return True, f"Trafik kaynağı: simülasyon ×{self.sim.time_scale:.0f}"
         st = self.source.status()
@@ -294,16 +421,21 @@ class OpsEngine:
 
     def step(self, dt: float, now: Optional[float] = None) -> list[Alert]:
         """Simülasyonu dt saniye ilerletir (canlı kaynakta gözetim verisini okur); YENİ uyarıları döner."""
+        now = now or time.time()
+        self._sync_schedule(now)
         if self.source is not None:
             return self._step_live()
-        now = now or time.time()
+        if self.schedule is not None:
+            self._estimate_positions(now)
         for f in self.data.flights:
+            if f.schedule is not None:
+                continue
             m = self.data.get_model(f.model)
             block = None if f.ident in self.sim.state else self.block_fuel(f, m)
             self.sim.step(f, m, dt, now, block)
         if now - self._last_hist >= 4.0:
             self._last_hist = now
-            for f in self.data.flights:
+            for f in self.traffic():
                 h = self.history.setdefault(f.ident, [])
                 if not h or avgeo.haversine_nm(h[-1], (f.lat, f.lon)) > 0.5:
                     h.append((f.lat, f.lon))
@@ -316,7 +448,7 @@ class OpsEngine:
         self.fuel_status, self.zone_warn = {}, {}
         for f in self.data.flights:
             st = self.sim.state.get(f.ident)
-            if not st or st.phase == "LANDED" or f.status in ("COMPLETED", "EMERGENCY_LANDED"):
+            if f.schedule is not None or not st or st.phase == "LANDED" or f.status in ("COMPLETED", "EMERGENCY_LANDED"):
                 continue
             trk = self.sim.ground_track(f)
             tracks.append(avconf.Track(f.ident, f.lat, f.lon, f.altitude, st.gs_kt, trk, st.vs_fpm))
@@ -357,8 +489,19 @@ class OpsEngine:
         t = src.clock()
         snap = src.tracker.snapshot(t)
         plans: dict[str, Flight] = {}
+        wall = time.time()
         for f in self.data.flights:
-            if f.status in ("COMPLETED", "CANCELLED"):
+            if f.status == "CANCELLED" or f.status == "COMPLETED" and f.schedule is None:
+                continue
+            if f.schedule is not None:                  # aynı numara her gün uçar: yalnızca saati yakın olan eşleşir
+                e = f.schedule
+                if e.dep - 3 * 3600 <= wall <= e.arr + 3 * 3600:
+                    for k in (adsb.callsign_key(e.callsign), adsb.callsign_key(e.flight)):
+                        old = plans.get(k)
+                        if k and (old is None or old.schedule is not None
+                                  and abs(wall - (e.dep + e.arr) / 2)
+                                  < abs(wall - (old.schedule.dep + old.schedule.arr) / 2)):
+                            plans[k] = f
                 continue
             for k in (adsb.callsign_key(f.callsign), adsb.callsign_key(f.ident)):
                 if k:
@@ -455,7 +598,15 @@ class OpsEngine:
                 add(f"FU:{ident}", "LOW_FUEL", ident, fs.message)
         for ident, msg in self.zone_warn.items():
             add(f"AS:{ident}", "AIRSPACE", ident, msg)
-        for ident, msg in notam.flight_warnings(self.traffic()).items():
+        flights = self.traffic()
+        if self.schedule is not None:
+            why = self.schedule.problem(now if not live else None)
+            if why:
+                add("SCHED", "SCHED", "TARİFE", f"{why[0].upper()}{why[1:]}. "
+                    + (f"Son tarife: {self.schedule.age_text()}." if self.schedule.entries else "Tarife yok."))
+            shown = {f.ident for f in flights}          # henüz kalkmamış tarife uçuşları da denetlenir
+            flights = flights + [f for f in self.data.flights if f.schedule is not None and f.ident not in shown]
+        for ident, msg in notam.flight_warnings(flights).items():
             add(f"NT:{ident}", "NOTAM", ident, msg)
         new = [a for k, a in current.items() if k not in self.alerts
                or self.alerts[k].level != a.level]
@@ -483,6 +634,9 @@ class OpsEngine:
             })
         for f in (self.data.flights if self.source is None else ()):
             m = self.data.get_model(f.model)
+            if f.schedule is not None:
+                flights.append(self._schedule_context(f))
+                continue
             st = self.sim.state.get(f.ident)
             fs = self.fuel_status.get(f.ident)
             flights.append({
@@ -498,12 +652,27 @@ class OpsEngine:
                 "fuel_status_detail": fs.__dict__ if fs else None,
                 "zone_warning": self.zone_warn.get(f.ident),
             })
-        return {"ts": time.time(), "traffic_source": "sim" if self.source is None else self.source.kind,
+        return {"ts": time.time(), "traffic_source": self.source.kind if self.source is not None else
+                "schedule" if self.schedule is not None else "sim",
                 "flights": flights,
                 "models": {n: {"name": n, "fuel_kgh": m.fuel_kgh, "speed_kt": m.speed_kt, "alt_ft": m.alt_ft,
                                "range_nm": m.range_nm, "mtype": m.mtype} for n, m in self.data.models.items()},
                 "advisories": [a.text() for a in self.advisories],
                 "zones": [z.label() + ("" if z.is_active() else " (pasif)") for z in ZONES]}
+
+    def _schedule_context(self, f: Flight) -> dict:
+        e, st, home = f.schedule, self.est.get(f.ident), self.schedule.home if self.schedule else ""
+
+        def iso(t):
+            return datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="minutes") if t else None
+        return {"ident": f.ident, "callsign": f.callsign, "kind": f.kind, "model": f.model, "origin": f.origin,
+                "dest": f.dest, "flight": e.flight, "status": f.status, "source": "schedule", "position_estimated": st is not None,
+                "lat": round(st.lat, 4) if st else None, "lon": round(st.lon, 4) if st else None,
+                "alt": round(st.alt) if st else 0, "heading": round(st.track) if st else 0,
+                "gs": round(st.gs_kt) if st else 0, "vs_fpm": round(st.vs_fpm) if st else 0,
+                "phase": st.phase if st else "", "fuel_status": "?", "zone_warning": None,
+                "std": iso(e.std), "sta": iso(e.sta), "departure": iso(e.dep), "arrival": iso(e.arr),
+                "delay_min": e.delay(home), "gate": e.gate, "stand": e.stand}
 
     def write_snapshot(self) -> None:
         try:

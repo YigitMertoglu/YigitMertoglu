@@ -3,7 +3,7 @@
   <img src="docs/marka/gokvatan-turkce-acik-zemin.svg" alt="GÖKVATAN Uçuş Emniyet Sistemleri" width="460">
 </picture>
 
-# GÖKVATAN v5.5 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
+# GÖKVATAN v5.6 — Uçuş Operasyon ve Emniyet Karar Destek Sistemi
 
 [![Testler](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml/badge.svg)](https://github.com/YigitMertoglu/YigitMertoglu/actions/workflows/test.yml)
 
@@ -340,6 +340,13 @@ Arayüz, havalimanı ve hava trafik operasyon konsollarının düzenine göre ta
   `tcas`, `ftl 06:30 4 sektör 11 saat`, `motor TC-JRA`, `mel`, `rötar tazminatı`, `denetim`. Sayısal sonuçlar
   `avionics` ile deterministik hesaplanır; yerelde Ollama kuruluysa serbest sorular ona sorulur.
 
+### Uçuş tarifesi
+
+*Dosya → Tarife kaynağı* (yönetici / siber güvenlik) ile havalimanının tarifesi bir CSV / JSON dosyasından veya HTTP(S)
+servisinden otomatik alınır; örnek uçuşların yerine geçer. Geliş / gidiş, kapı, park, rötar ve iptaller **Uçuş tarifesi**
+modülündedir. Kaynak kesilirse son tarife korunur ve uyarı verilir. Gözetim verisi yokken haritadaki konumlar tarife
+saatlerinden hesaplanan tahmindir. Kurulum ve dosya biçimi: `docs/ISTASYON_KURULUM.md` → "Uçuş tarifesi".
+
 ### Gerçek trafik (ADS-B)
 
 Varsayılan kaynak dahili simülasyondur. *Dosya → Trafik kaynağı* (yönetici / siber güvenlik) ile kurum ağındaki
@@ -429,7 +436,7 @@ uçuş/model/firma ayarları ve PDF raporlar uygulama klasöründe (yazılamıyo
 
 ## Veri kaynakları
 
-Natural Earth 1:10m (vektör harita, kamu malı, çevrimdışı) · Open-Meteo (yüksek irtifa rüzgarı, anahtarsız) · aviationweather.gov
+Natural Earth 1:10m (vektör harita, kamu malı, çevrimdışı) · airportsdata (dünya meydanları, MIT) · Open-Meteo (yüksek irtifa rüzgarı, anahtarsız) · aviationweather.gov
 (METAR, anahtarsız). İnternet yoksa uygulama bu verileri atlayarak çalışmaya devam eder. Gerçek trafik: kurum ağındaki
 ADS-B alıcısı (isteğe bağlı, internet gerekmez).
 

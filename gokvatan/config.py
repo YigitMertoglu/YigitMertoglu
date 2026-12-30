@@ -73,6 +73,7 @@ CATEGORIES = {
 
 STATUS_TEXT = {
     "ACTIVE": "Aktif",
+    "SCHEDULED": "Planlandı",
     "DELAYED": "Rötarlı",
     "COMPLETED": "Tamamlandı",
     "EMERGENCY_LANDED": "Acil iniş",

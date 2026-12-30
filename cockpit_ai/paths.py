@@ -140,6 +140,21 @@ def machine_traffic_file() -> Path:
     return machine_station_file().parent / "trafik.json"
 
 
+def schedule_file() -> Path:
+    """Uçuş tarifesi kaynağı ayarı (kapalı / dosya / servis). Servis anahtarı içerebilir: istasyona özeldir."""
+    return config_dir() / "tarife.json"
+
+
+def machine_schedule_file() -> Path:
+    """Bilgisayar geneli tarife kaynağı ayarı: varsa kullanıcı ayarına üstün gelir, uygulamadan değiştirilemez."""
+    return machine_station_file().parent / "tarife.json"
+
+
+def schedule_cache_file() -> Path:
+    """Son alınan tarife: kaynak kesikken program yeniden açılırsa son bilinen tarife (uyarıyla) gösterilir."""
+    return data_root() / "tarife_onbellek.json"
+
+
 def surveillance_dir() -> Path:
     """Gözetim verisi kayıtları (kayıttan oynatma ve doğrulama için)."""
     p = data_root() / "gozetim_kayitlari"

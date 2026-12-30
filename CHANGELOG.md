@@ -5,6 +5,7 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 
 | Sürüm | Tarih | Özet |
 |---|---|---|
+| 5.6 | 31.12.2026 | Uçuş tarifesi: dosyadan veya servisten otomatik alma, geliş / gidiş ekranı, rötar ve iptal izleme |
 | 5.5.1 | 29.12.2026 | GÖKVATAN logosu: giriş, üst çubuk, kilit ekranı, kurulum, simge ve PDF belgeler |
 | 5.5 | 28.12.2026 | Windows kurulum programı (exe, Python içinde), kurulum sihirbazı (İleri / Geri / Son), fark güncellemesi (yalnızca değişen dosyalar, sabit bağlantı), sunucudan otomatik güncelleme |
 | 5.4 | 28.12.2026 | Gerçek trafik: ADS-B alıcısı (SBS-1, aircraft.json), kayıt ve oynatma, STCA ve acil kod uyarıları, doğrulama aracı |
@@ -24,6 +25,21 @@ rotası, eksik `cockpit_ai` paketi). Aşağıda o sürümden bugüne yapılan t�
 | 3.3 | — | Orijinal sürüm |
 
 ---
+
+## 5.6 — Uçuş tarifesi bağlantısı (31.12.2026)
+
+Yerleşik örnek uçuşların yerine havalimanının kendi tarifesi gelir. Kaynak tanımlanmadıkça program eskisi gibi çalışır.
+
+- **Tarife kaynağı** (*Dosya → Tarife kaynağı*): CSV / JSON dosyası (ağ paylaşımı olabilir) veya HTTP(S) servisi. Türkçe
+  ve İngilizce sütun adları tanınır, tanınmayanlar elle eşlenir; kaynak kaydedilmeden önce sınanır, atlanan satırlar
+  nedenleriyle gösterilir. Denemek için uydurma uçuşlardan örnek dosya üretilebilir.
+- **Uçuş tarifesi** ekranı: geliş / gidiş, planlanan ve güncel saat, kapı, park, bant, rötar, durum; süzme, arama, son
+  değişiklikler, CSV; seçili uçuşu haritada gösterme ve yolcu hakları hesabına aktarma. Yeni izin: `schedule.view`.
+- Rötar, iptal ve divertler genel bakışa, vardiya devrine, NOTAM denetimine ve bildirimlere yansır.
+- Kaynak kesilirse son tarife korunur, **TARİFE GÜNCEL DEĞİL** uyarısı verilir.
+- Gözetim verisi yokken havadaki uçuşlar haritada **tahmini konum** olarak işaretlenir; çatışma, yakıt ve saha
+  uyarılarına katılmaz. ADS-B alıcısı bağlıysa tarife uçuşu izle eşleşir.
+- Düzeltme: operasyon asistanı, çağrı işareti olmayan gözetim izini her soruyla eşleştirebiliyordu.
 
 ## 5.5.1 — GÖKVATAN logosu (29.12.2026)
 
