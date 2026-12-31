@@ -217,7 +217,7 @@ class Overview(ttk.Frame):
             t["alerts"].set(str(n), ops.sorted_alerts()[0].title if n else "uyarı yok",
                             T.LEVEL_COLORS.get(worst, T.TEXT) if n else T.OK)
         if "sched" in t:
-            feed, (ok, _text) = ops.schedule, app.schedule_status()
+            feed, ok = ops.schedule, app.schedule_status()[0]
             if feed is None:
                 t["sched"].set("—", "kaynak tanımlı değil" if ok else "ayar geçersiz", T.MUTED if ok else T.WARNING)
             else:
